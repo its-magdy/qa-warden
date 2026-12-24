@@ -28,7 +28,7 @@ never carry the same number**, or the second one has no way to announce itself.
   recheck, which called an all-skipped batch green, exits 1 and says the patch was not checked. A run
   with some tests skipped and the rest passing is still green.
 - **Skipped and flaky counts are visible.** The `last-run:` line prints `skipped=` and `flaky=` after
-  `total=`, the smoke summary lists both, and the report no longer counts skipped tests as passed.
+  `total=`, the smoke summary lists both, and the report's headline no longer counts skipped, failed or flaky tests as passed.
 - `scripts/check-last-run.sh` exits 7 for `nothing-executed`; its other exit codes are unchanged.
 
 ---

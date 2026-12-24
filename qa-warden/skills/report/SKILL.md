@@ -121,11 +121,12 @@ Output:
           end ) // "all"' artifacts/last-run.json
     ```
     (jq error → filter `?`, treat as filtered.) Then write the SCOPE line, N substituted (never blank — `?` if unknown):
-    - `@smoke` / contains `smoke` → "SCOPE: smoke run-of-record — N smoke tests. This is a SUBSET; a full 'npx playwright test' was NOT measured here. Do NOT report this as full-suite green — say 'N smoke tests passed', and if a merge decision needs whole-suite proof, run 'QA_RUN_OF_RECORD=1 npx playwright test' first."
+    - `@smoke` / contains `smoke` → "SCOPE: smoke run-of-record — N smoke tests. This is a SUBSET; a full 'npx playwright test' was NOT measured here. Do NOT report this as full-suite green — say 'P of N smoke tests passed', and if a merge decision needs whole-suite proof, run 'QA_RUN_OF_RECORD=1 npx playwright test' first."
     - `all` → "SCOPE: no --grep filter — N tests (treated as full suite). CAVEAT: a config-level grep/grepInvert is invisible in the JSON report (a RegExp serializes to {}), so if this record came from a CI shard scoped inside playwright.config.ts it is NOT the whole suite — confirm the run command before reporting full-suite green."
     - anything else → "SCOPE: filtered run ('<filter>') — N tests. Qualify the go/no-go: only the matching subset ran."
-    The headline must name the lane: **"N smoke tests passed"**, not an unqualified **"N passed"** —
-    the count describes *what ran*, and a smoke subset is not evidence the other lanes are green.
+    The headline must name the lane: **"P of N smoke tests passed"**, not an unqualified **"P passed"**.
+    P is `.stats.expected` alone: N also holds the failed and the flaky, which go on the headline by
+    name when not 0. The count describes *what ran*, and a smoke subset is not evidence the other lanes are green.
   - **Everything below the SCOPE line** — totals, the failures table, passed-with-retries,
     signature grouping, audit findings, durations, the parked-defects section, and the value
     ledger — renders from
