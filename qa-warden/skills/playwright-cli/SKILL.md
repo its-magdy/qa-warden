@@ -77,6 +77,7 @@ Always pass `-s=<name>` so parallel Playwright workers do not collide on the def
 
 ## Gotchas
 - **Always `npx playwright-cli` — never bare `playwright-cli`.** The binary is a local devDependency, not on the agent shell PATH; bare invocation is `command not found (exit 127)`. This is the single most common first-run failure (see §Install & invocation).
+- **Project scripts go by relative path: `bash scripts/prod-guard.sh`, never `bash /full/path/scripts/…`.** The allow rules match only the relative form, and every Bash call starts at the project root.
 - `playwright-cli` sessions persist until `close-all` or process exit — orphan sessions leak memory; always `close` or `kill-all` at script end.
 - `snapshot` returns an a11y/ARIA tree, not full DOM. If you need DOM specifics use `eval 'document.querySelector(...).outerHTML'` sparingly.
 - **Geometry-aware AX for AI consumption (Playwright 1.60+):** when *code* (a generated test, or a healer `eval`/MCP snapshot) needs to know not just *what* an element is but *where* it sits — overlap, off-screen, covered-by — call `page.ariaSnapshot({ boxes: true })` / `locator.ariaSnapshot({ boxes: true })`. It appends each element's `[box=x,y,width,height]`, giving an agent layout without a screenshot + vision pass (which the cost rules forbid by default). Prefer this over `--caps=vision` for "is the button actually visible/clickable" questions.

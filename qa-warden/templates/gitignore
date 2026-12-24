@@ -60,13 +60,17 @@ reports/regression.json
 # them from `test.fixme(...)`, so they are the durable defect record, not throwaway
 # drafts — do NOT gitignore them. (A former `bugs/auto/` ignore rule was dead: no agent
 # ever wrote there, and ignoring it contradicted the tracked-bugs model.)
-# The ONE exception is the trace the healer or generator copies next to a bug (HEAL03). A
+# The first exception is the trace the healer or generator copies next to a bug (HEAL03). A
 # Playwright trace stores the browser context options (the httpCredentials password, the
 # extraHTTPHeaders values), every fill() value, and the Cookie/Authorization headers in
 # plain text, so it stays on disk as local evidence and is never committed. The rule covers
 # every .zip, not just one named trace.zip: agents name a copy per scenario (R3b-trace.zip,
 # ui-trace.zip), and an e2e run left 11 of those unignored under the older trace.zip-only rule.
 bugs/**/*.zip
+# Its error-context.md copy stays local as well: when an API request fails at network level,
+# Playwright prints the request headers (Authorization, seed tokens) into that file. Only inside a
+# bug's own folder, so a bugs/<slug>.md report is never ignored.
+bugs/*/**/*error-context*
 
 # Playwright storageState — auth cookies. NEVER commit.
 # The seed writes per-site files: fixtures/auth.app.json, fixtures/auth.admin.json

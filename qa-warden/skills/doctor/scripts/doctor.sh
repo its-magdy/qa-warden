@@ -1284,6 +1284,12 @@ if [ -d bugs ]; then
       fi
     done < <(grep -oE 'artifacts/test-results/[^ )`"'"'"']+\.(png|zip|md)' "$bf" 2>/dev/null | sort -u)
   done < <(find bugs -maxdepth 1 -name '*.md' -type f 2>/dev/null)
+  # The healer's error-context.md copy can hold request headers (see templates/gitignore). Check 6b
+  # reports a missing ignore rule; a copy committed before the rule existed is only visible here.
+  tracked_ctx=$(git ls-files -- 'bugs/*/*error-context*' 2>/dev/null | tr '\n' ' ')
+  if [ -n "$tracked_ctx" ]; then
+    echo "⚠️  bug evidence committed to git: ${tracked_ctx% } — Playwright prints request headers (Authorization, seed tokens) into error-context.md when an API call fails. Look for a header line in each; run: git rm --cached <each path>, and rotate any token that was pushed"; warn=$((warn+1))
+  fi
   # A trace copied under bugs/<slug>/ is LOCAL evidence only. A Playwright trace stores the
   # browser context options (the httpCredentials password, the extraHTTPHeaders values), every
   # fill() value and the Cookie/Authorization headers in plain text. Agents name the copies

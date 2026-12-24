@@ -2547,6 +2547,20 @@ git -C "$TZ" add -f bugs/2026-10-20-checkout-fee/R3b-trace.zip
 run_doctor "$TZ"
 dr_has "doctor names a trace zip that is in the index" \
   "⚠️  bug trace committed to git: bugs/2026-10-20-checkout-fee/R3b-trace.zip"
+# error-context.md holds the headers of a failed API request. The rule must not hide a bug report.
+printf 'authorization: Bearer x\n' > "$TZ/bugs/2026-10-20-checkout-fee/R3b-error-context.md"
+printf '## Status\nopen\n' > "$TZ/bugs/2026-10-20-error-context-missing.md"
+check "a fresh stamp's .gitignore ignores an error-context.md copy, also under a scenario name" \
+  git -C "$TZ" check-ignore -q bugs/2026-10-20-checkout-fee/R3b-error-context.md
+check_eq "  but not a bug report with error-context in its slug" "1" \
+  "$(git -C "$TZ" check-ignore -q bugs/2026-10-20-error-context-missing.md; echo $?)"
+git -C "$TZ" add -f bugs/2026-10-20-error-context-missing.md
+run_doctor "$TZ"
+dr_lacks "doctor is quiet while no copy is tracked" "bug evidence committed to git"
+git -C "$TZ" add -f bugs/2026-10-20-checkout-fee/R3b-error-context.md
+run_doctor "$TZ"
+dr_has "doctor names an error-context.md copy that is in the index" \
+  "⚠️  bug evidence committed to git: bugs/2026-10-20-checkout-fee/R3b-error-context.md —"
 # A jq that is found but cannot run (an x86-only binary on an arm64 Mac): exit 126, no output.
 mkdir -p "$TZ/fakebin"
 printf '#!/bin/sh\necho "jq: Bad CPU type in executable" >&2\nexit 126\n' > "$TZ/fakebin/jq"
@@ -2872,12 +2886,12 @@ listed() { git -C "$1" add -An . 2>/dev/null | grep -qxF "add '$2'"; }
 plant() {
   mkdir -p "$1/bugs/x" "$1/artifacts/test-results" "$1/artifacts/route-manifests" "$1/fixtures" "$1/node_modules/m" "$1/test-results"
   local f
-  for f in .env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip artifacts/test-results/t.png \
+  for f in .env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip bugs/x/error-context.md artifacts/test-results/t.png \
            artifacts/route-manifests/m.json node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak; do
     [ -e "$1/$f" ] || printf 'x\n' > "$1/$f"
   done
 }
-PLANTED_SECRET=".env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip artifacts/test-results/t.png node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak"
+PLANTED_SECRET=".env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip bugs/x/error-context.md artifacts/test-results/t.png node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak"
 # exposed <dir> — the planted files that `git add -A` would stage; empty is the pass.
 exposed() {
   local f out="" staged

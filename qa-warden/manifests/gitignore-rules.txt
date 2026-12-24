@@ -22,6 +22,7 @@
 .env.qa-probe                        .env.*                       !.env.example
 fixtures/auth.qa-probe.json          fixtures/auth*.json
 bugs/qa-probe/qa-probe.zip           bugs/**/*.zip
+bugs/qa-probe/error-context.md       bugs/*/**/*error-context*
 node_modules/qa-probe                node_modules/
 artifacts/qa-probe                   artifacts/*                  !artifacts/route-manifests/
 test-results/qa-probe                test-results/
