@@ -1,8 +1,10 @@
 # `hooks/` — the enforcement layer
 
-Three files do the work: `hooks.json` registers two `PreToolUse` hooks on `Edit|Write`,
+`hooks.json` registers two `PreToolUse` hooks on `Edit|Write`,
 `assertion-contract.sh` guards the healer and the verifier, `spec-lint.sh` guards writes
-into `tests/**` and `page-objects/**`. `hook-lib.sh` holds the guards both share.
+into `tests/**` and `page-objects/**`. `hook-lib.sh` holds the guards both share, and
+`assertion-scan.awk` is the tokenizer that tells `assertion-contract.sh` which statements are
+assertions and what governs each one.
 
 ## Why this exists, and why it did not until now
 
@@ -32,6 +34,7 @@ timing of four lint FAILs and the enforcement of one contract.
 | Hook | Fires for | Denies |
 |---|---|---|
 | `assertion-contract.sh` | `agent_type` = `healer` or `verifier`, editing `tests/**/*.spec.ts` | An edit that **removes or rewrites** an assertion that existed before it |
+| `assertion-contract.sh` | the same | An edit that leaves an existing assertion's text alone but **neutralises** it (next section) |
 | `assertion-contract.sh` | `agent_type` = `healer` or `verifier`, editing `tests/**/*.oracle.ts` | An edit that **removes or rewrites** any code line of the oracle module (the expected values the spec imports, generator.md F-33). Adding an export stays allowed |
 | `assertion-contract.sh` | `agent_type` = `healer` **only** | An edit that **introduces** a network stub (`.route` / `.routeFromHAR` / `.routeWebSocket`, on a page or a context) or a `.clock.*` call where the before-text had none |
 | `spec-lint.sh` | any write to `tests/**/*.ts` or `page-objects/**/*.ts` | reviewer Check 1 (assert on a literal), Check 5 (`waitForTimeout` / `networkidle`), Check 9 (raw CSS/XPath), Check 11 (`.only`, `routeFromHAR`) |
@@ -52,8 +55,42 @@ here, so it clears the same bar as the other four. **`page.route` itself is NOT 
 but the healer** — a declared `fault:` step compiles to one.
 
 Both are **subset** tests, never equality: adding an assertion passes, removing one does not.
-Both scan only the text being written — never the rest of the file — so a pre-existing
-violation elsewhere can never make an unrelated correct edit unblockable.
+Neither can make an unrelated correct edit unblockable over something that was already in the
+file: `spec-lint.sh` scans only the text being written, and `assertion-contract.sh` compares the
+whole file before the edit with the whole file after it, so only a difference counts.
+
+### Why the whole file
+
+An `Edit` carries `old_string` and `new_string`, and an agent usually sends the shortest
+`old_string` that is unique. Until 0.6.1 the hook compared those two strings, so
+`Invalid credentials` → `Something else` passed: neither string contains an `expect`. The hook now
+applies the replacement to the file (first match, or every match with `replace_all`; CRLF and
+curly quotes are read the way the Edit tool reads them) and compares the two versions. When the
+file does not contain `old_string` the tool will refuse the edit anyway; the hook then falls back
+to comparing the two strings.
+
+### What counts as neutralising
+
+For an assertion that existed before the edit, any of these is denied:
+
+| Form | Example |
+|---|---|
+| swallowed | inside a new `try` that has a `catch`, or a new `Promise.allSettled` / `race` / `any` |
+| conditional | inside a new `if`, `else`, loop, `switch` or `catch` block, braces or not; `cond &&` or `? :` in front of it |
+| jumped over | a new `return` before it in the same function, or `break` / `continue` in the same loop |
+| not run | in a block comment or a template string; in a function no test, hook or `test.step` runs; in `expect(async () => …)` without `.toPass()` |
+| skipped | `test.skip`, `.fixme` or `.fail` on its test or `describe`, in its body before it, or in a hook |
+| moved | dropped from one test and repeated in another |
+| constant | its `expect(...)` argument replaced by a literal |
+
+Removing one of these passes, and so does everything the agents are told to do:
+
+- both may add `test.fixme(true, 'bugs/…')`, and the healer `test.fail(<condition>, 'bugs/…')`,
+  **inside the body of the test it parks**. At `describe` or file level the same marker parks the
+  sibling tests too, so it is denied there;
+- the verifier's step 8b probe, multi-line or not, goes in and comes out;
+- a wrapper around an optional *action* (`if (dialog is visible) close it`, a `try` around a cookie
+  banner), a `try … finally`, a `test.step`, a barrier assert, a wider matcher `timeout`.
 
 ## What is NOT hooked, and why
 
@@ -76,16 +113,21 @@ one, and saying so precisely is the point of this section.
 
 Every one of these is a deliberate constraint, not an accident of implementation.
 
-1. **Fail-open, always.** Missing `jq`, unparseable payload, unbalanced parens in a source
-   line, any internal error → `exit 0`, write proceeds. A bug in this layer degrades to
-   "the reviewer catches it at PR time", never to "the agent cannot write a file".
+1. **Fail-open, always.** No working `jq`, unparseable payload, any internal error → `exit 0`,
+   write proceeds. A bug in this layer degrades to "the reviewer catches it at PR time", never to
+   "the agent cannot write a file". **But not silently for `jq`:** the hooks run every `jq` on
+   `PATH` and then `/usr/bin/jq` until one works (an x86-only build on an arm64 Mac is on `PATH`
+   and cannot run). With none, a write the hook would have checked prints a `systemMessage`, the
+   hook output field Claude Code shows to the user, saying the edit was not checked.
+   `/qa-warden:doctor` Check 0 reports the same state.
 2. **No-op outside a QA project.** The guard is `playwright.config.ts` **and**
    `scripts/prod-guard.ts` in the directory above `tests/`. `playwright.config.ts` alone
    would make this plugin lint every Playwright repository its owner opens.
 3. **Comments are stripped before scanning.** The generated specs name the banned
    constructs in their own comments ("settle on the post-condition, never `networkidle`").
-   A raw grep would deny the generator for documenting the rule it is obeying. Both hooks
-   use the one stripper in `hook-lib.sh` (`hook_strip_js_comments`).
+   A raw grep would deny the generator for documenting the rule it is obeying. `spec-lint.sh`
+   uses the line-based stripper in `hook-lib.sh` (`hook_strip_js_comments`);
+   `assertion-contract.sh` uses its tokenizer, which also sees block comments and strings.
 4. **One escape hatch, `QA_HOOKS_OFF=1`**, disabling the whole layer for a session. One
    greppable variable rather than N per-check toggles. It is *not* fail-closed on a
    placeholder the way `prod-guard` is: this layer protects a review contract, not a
@@ -134,6 +176,17 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   through a `Write` of the pre-probe file alike (run-01, O-59). `agents/verifier.md` therefore
   keeps probes injection-only and reverts them with one `Edit` of the inserted lines; the two
   `qa-hooktest` cases "verifier reverts an expect-free probe" / "…carries an expect" pin this.
+- **Ways to weaken a test that this hook still allows.** It reads one file and does not evaluate
+  code. The reviewer is the backstop for all of these:
+  - changing the *condition* of an `if` or a `test.skip(<condition>)` that was already there, or
+    parking a test with `test.fail(<condition>, 'bugs/…')` where the condition is always true. The
+    hook does not check that the `bugs/` file exists either (agents write the two in either order);
+  - retyping a value the assertion only *names*: a `const EXPECTED = '…'` in the spec, or the
+    argument of an `expect…()` helper, which is masked for the healer like any locator;
+  - re-pointing a locator at something that always matches (the healer's locators are masked);
+  - weakening an `expect…()` helper in `page-objects/**`, or replacing the imported `expect`;
+  - making the test exit or skip through a helper, a fixture, or the Playwright config;
+  - in an oracle module, inserting a line into the middle of an existing multi-line value.
 - **Bash writes are invisible.** The matcher is `Edit|Write`. A `python3 - <<EOF`, `node -e`,
   `perl -i` or `cat > tests/x.spec.ts <<EOF` rewrite never reaches this hook, and the last one
   needs no permission prompt either: Claude Code checks a redirect target against the `Edit`
