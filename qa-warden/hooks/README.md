@@ -194,7 +194,10 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   - weakening an `expect…()` helper in `page-objects/**`, or replacing the imported `expect`;
   - introducing a stub or a clock through an alias (`const { clock } = page`): the healer arm looks
     for the call on the page or the context;
-  - making the test exit or skip through a helper, a fixture, or the Playwright config;
+  - making the test exit or skip through a helper, a fixture, or the Playwright config, or parking it
+    through a destructured name (`const { fail } = test`);
+  - a new file: with no text before the write there is no assertion to lose, so a spec the healer
+    creates is not compared with anything;
   - in an oracle module, inserting a line into the middle of an existing multi-line value.
 - **A test function with an unusual name.** The hook knows `test`, `it`, `setup`, any name ending in
   `test`/`Test`, and a name the same file gives to `test.extend(…)`, `mergeTests(…)` or

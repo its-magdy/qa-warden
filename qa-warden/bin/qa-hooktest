@@ -302,6 +302,11 @@ run $AC deny  "healer parks a product bug: conditional test.fail"  "$(edit heale
 run $AC deny  "  …as qa-warden:healer"                "$(edit qa-warden:healer $D "$A1" "$PARK")"
 run $AC deny  "healer parks an unrunnable scenario: test.fixme"    "$(edit healer $D "$CLICK" "    test.fixme(true, 'bugs/2026-01-01-down.md');
 $CLICK")"
+for ref in "const f = test.fail; f(true, 'bugs/x.md');" "test.fail.call(null, true, 'bugs/x.md');" \
+           "(test.fail)(true, 'bugs/x.md');" "(0, test.fixme)(true, 'bugs/x.md');"; do
+  run $AC deny "healer parks through a reference: $ref" "$(edit healer $D "$A1" "    $ref
+$A1")"
+done
 run $AC deny  "verifier parks a live defect: test.fail"  "$(edit verifier $D "$A1" "$PARK")"
 run $AC deny  "healer parks a whole describe"            "$(edit healer $D "test.describe('login', () => {" "test.describe('login', () => {
   test.fixme(true, 'bugs/2026-01-01-x.md');")"

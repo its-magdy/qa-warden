@@ -25,7 +25,8 @@ template's §"Escalation rules" into it.
 - **The healer no longer parks a test.** For a product bug the spec did not list in `must_fail_when`, it
   filed the bug and also added a conditional `test.fail`, so the `@smoke` test passed while the app was
   still wrong. It now files the bug and leaves the test red, and `assertion-contract.sh` denies every
-  `test.fail`, `test.fixme` and `test.skip` it tries to add. The generator follows the same rule.
+  `test.fail`, `test.fixme` and `test.skip` it tries to add. The generator follows the same rule, and the
+  verifier leaves a twin that disagrees with its parent red instead of marking it `test.fixme`.
 - **You park a test by saying so.** `/qa-warden:heal` and `/qa-warden:gen` end with the bug file and the
   reply that parks it (`park bugs/<slug>.md`). The main session then adds the marker, conditional on the
   wrong value it saw. New `reference/parking.md` has the rule and the form. The verifier still sets a

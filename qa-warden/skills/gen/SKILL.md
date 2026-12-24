@@ -85,7 +85,9 @@ hand it off as "done" — the verifier refuses an unverified spec, so that round
 is pure waste; route to the healer or back to the planner instead. **Red because the app is wrong**
 (the generator filed a `bugs/` file): leave the test red and tell the user. They fix the app, or
 reply `park bugs/<slug>.md`; only then add the marker, as `${CLAUDE_PLUGIN_ROOT}/reference/parking.md`
-says, and invoke the verifier. Neither agent
+says, and invoke the verifier, telling it which scenario the user parked. It grades the others and
+leaves the parked one unverified, with no manifest, until the bug is fixed, the marker is out and
+`/qa-warden:gen` runs again. Neither agent
 self-commits — they leave the green, verified test for the caller to commit.
 
 **If the generator stops early or returns `PARTIAL`** (turn budget reached, truncated

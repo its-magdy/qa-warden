@@ -3210,7 +3210,20 @@ check "  and the @smoke one comes first" \
   grep -q '@smoke' <<<"$(grep -E 'parked (@smoke )?test: ' <<<"$DR_OUT" | head -1)"
 dr_lacks "a marker in a comment is not a parked test" "admin.spec.ts:2"
 dr_lacks "a skip on a missing site is not a parked test" "test.skip"
-rm "$PK/tests/shop/admin.spec.ts"
+cat > "$PK/tests/shop/loop.spec.ts" <<'TS'
+import { test } from '../../fixtures/test';
+test('one', { tag: ['@smoke', '@site:app'] }, async () => {});
+test('two', { tag: tags }, async () => { test.fixme(true, 'bugs/2026-01-01-fee.md'); });
+TS
+run_doctor "$PK"
+dr_has "a computed tag is reported as a maybe, not as @smoke" "⚠️  parked test, maybe @smoke: tests/shop/loop.spec.ts:3 'two'"
+dr_has "  and not counted as @smoke" "parked tests: 3 (1 @smoke)"
+mkdir -p "$PK/fakebin"
+printf '#!/bin/sh\ncase "$*" in (*mode=parked*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$PK/fakebin/awk"
+chmod +x "$PK/fakebin/awk"
+run_doctor "$PK" PATH="$PK/fakebin:$PATH"
+dr_has "an awk that cannot run the scanner is a warning, not silence" "⚠️  parked tests were NOT listed"
+rm "$PK/tests/shop/admin.spec.ts" "$PK/tests/shop/loop.spec.ts"
 grep -v "test.fail(\|fee === \|fee is \|^    );" "$PK/tests/shop/checkout.spec.ts" > "$PK/tests/shop/c.new"
 mv "$PK/tests/shop/c.new" "$PK/tests/shop/checkout.spec.ts"
 run_doctor "$PK"
