@@ -672,6 +672,13 @@ run $AC allow "helper: the same, beside the expected value"        "$(edit heale
 run $AC deny  "helper: another oracle value inside String()"       "$(edit healer $WR "String(O.SUM)" "String(O.OTHER)")"
 run $AC deny  "helper: its callback returns a constant"            "$(edit healer $WR "return cart.total.textContent();" "return '5';")"
 run $AC allow "helper: its definition takes a timeout"             "$(edit healer $WR "function expectAmount(loc: Locator, amount: number)" "function expectAmount(loc: Locator, amount: number, timeout = 15_000)")"
+one chained "  await cart.line({ sku }).expectTotal(154);
+  const o = { m(): Promise<void> { expectSum(loc, 155); } };
+  class P { x = () => expectSum(loc, 156); }"
+CH=tests/auth/chained.spec.ts
+run $AC deny  "helper: called on a chain that takes an object"     "$(edit healer $CH 154 1)"
+run $AC deny  "helper: called in a method with a return type"      "$(edit healer $CH 155 1)"
+run $AC deny  "helper: called in an arrow class field"             "$(edit healer $CH 156 1)"
 run $AC allow "helper: so does an object method's"                 "$(edit healer $WR "expectSum(loc: Locator, amount: number)" "expectSum(loc: Locator, amount: number, timeout = 15_000)")"
 run $AC allow "helper: so does a method's"                         "$(edit healer $WR "expectTotal(loc: Locator, amount: number)" "expectTotal(loc: Locator, amount: number, timeout = 15_000)")"
 run $AC deny  "verifier: a helper's locator is not its to change"  "$(edit verifier $AM "(totalDue, oracle.totalDue)" "(page.getByTestId('total-due'), oracle.totalDue)")"

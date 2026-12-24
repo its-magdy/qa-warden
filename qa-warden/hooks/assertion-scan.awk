@@ -135,10 +135,10 @@ function timeoutkey(   up, c, u) {
 function word(w, nextc,   dotted) {
   begin(w ~ /^[0-9]/ ? "n" : "w", w)
   dotted = (pt == ".")
-  if (dotted) chain = chain "." w
+  if (dotted) { chain = chain "." w; indef = 0 }
   else {
     # A definition, not a call: function expectTotal(…) {…}, or a method of a class, object or type.
-    indef = pt == "function" || (typ[sp] == "{" && ((K[id[sp]] == "class" && pt != "=") || (K[id[sp]] == "obj" && (pt == "{" || pt == "," || pt == ";" || pt == "async"))))
+    indef = pt == "function" || (typ[sp] == "{" && ((K[id[sp]] == "class" && pt != "=" && pt != "=>" && pt != "await") || (K[id[sp]] == "obj" && !(id[sp] in rtbody) && (pt == "{" || pt == "," || pt == ";" || pt == "async"))))
     chl = NR; chc = ol + 1                                     # where this chain starts
     if (pt == "as" && lastw == "test") custom[w] = 1            # import { test as scenario }
     chain = (w in custom) ? "test" : w
@@ -247,6 +247,7 @@ function openbrace(   k, uid, u, up, callp) {
   isstmt = sfn[sp] && typ[sp] != "("
   if (!istype) { sfn[sp] = 0; sgen[sp] = 0 }
   uid = push("{", k)
+  if (k == "obj" && (pt == ">" || pt == "void")) rtbody[uid] = 1        # { m(): Promise<void> {…} }: a body, not an object
   if (gen) isgen[uid] = 1
   if (k == "fn") { FP[uid] = callp; FC[uid] = callp ? C[callp] : ""; fstmt[uid] = isstmt }
   if (k == "loop" && penddo) isdo[uid] = 1
