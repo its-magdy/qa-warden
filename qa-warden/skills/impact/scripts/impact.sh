@@ -9,12 +9,12 @@
 # Usage: bash impact.sh "<route=<path> | field=<name> | factory=<name> | area=<name> |
 #                         operation=<name> | source=<name>>"
 # Exit 0 = query ran (including a legitimate zero-match)
-# Exit 2 = usage error (no args, or not exactly one key) — NOT a zero-match result
+# Exit 2 = usage error (no args, or not exactly one key), or something the query needs is missing
+#          (scripts/spec-links.sh, a jq that runs) — NOT a zero-match result
 # Exit 3 = no manifests on disk at all — NOT a zero-match result
 #
 # NOTE: deliberately NO `set -euo pipefail` at top level. The blind-spot pass must still run
 # after a zero-match query, and an absent tests/ or artifacts/ dir must degrade, not abort.
-# The manifest query keeps its own `set -o pipefail` in a subshell so xargs' rc still surfaces.
 #
 # Word-splitting: this file has a bash shebang, so `set -- $ARGUMENTS` splits natively. The
 # former inline block needed `setopt shwordsplit` because the Bash tool's shell is zsh, where
@@ -117,23 +117,37 @@ if [ "$MANIFESTS" -eq 0 ]; then
   exit 3
 fi
 
+# Without a jq that runs, every manifest fails to parse: an empty MATCHES that reads as "not impacted".
+MANIFESTS_LIB="$(dirname "${BASH_SOURCE[0]}")/../../../lib/route-manifests.sh"
+if [ ! -f "$MANIFESTS_LIB" ]; then
+  echo "ERROR: the plugin library $MANIFESTS_LIB is missing — the route manifests cannot be read. Reinstall the plugin, then re-run. This is NOT a zero-match result."
+  exit 2
+fi
+# shellcheck source=qa-warden/lib/route-manifests.sh
+. "$MANIFESTS_LIB"
+if ! jq_runs; then
+  echo "ERROR: $(jq_problem), so no route manifest can be read. This is NOT a zero-match result: install a working jq, then re-run."
+  exit 2
+fi
+split_route_manifests
+
 echo "### MATCHES"
 # route= is matched the way /qa-warden:coverage reads the same manifests (its PARAM_NORM):
 # `:id`, `{id}` and `[id]` are one parameter, and a concrete path (`/rooms/42`) matches a
 # recorded template (`/rooms/{id}`) and vice versa. The manifest format does not fix which
 # form the verifier records, so an exact compare let an affected spec read as not impacted.
-(
-  set -o pipefail
-  # Surface jq parse errors (a malformed manifest silently skipped is the dangerous failure
-  # mode for a 'don't miss an affected test' tool).
-  # `-n1`: invoke jq ONCE PER manifest so a single malformed file fails only ITSELF and every
-  # other manifest is still matched. A batched `xargs -0 jq …` (all files to one jq) aborts at
-  # the first parse error and silently drops every manifest ordered after it — a truncated
-  # match list for a "don't-miss-an-affected-test" tool is the cardinal failure. xargs
-  # continues past a failed child (final rc 123, surfaced by pipefail) and the sed wrapper
-  # still flags the bad file.
-  find artifacts/route-manifests -name '*.json' -print0 |
-    xargs -0 -n1 jq -r --arg key "$KEY" --arg val "$VAL" \
+# One jq PER manifest: handed all files at once, jq stops at the first malformed one and silently
+# drops every manifest after it. A manifest that cannot be read is named on stderr (the skill relays
+# it): a skipped manifest is the dangerous failure for a "don't miss an affected test" tool.
+bad_manifest() {
+  echo "[jq parse error — malformed manifest] $1${2:+: $2} — its test is NOT in the matches; regenerate it with /qa-warden:gen" >&2
+}
+while IFS= read -r m; do
+  if [ -n "$m" ]; then bad_manifest "$m"; fi
+done <<<"$MANIFESTS_BAD"
+while IFS= read -r m; do
+  [ -n "$m" ] || continue
+  if hit=$(jq -r --arg key "$KEY" --arg val "$VAL" \
       'def pnorm: gsub("/(:[^/]+|\\{[^}/]+\\}|\\[[^\\]/]+\\])"; "/:param");
        def pre: "^" + (pnorm | gsub("\\."; "\\.") | gsub("/:param"; "/[^/]+")) + "/?$";
        def rmatch($a; $b): ($a | pnorm) == ($b | pnorm)
@@ -145,9 +159,12 @@ echo "### MATCHES"
          select(any(.routes[]?; rmatch(.; $val))) | "\(.area)\t\(.spec)"
        else
          select((.[$key] // []) | index($val)) | "\(.area)\t\(.spec)"
-       end' 2> >(sed 's/^/[jq parse error — malformed manifest] /' >&2) |
-    sort -u
-)
+       end' "$m" 2>&1); then
+    if [ -n "$hit" ]; then printf '%s\n' "$hit"; fi
+  else
+    bad_manifest "$m" "${hit%%$'\n'*}"
+  fi
+done <<<"$MANIFESTS_OK" | sort -u
 
 # ---------------------------------------------------------------------------
 # BLIND SPOTS — the PARTIAL-manifest gap. The zero-manifests guard above only catches the

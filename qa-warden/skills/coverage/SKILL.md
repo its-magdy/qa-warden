@@ -76,7 +76,10 @@ shape below. Do not paraphrase, recompute, or estimate any number it emitted.
    red parent, a BLIND/INCONCLUSIVE invariant, a disagreeing twin or budget exhaustion — the
    remedy is to clear that blocker. Report the arm verbatim when present; it is the same set
    `/qa-warden:impact` prints as `### BLIND SPOTS` (one shared walk, `scripts/spec-links.sh
-   unmanifested`, so the two commands cannot disagree — doctor Check 9k).
+   unmanifested`, so the two commands cannot disagree — doctor Check 9k). A fourth arm, `UNREADABLE
+   manifests`, names files that are not valid route-manifest JSON: the same false "untested", fixed
+   by regenerating them. `UNAVAILABLE` in place of the arms means `jq` is missing or does not run:
+   relay the line, and do not report dims 0 and 4 as gap-free.
 1. **Requirement coverage** — features with a basis but **no spec** (uncovered — name them,
    lead with these); features with a spec but **fewer assertions than 🔵 rules**
    (under-asserted *signal* — name them, mark "approximate"). Ratio:
@@ -147,6 +150,7 @@ Return ONE Markdown block as your result (and, if `reports/` exists, also write
 - Dropped-case risk: <feat: ~K approved cases vs ~M scenarios — diff for silent drops | none flagged>
 - Phantom waiver destinations: <specs/x.md, specs/y.md — waived-to but never authored | none>
 - Compiled but unmanifested: <tests/a.spec.ts — routes below under-count; clear the blocker | none>
+- Unreadable manifests: <artifacts/route-manifests/a.json — routes below under-count; regenerate with /qa-warden:gen | none>
 
 ### Numbers (context, not a grade)
 - Requirements: <C>/<T> features with a basis have a spec  ·  assertions vs 🔵 rules is APPROXIMATE

@@ -99,6 +99,13 @@ if [ -z "$ORACLE_KEYS" ]; then
   echo "ERROR: scripts/oracle-keys.txt missing or empty — the oracle vocabulary cannot be read, so assertion counts in dims 1 and 2 would be wrong. Run /qa-warden:init --resync, then re-run. This is NOT a gap-free result."
   exit 2
 fi
+MANIFESTS_LIB="$(dirname "${BASH_SOURCE[0]}")/../../../lib/route-manifests.sh"
+if [ ! -f "$MANIFESTS_LIB" ]; then
+  echo "ERROR: the plugin library $MANIFESTS_LIB is missing — the route manifests cannot be read. Reinstall the plugin, then re-run. This is NOT a gap-free result."
+  exit 2
+fi
+# shellcheck source=qa-warden/lib/route-manifests.sh
+. "$MANIFESTS_LIB"
 KEYS_RE="($(printf '%s\n' "$ORACLE_KEYS" | paste -s -d '|' -))[[:space:]]*:"
 
 # specfiles_for <area/feature> — the ONE resolver for "which spec files belong to this feature"
@@ -121,6 +128,19 @@ specfiles_for() {
 # --- shared tree walks — every dimension below reads these, nothing re-walks ------------------
 # Dims 0 and 4 both consume the route manifests.
 MANIFESTS=$(find artifacts/route-manifests -name '*.json' 2>/dev/null)
+# Only the readable ones feed the dims; each unreadable one is named, because its test's routes read as
+# untested. Without a jq that runs NONE can be read, and both dims say so instead of printing gaps.
+MANIFESTS_OK=""; MANIFESTS_BAD=""; NO_JQ=""
+if [ -n "$MANIFESTS" ]; then
+  if jq_runs; then split_route_manifests; else NO_JQ=$(jq_problem); fi
+fi
+# manifest_jq <filter> — the filter's output over every readable manifest, one jq per file.
+manifest_jq() {
+  local m
+  while IFS= read -r m; do
+    if [ -n "$m" ]; then jq -r "$1" "$m" 2>/dev/null; fi
+  done <<<"$MANIFESTS_OK"
+}
 # ...and both are SILENTLY WRONG about a compiled test whose manifest is missing or was WITHHELD
 # (verifier V4 withholds on a red parent, a BLIND/INCONCLUSIVE invariant, a disagreeing twin or
 # budget exhaustion — withholding IS the durable blocker signal). Such a test contributes no
@@ -154,8 +174,10 @@ echo "== 0. Route plan vs footprint — area routes[] vs manifest routes (both d
 # and must not show up as two "planned, untested" gaps (run-01, O-79). Applied to both sides.
 PARAM_NORM='s#/(:[^/]+|\{[^}/]+\}|\[[^]/]+\])#/:param#g'
 DECL=$(grep -rhoE '^[[:space:]]*-[[:space:]]*path:[[:space:]]*"[^"]+"' --include='*.md' --exclude-dir='_templates' specs/_context 2>/dev/null | sed -E 's/.*path:[[:space:]]*"([^"]+)".*/\1/' | grep -vE '<[^>]*>' | sed -E "$PARAM_NORM" | sort -u)
-if [ -n "$MANIFESTS" ]; then
-  TESTED=$(printf '%s\n' "$MANIFESTS" | tr '\n' '\0' | xargs -0 jq -r '.routes[]?' 2>/dev/null | sed -E "$PARAM_NORM" | sort -u)
+if [ -n "$NO_JQ" ]; then
+  echo "⚠️  UNAVAILABLE: $NO_JQ, so no route manifest can be read. This is NOT a gap-free result: install a working jq, then re-run."
+elif [ -n "$MANIFESTS" ]; then
+  TESTED=$(manifest_jq '.routes[]?' | sed -E "$PARAM_NORM" | sort -u)
   echo "-- declared in an area file but touched by NO compiled test (planned, untested):"
   comm -23 <(printf '%s\n' "$DECL") <(printf '%s\n' "$TESTED") | sed '/^$/d; s/^/  ⚠ /'   # drop the blank line printf emits for an empty DECL/TESTED so it never prints a phantom "  ⚠ " gap (m-12)
   echo "-- touched by tests but declared in NO area file (unplanned/undocumented — refresh /qa-warden:explore mode=area site=<id> area=<name>, or an API/login route area files legitimately don't list — review prompt, not defect list):"
@@ -168,6 +190,10 @@ if [ -n "$MANIFESTS" ]; then
     printf '%s\n' "$UNMANIFESTED" | while IFS=$'\t' read -r t base; do
       echo "  ⚠ $t  (no artifacts/route-manifests/${base}.json — same set /qa-warden:impact reports as BLIND SPOTS)"
     done
+  fi
+  if [ -n "$MANIFESTS_BAD" ]; then
+    echo "-- UNREADABLE manifests — not valid route-manifest JSON, so their tests contribute NO routes above and any route they touch is mis-reported as 'planned, untested' (regenerate each with /qa-warden:gen, do NOT author a second spec):"
+    printf '%s\n' "$MANIFESTS_BAD" | sed 's/^/  ⚠ /'
   fi
 else echo "— (no route manifests; dim-0 unavailable)"; fi
 
@@ -257,15 +283,18 @@ echo "== 3. Lens gaps — SELF-REPORTED 'Lens coverage:' line from each *.cases.
 grep -rH '^Lens coverage:' --include='*.cases.md' specs/_context 2>/dev/null
 
 echo "== 4. Flow footprint — routes/areas actually touched (manifest-derived) =="
-if [ -n "$MANIFESTS" ]; then
-  # ONE walk (hoisted above dim 0) + ONE jq pass yields both counts.
-  printf '%s\n' "$MANIFESTS" | tr '\n' '\0' \
-    | xargs -0 jq -r '(.routes[]? | "R\t\(.)"), (.area // empty | "A\t\(.)")' 2>/dev/null \
+if [ -n "$NO_JQ" ]; then
+  echo "⚠️  UNAVAILABLE: $NO_JQ (see dim 0)"
+elif [ -n "$MANIFESTS" ]; then
+  # ONE walk (hoisted above dim 0) + ONE jq pass per file yields both counts.
+  manifest_jq '(.routes[]? | "R\t\(.)"), (.area // empty | "A\t\(.)")' \
     | sort -u | awk -F'\t' '{c[$1]++} END{print "distinct routes: " c["R"]+0; print "distinct areas: " c["A"]+0}'
   # The footprint is manifest-derived, so it is a FLOOR whenever dim 0's third arm fired. Say by
   # how much rather than printing a bare count that reads as the whole picture.
   nun=$(printf '%s' "$UNMANIFESTED" | grep -c . )
   [ "${nun:-0}" -gt 0 ] && echo "FLOOR, not the total: $nun compiled test(s) carry no manifest and contributed 0 routes here — see dim-0's 'compiled but UNMANIFESTED' list"
+  nbad=$(printf '%s' "$MANIFESTS_BAD" | grep -c . )
+  [ "${nbad:-0}" -gt 0 ] && echo "FLOOR, not the total: $nbad manifest(s) could not be read and contributed 0 routes here — see dim-0's 'UNREADABLE manifests' list"
 else echo "no route manifests — flow footprint unavailable (run /qa-warden:gen on a spec first)"; fi
 
 echo "== 5. Case coverage — approved cases (*.cases.md) vs authored scenarios (RUN-18 backstop) =="
