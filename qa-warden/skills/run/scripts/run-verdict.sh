@@ -38,14 +38,15 @@
 #                            killed by a signal, crashed) whatever the failure count, OR exit 1
 #                            with 0 failures recorded — timeout / --max-failures / worker crash
 #                red         exit 0 or 1 and ≥1 test failed — the run completed with failures
-#                nothing-executed  exit 0, tests resolved, and every one of them was skipped
-#                            (expected+unexpected+flaky = 0) — nothing was checked, never a pass.
+#                nothing-executed  exit 0, tests resolved, and none of them checked the app: each was
+#                            skipped, or is a setup/teardown test that passed — never a pass.
 #                            With any other exit it is `incomplete`: Playwright counts the tests an
 #                            interrupted or crashed run never reached as skipped too
-#                green       exit 0, 0 failures and ≥1 test executed; some may still be skipped
+#                green       exit 0, 0 failures and ≥1 test that is not setup executed; some may still be skipped
 #     LR       check-last-run.sh's one line (`last-run: <status> total=<n> …`), for the caller to echo
-#              with skipped=<n> flaky=<n> after the total
+#              with skipped=<n> flaky=<n> setup=<n> after the total
 #     TOTAL    resolved tests (expected+unexpected+skipped+flaky), from that line; -1 when unknown
+#     SKIPPED  skipped tests, SETUP setup/teardown tests, both from that line; 0 when unknown
 #     FAILED   .stats.unexpected; 0 unless the JSON is usable
 #
 # Like every plugin script, this calls the STAMPED helper (reference/DESIGN.md: "Plugin scripts
@@ -63,9 +64,10 @@ else
   stamped_helper() { STAMPED_HELPER="scripts/$1"; }
 fi
 
-# shellcheck disable=SC2034  # VERDICT/LR/TOTAL/FAILED are outputs, read by the caller that sources this
+# shellcheck disable=SC2034  # VERDICT/LR/TOTAL/SKIPPED/SETUP/FAILED are outputs, read by the caller that sources this
 run_verdict() {
   local pw_exit=$1 json=$2 max_age=$3 fresh_since=${4:-} lr_rc mtime
+  SKIPPED=0; SETUP=0
   # A malformed anchor fails CLOSED, before it can switch the age test off: freshness was not
   # checked, so the verdict is unchecked (never a pass), like a check-last-run.sh that failed.
   # Malformed = anything but digits, or more than 18 of them (past a shell integer, so `[`
@@ -85,13 +87,15 @@ run_verdict() {
   LR=$(bash "$STAMPED_HELPER" "$json" "$max_age" 2>/dev/null); lr_rc=$?
   TOTAL=${LR##*total=}; TOTAL=${TOTAL%% *}
   case "$TOTAL" in ''|*[!0-9-]*) TOTAL=-1 ;; esac
+  case "$LR" in *" skipped="*) SKIPPED=${LR##* skipped=}; SKIPPED=${SKIPPED%% *} ;; esac
+  case "$LR" in *" setup="*) SETUP=${LR##* setup=}; SETUP=${SETUP%% *} ;; esac
   FAILED=0
   case "$lr_rc" in
     3) VERDICT=missing;   return 0 ;;
     4) VERDICT=corrupt;   return 0 ;;
     5) VERDICT=zero-test; return 0 ;;
     6) VERDICT=stale;     return 0 ;;
-    0|7) : ;;   # 7 = every test skipped; the anchor and the exit code are read first, below
+    0|7) : ;;   # 7 = nothing executed; the anchor and the exit code are read first, below
     *) VERDICT=unchecked
        LR="last-run: unchecked (scripts/check-last-run.sh exited $lr_rc — missing script? re-run /qa-warden:init --resync)"
        return 0 ;;

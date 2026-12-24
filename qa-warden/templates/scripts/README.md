@@ -99,11 +99,16 @@ this directory: `bash <checkout>/qa-warden/skills/doctor/scripts/doctor.sh`.
 `artifacts/last-run.json`, 900) — the single source for `/qa-warden:doctor` Check 1
 AND `/qa-warden:report`'s pre-aggregation check (they used to mirror this logic in
 prose and drifted). Prints one parseable line
-(`last-run: <fresh|missing|corrupt|zero-test|nothing-executed|stale> total=… skipped=… flaky=… startTime=… age=…`)
+(`last-run: <fresh|missing|corrupt|zero-test|nothing-executed|stale> total=… skipped=… flaky=… setup=… startTime=… age=…`)
 and exits distinctly per state, distinguishing corrupt from zero-test — the two
 false-green shapes a naive freshness check conflates. `nothing-executed` (exit 7)
-is a report whose every test was skipped; a run with some tests skipped and some
-executed stays `fresh`, with the count on the line.
+is a report where nothing checked the app: every test was skipped, or was a setup test that
+passed. A run with some tests skipped and some executed stays `fresh`, with the count on the
+line, and a run whose setup test failed stays red. Setup tests are known by name, because the
+report does not say which projects are dependencies: a project called `setup` or `teardown`, or
+a file named `*.setup.ts` / `*.teardown.ts`. If yours has neither, rename the file; until then
+it counts as an ordinary test. The nightly workflow and `npm run test:smoke` (through its
+`posttest:smoke` hook) run this after Playwright, which exits 0 when every test is skipped.
 
 ## `bug-status.sh` — canonical `bugs/*.md` Status parser
 

@@ -53,7 +53,7 @@ Workflow:
      reads as "matched nothing" (F-39).
    - **`2` — anything else** (`incomplete`: the run did not finish — Playwright exited non-zero with
      0 failures recorded (a timeout or worker crash), or exited with anything but 0 or 1
-     (interrupted, killed), whatever it recorded; `nothing-executed`: every matched test was skipped, so
+     (interrupted, killed), whatever it recorded; `nothing-executed`: every matched test was skipped (a passing setup test does not count), so
      there is no failing set to read; `missing`/`corrupt`: it never started —
      globalSetup/prod-guard/config; a missing filter): relay the printed reason and stop. This is NOT "nothing to fix" and NOT
      "nothing matched" — do NOT proceed to step 2.
