@@ -93,12 +93,12 @@ no paired spec, no `bugs/` tree, no Playwright run, no judgment call.
 Two things clear that bar. `spec-lint.sh` denies the four lexical reviewer FAILs (Check 1's
 assertion-on-a-literal, Check 5's `waitForTimeout`/`networkidle`, Check 9's raw CSS/XPath,
 Check 11's `.only`/`routeFromHAR`), which only moves an existing FAIL earlier. `assertion-contract.sh` is the
-one that matters: it denies the **healer** and the **verifier** any edit that removes or
+one that matters: it denies the **healer** and the **verifier** an edit that removes or
 rewrites an assertion that existed before it, or that leaves its text alone and disarms it (a
 `try/catch`, an `if`, an early `return`, an unsanctioned skip). It also guards `tests/**/*.oracle.ts`, where the
 generator keeps expected values (no code line there may be removed or rewritten), and has a
 healer-only arm that denies introducing a `page.route`/`context.route` network stub or a
-`page.clock.*` call (see [`hooks/README.md`](../hooks/README.md)). The two assertion prohibitions — `healer.md`'s
+`page.clock.*` call (see [`hooks/README.md`](../hooks/README.md), which also lists the edits it misses). The two assertion prohibitions — `healer.md`'s
 "assertion contract is sacred" and `verifier.md`'s Hard rule 1, the rule the whole
 generator→verifier split rests on — were prose-only until then, and a prose-only rule is one
 trim pass from vanishing.
@@ -173,8 +173,9 @@ official agents don't have:
 
 - a **closed 16-key oracle vocabulary** — assertions can't be free-form "looks right"; every
   spec is mechanically checkable and every mirror is byte-verified in lockstep;
-- a **load-bearing reviewer** that BLOCKS green-but-empty / green-but-wrong / launder-the-bug
-  tests at PR time (Checks 1–2e, 14) — the official generator has no equivalent gate;
+- a **load-bearing reviewer** that FAILs green-but-empty / green-but-wrong / launder-the-bug
+  tests (Checks 1–2e, 14; run locally before the PR, so mandatory only if branch protection requires
+  a human approval) — the official generator has no equivalent check;
 - the **intake → ideate → approve rigor lane** — human-grounded oracles with provenance
   stamps and an explicit human approval gate, not just an auto-generated plan;
 - **metamorphic twins + step-8b fault injection** (both owned by the `verifier`) — proof each oracle actually goes RED on its

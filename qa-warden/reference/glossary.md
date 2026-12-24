@@ -52,20 +52,21 @@ it claims (empty), or checking the *wrong* value (wrong). The central failure mo
 toolkit defends against — see [reviewing-without-code.md](reviewing-without-code.md).
 
 **healer** — the subagent invoked **only on a failing test**. It reads the trace, and
-either patches the locator/wait or files a bug — **it never changes what the test
-asserts**. Think "a teammate that fixes the plumbing, not the contract."
+either patches the locator/wait or files a bug — **it is not allowed to change what the
+test asserts**. Think "a teammate that fixes the plumbing, not the contract."
 
 **locator** — the way a test step finds an element on the page ("the button named Sign in",
 "the field labelled Email"). Playwright's word for a selector. When the UI shifts, the healer
-repairs the locator; it never touches what the test *asserts*.
+repairs the locator, not what the test *asserts*.
 
 **metamorphic twin** (twin) — an extra test the verifier writes that changes the input in
 a way that *shouldn't* change the outcome (reorder a cart, add-then-remove) to catch a spec
 that's silently wrong. The reviewer verifies twins exist and agree with the parent.
 
 **must_fail_when** — a list, in the spec, of the specific defects the test **must** catch.
-The **verifier** — a different agent from the one that wrote the assertion — injects each
-defect at authoring time and refuses to ship an oracle that doesn't go red on it, so a
+The **verifier** — a different agent from the one that wrote the assertion — simulates each
+defect in the test browser at authoring time (your app's code is not changed) and sets aside a test
+that doesn't go red on it, so a
 declared invariant can't silently evaporate.
 
 **oracle** — the spec's definition of "correct": the assertions, written in the closed
@@ -81,11 +82,12 @@ N-test grind. The generator writes them; the healer maintains them.
 replay nightly. You never write it — the AI does; it's named in these docs only because that's
 what runs under the hood.
 
-**reviewer** — the read-only gatekeeper subagent that blocks a merge when the assertion
+**reviewer** — the read-only gatekeeper subagent that reports FAIL when the assertion
 contract is violated (a step with no assertion, an assertion checking the wrong value, an
 out-of-vocab key…). Two write-time `PreToolUse` hooks ship, but they are a floor covering only
 the checks decidable from the proposed text alone — the reviewer is still the enforcement for
-everything else. Run it on every PR.
+everything else. It runs when you start `/qa-warden:review`, not in CI, and cannot block a merge by
+itself. Run it on every PR.
 
 **rigor lane** — the fuller path that inserts `/qa-warden:intake` → `/qa-warden:ideate` → `/qa-warden:approve`
 before `/qa-warden:new-spec`, pinning *what correct means* before anything is generated. Use it

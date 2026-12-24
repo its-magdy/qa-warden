@@ -10,6 +10,9 @@ see back, so you always know you're on track. When you're done you'll have one r
 human-readable test — and you'll have seen the plugin do the thing that makes it different:
 **refuse to pass when the check is a lie.**
 
+**Time and cost:** allow about 40 minutes and $6 of model calls for one small test (one measured
+run; yours will differ), plus the install. Expect many permission prompts along the way.
+
 > **What this runs against.** You run this against **your own app** on a non-production URL
 > (localhost or staging). It uses a sign-in flow as the example — substitute your own
 > feature names; the shape is identical. *(A zero-setup bundled demo app is on the
@@ -112,9 +115,14 @@ steps:
 oracle:                             # closed vocabulary — 16 allowed keys
   url_matches: "/tasks"             # we land on the task list
   text_visible: "My tasks"          # the page actually rendered
+must_fail_when:                     # defects this test has to catch
+  - "the task list does not load after sign-in"
 ```
 
-Read the oracle like a sentence: *end up on `/tasks` with "My tasks" visible.* **This is your
+Read the oracle like a sentence: *end up on `/tasks` with "My tasks" visible.* The
+**[must_fail_when](glossary.md)** list names what the test has to catch; Step 4 puts it to the proof.
+If your spec has no such list, ask for one ("add a `must_fail_when` for …"), because Step 4 can only
+try the defects listed there. **This is your
 one job:** read the oracle and ask *"would this actually catch the bug I care about?"* You can
 do that without ever reading the TypeScript. (Notice the password is never written in the spec —
 it comes from `QA_USER_PASSWORD` in your `.env`.)
@@ -127,12 +135,14 @@ it comes from `QA_USER_PASSWORD` in your `.env`.)
 `/qa-warden:gen` runs **two** AIs in a row. First the *generator* turns the spec into a real
 [test](glossary.md) at `tests/auth/login.spec.ts`, runs it once, and leaves it **green**. Then a
 second AI — the *verifier*, which did not write the test — checks that the green means something.
-For every **[must_fail_when](glossary.md)** (or `fail_if`) rule a spec declares — "this test must
-go red when *that* breaks" — it deliberately breaks that behaviour behind the scenes and confirms
-your test actually turns **red**. An assertion that stays green even when the thing it checks is
+For every `must_fail_when` (or `fail_if`) rule in the spec, it simulates the defect and confirms
+your test actually turns **red**. It does this inside the test browser, by faking a server response
+or changing the page, and then removes the fake. Your app's code is not changed. Here it makes the task list go
+missing after sign-in, and the `"My tasks"` check has to fail. An assertion that stays green even when the thing it checks is
 broken is the one failure this whole toolkit exists to catch, and the AI that wrote the assertion
-is the last one you'd ask to grade it. This simple example declares no `must_fail_when`, so the
-verifier has nothing to break here — which is why Step 7 has you prove it by hand.
+is the last one you'd ask to grade it. The report says **CATCHES** for each defect the test caught. If
+it says **BLIND**, the test missed the defect: the verifier files it in `bugs/`, sets the test aside, and
+the spec needs a stronger check.
 
 The verifier also saves a short **`.webm` video** of the run — open it and watch the AI drive your
 real sign-in flow. *That video is your proof it tested the real thing* — you never read the
@@ -143,9 +153,10 @@ real sign-in flow. *That video is your proof it tested the real thing* — you n
 ```
 /qa-warden:review
 ```
-The **[reviewer](glossary.md)** confirms every step is actually asserted, every assertion is in the
-closed vocabulary, and nothing is green-but-empty. You'll get a short **PASS** report. (On a real
-pull request — a "PR", the change you ask a teammate to merge — a FAIL here *blocks the merge*.)
+The **[reviewer](glossary.md)** checks that every step is actually asserted, every assertion is in the
+closed vocabulary, and nothing is green-but-empty. You'll get a short report ending in **PASS** or
+**FAIL**. It is a report, not a lock: it runs here, not in CI, and nothing stops a merge by itself. Fix a
+FAIL before you merge, or have your team require a person's approval on each pull request.
 
 ## Step 6 — run the smoke gate
 
@@ -160,7 +171,8 @@ only matters if it would go *red* on a real problem. Let's prove it does.
 
 ## Step 7 — prove the test doesn't lie (no code needed)
 
-A passing test is worthless if it passes no matter what. Here's how to prove yours is real —
+In Step 4 the verifier did this for you. Now see it with your own eyes. A passing test is worthless
+if it passes no matter what, so here's how to prove yours is real —
 by making the check *false* and watching it refuse to stay green:
 
 1. Open `specs/auth/login.md`.
@@ -168,7 +180,7 @@ by making the check *false* and watching it refuse to stay green:
    `text_visible: "Totally wrong text"`.
 3. Recompile: `/qa-warden:gen specs/auth/login.md`. Because the oracle is now deliberately false, the test
    **can't pass** — `/qa-warden:gen` runs it once and reports it **red ❌ right there**. The generator
-   never loosens an assertion to go green, and a wrong expectation isn't a product bug, so it stops
+   is not allowed to loosen an assertion to go green, and a wrong expectation isn't a product bug, so it stops
    and reports red. `/qa-warden:run mode=smoke` then shows it red too.
 
 It goes **red ❌**, with the failing step and a link to a **[trace](glossary.md)** — open it at
@@ -181,7 +193,7 @@ re-run step 3 (`/qa-warden:gen` again), and it's green again.
 > does it for you. When a run fails, you run `/qa-warden:heal <test-id>` (the `<test-id>` is printed in
 > the red output). The **[healer](glossary.md)** reads the trace and:
 > - if a button just moved or was renamed (**locator drift**), it patches the [locator](glossary.md)
->   and the test goes green — *it never changes what you asserted*;
+>   and the test goes green — *it is not allowed to change what you asserted*;
 > - if the app itself is genuinely broken, it never "fixes" the test to hide the bug: the bug is
 >   **filed in `bugs/`** and the test stays **red on purpose** until the app is fixed, or until *you*
 >   decide to park it as a known failure (reply `park bugs/<slug>.md`);
@@ -197,13 +209,14 @@ re-run step 3 (`/qa-warden:gen` again), and it's green again.
 
 You went from a plain-language feature to a test that **passes when the app is right and fails
 when the check is wrong** — and you never wrote or read test code. The AI drafted; you read the
-spec and watched the video; the reviewer enforced; and you saw the test refuse to lie.
+spec and watched the video; the verifier and the reviewer checked it; and you saw the test refuse to lie.
 
 **Honest limit (so green stays meaningful):** a test is only as good as its oracle. The plugin
 fights weak oracles hard (the reviewer, `must_fail_when`, metamorphic twins), but **no tool can
 prove an oracle is *complete*.** That's why your one standing job is the habit from Step 3: for
 each spec, skim the oracle and ask *"would this catch the bug I actually care about?"* If you're
-unsure, that's the signal to ask a developer.
+unsure, that's the signal to ask a developer. The guards have limits as well: see
+[what they do not cover](reviewing-without-code.md#the-honest-limits--when-to-bring-in-a-developer).
 
 ## Where to go next
 

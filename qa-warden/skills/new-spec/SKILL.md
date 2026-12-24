@@ -17,7 +17,7 @@ Draft a spec for ONE feature. <area/feature> is a path you choose — for exampl
   /qa-warden:new-spec tasks/update-task   test editing a task
   /qa-warden:new-spec checkout/coupon     test applying a discount code
 
-First time? Follow ${CLAUDE_PLUGIN_ROOT}/reference/tutorial-first-test.md (a ~10-minute walkthrough).
+First time? Follow ${CLAUDE_PLUGIN_ROOT}/reference/tutorial-first-test.md (a step-by-step walkthrough; allow about 40 minutes).
 ```
 
 **Safety rail (CLAUDE.md §Environment):** run `bash scripts/prod-guard.sh` first — STOP and ask the user to confirm in-chat if it exits non-zero. The subagent's live-snapshot steps drive `playwright-cli` against `$BASE_URL_<SITE>` — only the `npx playwright test` half is covered by the enforced `globalSetup` guard; the CLI-driving half has no backstop but this check.

@@ -54,8 +54,8 @@ hot-tier `sites:` table (8), locator policy across `tests/**` **and**
 `page-objects/**` (9), factory enforcement (10), hygiene (11), POM-abstraction
 sanity (12, WARN), parallel-safety (13), approved-case traceability (14, WARN —
 green-but-incomplete: an approved `.cases.md` row with no scenario and no
-waiver), healed-locator drift (15, WARN). **Any FAIL blocks the PR**
-(2e/7/12/14/15 are WARN-level; 2c is WARN except its two mechanically-decidable
+waiver), healed-locator drift (15, WARN). **Any FAIL fails the review**:
+fix it before merging, since nothing blocks the merge by itself (2e/7/12/14/15 are WARN-level; 2c is WARN except its two mechanically-decidable
 FAIL sub-cases — otherwise surfaced, not blocking).
 
 **Read-only.** The reviewer has no Write/Edit tools: it runs the checks
