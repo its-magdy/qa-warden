@@ -2,6 +2,7 @@
 description: Coherently retire a feature — dry-run inventory of all linked artifacts, consumer-checked deletion, tsc + list verification
 argument-hint: "<area/feature>"
 disable-model-invocation: true
+allowed-tools: Bash(bash scripts/retire-delete.sh *)
 ---
 
 Retire `$ARGUMENTS` coherently — every linked artifact accounted for, nothing shared
@@ -57,20 +58,24 @@ deleted, harness verified green afterwards. Git history is the archive: there is
      this was the area's LAST feature, report THAT file as orphaned and offer; never
      auto-delete.
 
-2. **Print the table and STOP** for explicit confirmation (blast-radius confirm,
-   like `/qa-warden:batch-fix`). No confirmation, no deletion.
+2. **Print the table, then ask for explicit confirmation with the `AskUserQuestion` tool**
+   (delete the listed files / cancel). No confirmation, no deletion. Ask with the tool, not by
+   ending your turn: this skill's pre-approval for the delete script lasts for this turn only,
+   so after a chat reply each deletion raises its own permission prompt. That still works, it
+   is only slower; if the tool is unavailable, STOP and wait for the reply as before.
 
 3. **Execute.** Per confirmed file, delete through the **sanctioned deletion script**
    (one exact path per call — never a glob):
    ```bash
    bash scripts/retire-delete.sh <exact-path>
    ```
-   `retire-delete.sh` is the ONE delete path the shipped `.claude/settings.json`
-   permits: the deny-list blocks `rm`, `find … -delete`, and `truncate` directly
+   `retire-delete.sh` is the ONE delete path: the shipped `.claude/settings.json`
+   deny-list blocks `rm`, `find … -delete`, and `truncate` directly
    (deny beats allow and can't be interactively approved), so an inline
    `find … -delete` here is **denied** and retire's execute phase silently no-ops
-   (F-031). The `Bash(bash scripts/retire-delete.sh*)` allow lets the wrapper run;
-   its internal guards refuse anything outside the retire-able dirs (specs/ tests/
+   (F-031). This skill's `allowed-tools` pre-approves the wrapper, so only a person who
+   typed `/qa-warden:retire` gets unprompted deletes. The project settings pre-approve it
+   only with `--probe`, which deletes nothing but an untracked `tests/probe.<slug>.spec.ts`. Its internal guards refuse anything outside the retire-able dirs (specs/ tests/
    page-objects/ steps/ bugs/ fixtures/ artifacts/ reports/), any glob, `..`
    traversal, absolute path, symlink, or non-file. Pass `--dry-run` to preview.
    Then Edit `fixtures/test.ts` to remove the fixtures of any POM actually deleted —

@@ -32,7 +32,7 @@ how a command whose target comes from its arguments rather than `.env`
 browser opens. Neither layer decides anything itself: both take the verdict from
 `prod-guard-core.mjs` (below). The shell guard runs it with `node` once per call and
 **refuses** when there is no `node` on PATH ("Node ≥22 required") or the core is
-missing (run `/qa-warden:init --resync`). All three files are deny-listed from agent
+missing (run `/qa-warden:init --resync`). All the `prod-guard*` files are deny-listed from agent
 edits in `.claude/settings.json`.
 
 ## `prod-guard.ts` — enforced globalSetup prod-guard (layer 2 of 2)
@@ -40,6 +40,19 @@ edits in `.claude/settings.json`.
 Wired as `globalSetup` in `playwright.config.ts`; imports `prod-guard-core.mjs` and
 throws on its refusal. Protects even a bare `npx playwright test` that never ran the
 shell guard.
+
+## `prod-guard-fixture.ts` — the same guard, carried by the specs
+
+`globalSetup` belongs to one config, so `npx playwright test -c other.config.ts` never ran it.
+`fixtures/test.ts` builds its `test` on this file, so every spec that imports the barrel is
+screened under any config: in a worker the import refuses an unsafe env before the spec loads, and
+a `baseURL` hardcoded in the config ends the worker before its first hook. `--list`
+and `tsc` are not affected. A project stamped earlier owns its `fixtures/test.ts`: change its
+`import { test as base } from "@playwright/test"` to `from "../scripts/prod-guard-fixture"`
+(doctor Check 8c names it). Not covered: a spec that imports `test` from `@playwright/test`
+directly, a URL a spec writes out itself, and a config's own `globalSetup` or `webServer`. A fixture
+file must build on it too: `mergeTests()` can set up an automatic fixture from a file that does not
+before the hardcoded-`baseURL` check. Doctor names both kinds of file.
 
 ## `prod-guard-core.mjs` — the one prod-guard verdict
 
@@ -168,7 +181,9 @@ file list (`resync-set.txt`, in the plugin's `manifests/`).
 ## `retire-delete.sh` — sanctioned scoped-delete wrapper
 
 The only path by which `/qa-warden:retire` removes a spec/test pair, so deletion is
-scoped and auditable rather than an open-ended `rm` in an agent's hands.
+scoped and auditable rather than an open-ended `rm` in an agent's hands. Only that skill
+pre-approves it. The project settings allow the `--probe` form, which deletes nothing but a
+`tests/probe.<slug>.spec.ts` that git does not track; any other call prompts.
 It refuses (exit 2) a path whose directory, once every symlink is resolved, leaves the
 project or the retire-able dirs, so `tests -> /tmp/outside` cannot turn into a delete
 outside the repo, and a path with a newline or other control character. It is not

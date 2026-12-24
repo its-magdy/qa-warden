@@ -14,6 +14,12 @@
 // the two layers cannot disagree on what "prod" means; see that file for each rule's why.
 // This module only turns the core's result into the throw Playwright needs.
 //
+// Two callers. playwright.config.ts wires the default export as `globalSetup`, so a refusal aborts
+// the whole run before a worker starts. scripts/prod-guard-fixture.ts, which the fixtures/test.ts
+// barrel builds on, calls refuseUnsafeTargets() inside each worker, so a run under a DIFFERENT
+// config (`npx playwright test -c other.config.ts`), which never loads this globalSetup, is
+// refused as well.
+//
 // QA_ALLOW_PROD=1 disables the prod-MARKER check ONLY; placeholder / unconfigured-target
 // refusals are config errors with no env escape (the fix is editing .env).
 //
@@ -29,15 +35,14 @@ import { maskUrl, screenTargets } from './prod-guard-core.mjs';
 // so the banner never corrupts a JSON reporter). See CLAUDE.md §Reporting pipeline.
 dotenv.config({ quiet: true });
 
-export default function globalProdGuard(): void {
-  const result = screenTargets(process.env);
-  if (result.allowProd) {
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[prod-guard] QA_ALLOW_PROD=1 — prod-MARKER check disabled for this run ' +
-        '(placeholder / unconfigured-target checks still apply).',
-    );
-  }
+/**
+ * Throws when any screened env var, or any of `urls`, is unset, a placeholder or production.
+ * @param urls extra URLs a caller knows it will drive (the fixture passes the config's baseURL)
+ */
+export function refuseUnsafeTargets(urls: string[] = []): void {
+  const result = screenTargets(process.env, urls);
+  const label = (r: (typeof result.results)[number]) =>
+    `${r.kind === 'argument' ? 'baseURL' : r.name}=${maskUrl(r.value)}`;
 
   // Fail-CLOSED on an unconfigured primary target (F-08). An empty primary means .env was
   // copied but never set, so REFUSE rather than run the mutating suite against a host the
@@ -51,10 +56,10 @@ export default function globalProdGuard(): void {
 
   const placeholders = result.results
     .filter((r) => r.verdict === 'placeholder')
-    .map((r) => `${r.name}=${maskUrl(r.value)}`);
+    .map(label);
   if (placeholders.length > 0) {
     throw new Error(
-      '[prod-guard] REFUSING to run: a screened URL var (BASE_URL_*/API_URL) is still a placeholder:\n' +
+      '[prod-guard] REFUSING to run: a screened URL (BASE_URL_*/API_URL/baseURL) is still a placeholder:\n' +
         placeholders.map((o) => `  • ${o}`).join('\n') +
         '\n\nEdit .env and set each to a real staging/QA target.',
     );
@@ -62,10 +67,10 @@ export default function globalProdGuard(): void {
 
   const offenders = result.results
     .filter((r) => r.verdict === 'prod')
-    .map((r) => `${r.name}=${maskUrl(r.value)} (host: ${r.host})`);
+    .map((r) => `${label(r)} (host: ${r.host})`);
   if (offenders.length > 0) {
     throw new Error(
-      '[prod-guard] REFUSING to run: a screened URL var (BASE_URL_*/API_URL) looks like PRODUCTION:\n' +
+      '[prod-guard] REFUSING to run: a screened URL (BASE_URL_*/API_URL/baseURL) looks like PRODUCTION:\n' +
         offenders.map((o) => `  • ${o}`).join('\n') +
         '\n\nThis suite mutates data. Point BASE_URL_* at staging/QA, or set ' +
         'QA_ALLOW_PROD=1 ONLY if you are certain this target is safe to run against.',
@@ -77,4 +82,16 @@ export default function globalProdGuard(): void {
   if (result.verdict !== 'PASS') {
     throw new Error('[prod-guard] REFUSING to run: scripts/prod-guard-core.mjs returned ' + result.verdict + '.');
   }
+}
+
+export default function globalProdGuard(): void {
+  if (process.env.QA_ALLOW_PROD === '1') {
+    // Said once per run, here in the main process, not once per worker.
+    // eslint-disable-next-line no-console
+    console.warn(
+      '[prod-guard] QA_ALLOW_PROD=1 — prod-MARKER check disabled for this run ' +
+        '(placeholder / unconfigured-target checks still apply).',
+    );
+  }
+  refuseUnsafeTargets();
 }

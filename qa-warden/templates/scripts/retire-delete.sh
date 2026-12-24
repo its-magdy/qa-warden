@@ -8,8 +8,11 @@
 # had no way to actually delete out-of-the-box: its inline `find … -delete` was
 # denied, producing a correct dry-run inventory but a no-op execute phase.
 #
-# The fix is an ALLOW-listed wrapper, not a weaker deny. `.claude/settings.json`
-# permits `Bash(bash scripts/retire-delete.sh*)` — the permission matcher sees only
+# The fix is an ALLOW-listed wrapper, not a weaker deny. The retire skill's own
+# `allowed-tools` permits `Bash(bash scripts/retire-delete.sh *)` for the turn a person
+# starts it in; .claude/settings.json permits only the `--probe` form, for the throwaway
+# specs the generator and verifier clean up. (Until 0.6.1 the settings allowed
+# every path, so any agent could delete any test unprompted.) The permission matcher sees only
 # the top-level command STRING (`bash scripts/retire-delete.sh <file>`), which no
 # deny pattern matches; the `rm` inside runs as a child process the matcher never
 # inspects. Same pattern the toolkit already uses for prod-guard.sh.
@@ -19,6 +22,8 @@
 # Usage:
 #   scripts/retire-delete.sh <path>            # delete ONE exact file after all guards pass
 #   scripts/retire-delete.sh --dry-run <path>  # print what WOULD be deleted, delete nothing
+#   scripts/retire-delete.sh --probe <path>    # only an UNTRACKED tests/probe.<slug>.spec.ts; any
+#                                              # agent may run this form, so the limit is enforced here
 #
 # Guarantees / refusals (exit 2, delete nothing, on any violation):
 #   - path must be RELATIVE and inside the repo (no leading '/', no '..' segment)
@@ -39,10 +44,15 @@
 #     from inside the target's directory after re-checking it there, which narrows the window
 #     (swapping an ancestor afterwards no longer redirects the rm), but POSIX sh cannot close it.
 DRY=0
-case "$1" in
-  --dry-run) DRY=1; shift ;;
-esac
-TARGET="${1:?usage: retire-delete.sh [--dry-run] <path-under-a-retire-able-dir>}"
+PROBE=0
+while :; do
+  case "${1:-}" in
+    --dry-run) DRY=1; shift ;;
+    --probe) PROBE=1; shift ;;
+    *) break ;;
+  esac
+done
+TARGET="${1:?usage: retire-delete.sh [--dry-run] [--probe] <path-under-a-retire-able-dir>}"
 
 # Refuse more than one argument — a second token means a glob expanded or the
 # caller passed several files; retire deletes one confirmed file per call.
@@ -78,6 +88,19 @@ case "$TARGET" in
   specs/*|tests/*|page-objects/*|steps/*|bugs/*|fixtures/*|artifacts/*|reports/*) : ;;
   *) echo "retire-delete: '$TARGET' is outside the retire-able dirs (specs/ tests/ page-objects/ steps/ bugs/ fixtures/ artifacts/ reports/) — refused." >&2; exit 2 ;;
 esac
+
+# --probe: a spec directly in tests/, named tests/probe.<slug>.spec.ts. Tracked files are refused below.
+if [ "$PROBE" -eq 1 ]; then
+  case "$TARGET" in
+    tests/probe.*/*) probe_name=0 ;;
+    tests/probe.?*.spec.ts) probe_name=1 ;;
+    *) probe_name=0 ;;
+  esac
+  if [ "$probe_name" -ne 1 ]; then
+    echo "retire-delete: --probe deletes only tests/probe.<slug>.spec.ts, not '$TARGET' — to delete a real test, the user runs /qa-warden:retire." >&2
+    exit 2
+  fi
+fi
 
 # Resolve the target's directory and require it inside the project root. in_root is duplicated in
 # the plugin's skills/review/scripts/review-marker.sh (this file is stamped into projects, that one
@@ -118,6 +141,14 @@ if ! in_root "$TARGET"; then
 fi
 if ! retire_able "$REAL"; then
   echo "retire-delete: '$TARGET' resolves outside the retire-able dirs (a symlinked dir on its path) — refused." >&2
+  exit 2
+fi
+
+# A probe is never committed, so one git tracks is somebody's test. Asked from the resolved directory
+# (git does not look behind a symlinked one) and ignoring case (so does a macOS filesystem).
+if [ "$PROBE" -eq 1 ] && command -v git >/dev/null 2>&1 \
+   && [ -n "$(git -C "$REAL" ls-files -- ":(icase)${TARGET##*/}" 2>/dev/null)" ]; then
+  echo "retire-delete: '$TARGET' is tracked by git, so it is not a throwaway probe — refused. To delete a real test, the user runs /qa-warden:retire." >&2
   exit 2
 fi
 

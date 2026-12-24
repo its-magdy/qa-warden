@@ -35,7 +35,7 @@ Parallel-safe test data seeding. The canonical rule: worker-scoped fixtures keye
 // pure make<Entity>() generator in fixtures/factories/<entity>.ts, which the
 // generator creates on demand from the real model; this one API-seeds & tears
 // down. Merge this extend into fixtures/test.ts so specs get { seededUser }.)
-import { test as base } from '@playwright/test';
+import { test as base } from '../../scripts/prod-guard-fixture';   // not '@playwright/test': keeps the prod-guard
 import { randomUUID } from 'node:crypto';
 
 type Fixtures = { seededUser: { email: string; password: string; id: string; token: string } };
@@ -96,7 +96,8 @@ Two steps the example above leaves implicit — both are load-bearing:
   fixture inline — chaining two independent `extend`s can silently drop the worker scope of
   the seed fixture. **First MOVE that existing POM `base.extend<PomFixtures>({...})` block out
   of `fixtures/test.ts` into a new `fixtures/pom.fixtures.ts`** (exporting it as `test`) — the
-  scaffold ships one flat barrel, so that module does not exist until you create it. Then
+  scaffold ships one flat barrel, so that module does not exist until you create it. Its `base`
+  import moves with it (`../scripts/prod-guard-fixture`), or the merged `test` loses the prod-guard. Then
   compose the two test objects with Playwright's `mergeTests`:
   ```ts
   // fixtures/test.ts  (the barrel every spec imports — its path must not change)

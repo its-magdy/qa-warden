@@ -92,6 +92,18 @@
 #                      table); doctor Check 9 and qa-scaffold --resync read one crafted row as the
 #                      same path (M-8); qa-selfcheck 9f arm 4 fails each way a resync-set tier can
 #                      disagree with templates/settings.json, on a scratch copy of the plugin
+#  15. ignore rules   a project with its own .gitignore (no trailing newline, CRLF, empty, other
+#                      spellings, nested in another repo, symlinked, read-only, no repository) gets
+#                      the missing rules of manifests/gitignore-rules.txt appended on init and
+#                      --resync, once, with its own bytes unchanged, before .env exists; a tracked
+#                      .env is reported by init and is a ❌ in doctor Check 6b
+#  16. retire-delete  the settings template pre-approves the delete script with --probe only (untracked
+#                      tests/probe.*.spec.ts, enforced by the script), the
+#      permission      retire skill for its own turn; a project with the old project-wide rule keeps it
+#                      and is told by init, --resync and doctor Check 9c; qa-selfcheck 9f arm 5
+#  17. guard fixture  scripts/prod-guard-fixture.ts under a stub @playwright/test: refuses at import in
+#                      a worker, ends the worker on a config's hardcoded prod baseURL, does nothing on import elsewhere, honours QA_ALLOW_PROD=1; an older
+#                      fixtures/test.ts and specs that bypass the barrel are named, never edited
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEMPLATES="$here/templates"
 SCAFFOLD="$here/bin/qa-scaffold"
@@ -2756,6 +2768,371 @@ tier_run '.' 's#^(scripts/doctor\.sh[[:space:]]+)deny#\1denied#'
 sc_has "a row with another word fails" "row scripts/doctor.sh declares no protection tier (got 'denied')"
 tier_run '.' '/^[^#]/d'
 sc_has "a manifest with no rows is reported as vacuous" "manifests/resync-set.txt missing or empty — the substrate protection tiers are UNCHECKED"
+
+echo "== 15. the secret and artifact ignore rules reach a project that already has a .gitignore"
+GI_RULES="$here/manifests/gitignore-rules.txt"
+# listed <dir> <path> — succeeds when `git add -A` in <dir> would stage <path>.
+listed() { git -C "$1" add -An . 2>/dev/null | grep -qxF "add '$2'"; }
+# plant <dir> — one file per kind the rules exist for: credentials, auth state, a trace, run output.
+plant() {
+  mkdir -p "$1/bugs/x" "$1/artifacts/test-results" "$1/artifacts/route-manifests" "$1/fixtures" "$1/node_modules/m" "$1/test-results"
+  local f
+  for f in .env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip artifacts/test-results/t.png \
+           artifacts/route-manifests/m.json node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak; do
+    [ -e "$1/$f" ] || printf 'x\n' > "$1/$f"
+  done
+}
+PLANTED_SECRET=".env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip artifacts/test-results/t.png node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak"
+# exposed <dir> — the planted files that `git add -A` would stage; empty is the pass.
+exposed() {
+  local f out="" staged
+  staged=$(git -C "$1" add -An . 2>/dev/null)
+  for f in $PLANTED_SECRET; do
+    if grep -qxF "add '$f'" <<<"$staged"; then out="$out $f"; fi
+  done
+  printf '%s' "$out"
+}
+check_nonzero "manifests/gitignore-rules.txt lists rules" "$(manifest_rows "$GI_RULES" | grep -c .)"
+# The rules are a subset of the shipped template, so a fresh stamp needs nothing appended.
+notmpl=""
+while read -r _ gi_pat gi_comp; do
+  for p in "$gi_pat" $gi_comp; do
+    grep -qxF -e "$p" "$TEMPLATES/gitignore" || notmpl="$notmpl $p"
+  done
+done < <(manifest_rows "$GI_RULES")
+check_eq "every rule in it is a line of templates/gitignore" "" "$notmpl"
+new_dir; D=$DIR
+stamp "$D"
+check "a fresh stamp's .gitignore is the template, nothing appended" cmp -s "$TEMPLATES/gitignore" "$D/.gitignore"
+plant "$D"
+check_eq "  and nothing planted would be staged" "" "$(exposed "$D")"
+
+echo "  -- init into a project whose .gitignore holds only node_modules"
+for variant in "newline:node_modules\n" "no trailing newline:node_modules" "CRLF:node_modules\r\ndist\r\n" "empty:"; do
+  label=${variant%%:*}
+  new_dir; D=$DIR; new_dir; GB=$DIR/before
+  # shellcheck disable=SC2059  # the escapes are the point
+  printf "${variant#*:}" > "$D/.gitignore"; cp "$D/.gitignore" "$GB"
+  stamp "$D"
+  check_eq "$label: init exits 0" "0" "$RC"
+  plant "$D"
+  check_eq "$label: no credential, auth state, trace or run output would be staged" "" "$(exposed "$D")"
+  check "$label: the user's bytes are untouched, the rules only appended" is_prefix "$GB" "$D/.gitignore"
+  check "$label: .env.example and route manifests stay committable" \
+    test "$(listed "$D" .env.example && listed "$D" artifacts/route-manifests/m.json && echo y)" = y
+  before=$(snapshot "$D"); stamp "$D"; after=$(snapshot "$D")
+  check_same "$label: a second init changes nothing" "$before" "$after"
+  cp "$D/.gitignore" "$GB"; stamp "$D" --resync
+  check "$label: neither does --resync" cmp -s "$GB" "$D/.gitignore"
+done
+
+echo "  -- --resync brings them to a project stamped before"
+new_dir; D=$DIR
+stamp "$D"; plant "$D"
+printf 'node_modules\nmine/\n' > "$D/.gitignore"
+check_nonzero "precondition: the planted files are exposed" "$(exposed "$D" | wc -w | tr -d ' ')"
+stamp "$D" --resync
+check_eq "--resync exits 0" "0" "$RC"
+check_eq "  and nothing planted would be staged any more" "" "$(exposed "$D")"
+check_eq "  the user's lines are still the first two" "$(printf 'node_modules\nmine/')" "$(head -2 "$D/.gitignore")"
+check "  and it says what it added" grep -q 'added .*\.env.* to .gitignore' <<<"$OUT"
+
+echo "  -- rules the project already has, its own way"
+new_dir; D=$DIR
+printf '/.env*\n!.env.sample\n!.env.example\n**/node_modules\nartifacts/\n' > "$D/.gitignore"
+stamp "$D"; plant "$D"; printf 'x\n' > "$D/.env.sample"
+check_eq "covered by other spellings: nothing exposed" "" "$(exposed "$D")"
+check_eq "  .env is not added a second time" "0" "$(grep -cxF '.env' "$D/.gitignore")"
+check_eq "  nor is artifacts/*" "0" "$(grep -cxF 'artifacts/*' "$D/.gitignore")"
+check "  and .env.sample stays committable" listed "$D" .env.sample
+new_dir; D=$DIR
+printf '.env\n!.env.sample\n' > "$D/.gitignore"
+stamp "$D"; plant "$D"; printf 'x\n' > "$D/.env.sample"
+check_eq "adding .env.* keeps the project's own exceptions: nothing exposed" "" "$(exposed "$D")"
+check "  and .env.sample is still committable after it" listed "$D" .env.sample
+
+echo "  -- a rule only this machine has does not protect a teammate"
+new_dir; D=$DIR
+printf 'node_modules\n' > "$D/.gitignore"
+git -C "$D" init -q; printf '.env\n' >> "$D/.git/info/exclude"
+stamp "$D"
+check_eq ".env in .git/info/exclude only: the rule still goes into .gitignore" "1" "$(grep -cxF '.env' "$D/.gitignore")"
+
+new_dir; D=$DIR
+printf 'node_modules\n' > "$D/.gitignore"
+git init -q --separate-git-dir "$D/local:metadata" "$D"; printf '.env\n' >> "$D/local:metadata/info/exclude"
+stamp "$D" --resync
+check_eq "  also when the git dir's path has a colon in it" "1" "$(grep -cxF '.env' "$D/.gitignore")"
+
+echo "  -- a project nested inside another repo"
+new_dir; OUTER=$DIR
+git -C "$OUTER" init -q; printf 'node_modules\n' > "$OUTER/.gitignore"
+mkdir "$OUTER/e2e"; printf 'dist' > "$OUTER/e2e/.gitignore"
+stamp "$OUTER/e2e"; plant "$OUTER/e2e"
+check_eq "seen from the project: nothing exposed" "" "$(exposed "$OUTER/e2e")"
+rm -rf "$OUTER/e2e/.git"
+check_eq "seen from the outer repo (no nested .git): .env is not staged" "0" "$(git -C "$OUTER" add -An . | grep -c "e2e/\.env'")"
+check_eq "  and the outer .gitignore is untouched" "node_modules" "$(cat "$OUTER/.gitignore")"
+# The outer repo's own .gitignore covers it: the nested project gets no duplicate rule.
+printf '.env\n' >> "$OUTER/.gitignore"; printf 'dist\n' > "$OUTER/e2e/.gitignore"
+stamp "$OUTER/e2e" --resync
+check_eq "--resync adds no .env rule the outer repo already has" "0" "$(grep -cxF '.env' "$OUTER/e2e/.gitignore")"
+check_eq "  and still nothing is exposed" "0" "$(git -C "$OUTER" add -An . | grep -c -e "e2e/\.env'" -e 'auth\.app\.json' -e 'trace\.zip')"
+
+echo "  -- when the rules cannot be written or cannot help"
+new_dir; D=$DIR; new_dir; ELSEWHERE=$DIR/shared-ignore
+printf 'node_modules\n' > "$ELSEWHERE"; ln -s "$ELSEWHERE" "$D/.gitignore"
+stamp "$D"
+check_eq "a symlinked .gitignore (git ignores those): init stops" "1" "$RC"
+check "  before it creates .env" test ! -e "$D/.env"
+check_eq "  and does not write through the link" "node_modules" "$(cat "$ELSEWHERE")"
+new_dir; D=$DIR; new_dir; ELSEWHERE=$DIR
+ln -s "$ELSEWHERE/missing" "$D/.gitignore"
+stamp "$D"
+check_eq "a dangling .gitignore symlink: init stops" "1" "$RC"
+check "  and creates nothing at its target" test ! -e "$ELSEWHERE/missing"
+rm "$D/.gitignore"; cp "$TEMPLATES/gitignore" "$ELSEWHERE/full"; ln -s "$ELSEWHERE/full" "$D/.gitignore"
+stamp "$D"
+check_eq "a symlink to a file that has every rule: init still stops, git reads none of them" "1" "$RC"
+check "  before it creates .env" test ! -e "$D/.env"
+new_dir; D=$DIR
+ln -s "$ELSEWHERE/env" "$D/.env"
+stamp "$D"
+check "a dangling .env symlink is not written through" test ! -e "$ELSEWHERE/env"
+new_dir; D=$DIR
+printf '.env\n!/.env\n' > "$D/.gitignore"
+stamp "$D"
+check_eq "a later line un-ignores .env: init stops" "1" "$RC"
+check "  before it creates .env, naming the reason" test ! -e "$D/.env" -a -n "$(grep -F 'a later line in .gitignore un-ignores it' <<<"$OUT")"
+printf 'MINE=1\n' > "$D/.env"
+stamp "$D"
+check_eq "  with an .env of the user's own it goes on and says so" "0 MINE=1" "$RC $(cat "$D/.env")"
+new_dir; D=$DIR
+printf 'node_modules\n' > "$D/.gitignore"; printf 'SECRET=1\n' > "$D/.env"
+git -C "$D" init -q; git -C "$D" add .env
+stamp "$D"
+check "an .env already in the index: init says ignoring it does not help" grep -q '\.env is tracked by git' <<<"$OUT"
+check_eq "  and leaves the file and the index alone" "SECRET=1 .env" "$(cat "$D/.env") $(git -C "$D" ls-files .env)"
+
+new_dir; D=$DIR
+printf 'node_modules\n' > "$D/.gitignore"; chmod 444 "$D/.gitignore"
+if [ -w "$D/.gitignore" ]; then   # root ignores the mode
+  printf '  skip  a read-only .gitignore (running as root)\n'
+else
+  stamp "$D"
+  check_eq "a read-only .gitignore: init stops" "1" "$RC"
+  check "  before it creates .env, naming the rules to add" test ! -e "$D/.env" -a -n "$(grep -F 'could not write .gitignore' <<<"$OUT")"
+fi
+new_dir; D=$DIR
+stamp "$D"; rm -rf "$D/.git"; printf 'node_modules/\n' > "$D/.gitignore"
+stamp "$D" --resync
+check_eq "no repository to ask: --resync adds the missing rules by reading the file" "1 1" \
+  "$(grep -cxF '.env' "$D/.gitignore") $(grep -cxF 'node_modules/' "$D/.gitignore")"
+before=$(cksum < "$D/.gitignore"); stamp "$D" --resync
+check_eq "  once" "$before" "$(cksum < "$D/.gitignore")"
+
+echo "  -- doctor Check 6b"
+new_dir; D=$DIR
+stamp "$D"
+run_doctor "$D"
+dr_lacks "a fresh stamp: nothing about ignore rules" "gitignore"
+printf 'node_modules\n' > "$D/.gitignore"
+run_doctor "$D"
+dr_has "an unignored .env is a ❌" "❌ .env is not ignored by git"
+check_eq "  and doctor exits 1" "1" "$DR_RC"
+dr_has "  the other missing rules are one ⚠️" "⚠️  .gitignore does not cover"
+printf '.env\n' >> "$D/.git/info/exclude"
+run_doctor "$D"
+dr_has "ignored on this machine only: a ⚠️" "⚠️  .env is ignored only on this machine"
+dr_lacks "  not a ❌" "❌ .env"
+stamp "$D" --resync
+run_doctor "$D"
+dr_lacks "--resync clears both" "gitignore"
+git -C "$D" add -f .env
+run_doctor "$D"
+dr_has "a tracked .env is a ❌" "❌ .env is tracked by git"
+check_eq "  and doctor exits 1" "1" "$DR_RC"
+git -C "$D" rm -q --cached .env
+printf '{}\n' > "$D/fixtures/auth.app.json"; git -C "$D" add -f fixtures/auth.app.json
+run_doctor "$D"
+dr_has "a tracked auth state is a ⚠️" "⚠️  saved login state is tracked by git: fixtures/auth.app.json"
+
+echo "== 16. deleting a test is pre-approved for /qa-warden:retire only"
+OLD_RD='Bash(bash scripts/retire-delete.sh*)'
+PROBE_RD='Bash(bash scripts/retire-delete.sh --probe *)'
+check "templates/settings.json does not allow the delete script on any path" \
+  jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) | not' "$TEMPLATES/settings.json"
+check_eq "  only on the throwaway probe specs the generator and verifier clean up" "$PROBE_RD" \
+  "$(jq -r '.permissions.allow[] | select(test("retire-delete"))' "$TEMPLATES/settings.json")"
+rt_fm=$(awk '/^---$/{c++; next} c==1' "$here/skills/retire/SKILL.md")
+check "the retire skill pre-approves it for its own turn" \
+  grep -qxF 'allowed-tools: Bash(bash scripts/retire-delete.sh *)' <<<"$rt_fm"
+check "  and stays a command only a person can start" grep -qxF 'disable-model-invocation: true' <<<"$rt_fm"
+
+echo "  -- --probe deletes a throwaway probe spec and nothing else"
+new_dir; PB=$DIR
+mkdir -p "$PB/tests/probe.d" "$PB/tests/shop"; git -C "$PB" init -q
+for f in tests/probe.a.spec.ts tests/probe.kept.spec.ts tests/shop/cart.spec.ts tests/probe.d/x.spec.ts tests/probe.notes.md; do printf 'x\n' > "$PB/$f"; done
+git -C "$PB" add tests/probe.kept.spec.ts
+# rdp <label> <expected-exit> <path that must be gone|kept> <args...>
+rdp() {
+  local label=$1 want=$2 fate=$3 rc; shift 3
+  (cd "$PB" && sh "$RD" "$@") >/dev/null 2>&1; rc=$?
+  check_eq "$label" "$want" "$rc"
+  if [ "$fate" != - ]; then check "  and the file is still there" test -f "$PB/$fate"; fi
+}
+rdp "a real spec is refused" 2 tests/shop/cart.spec.ts --probe tests/shop/cart.spec.ts
+rdp "a probe-named spec git tracks is refused" 2 tests/probe.kept.spec.ts --probe tests/probe.kept.spec.ts
+rdp "a file in a probe-named directory is refused" 2 tests/probe.d/x.spec.ts --probe tests/probe.d/x.spec.ts
+rdp "a probe-named file that is not a spec is refused" 2 tests/probe.notes.md --probe tests/probe.notes.md
+rdp "--dry-run deletes nothing" 0 tests/probe.a.spec.ts --probe --dry-run tests/probe.a.spec.ts
+rdp "an untracked probe spec is deleted" 0 - --probe tests/probe.a.spec.ts
+check "  and is gone" test ! -e "$PB/tests/probe.a.spec.ts"
+rdp "without --probe the retire skill can still delete a tracked spec" 0 - tests/probe.kept.spec.ts
+
+echo "  -- an existing project keeps the old rule and is told"
+new_dir; D=$DIR
+stamp "$D"
+check "a fresh stamp has nothing to say about it" test "$(grep -c 'still allows' <<<"$OUT")" = "0"
+run_doctor "$D"
+dr_lacks "  nor has doctor" "retire-delete"
+fresh_n16=$(grep '^doctor: ' <<<"$DR_OUT" | grep -oE '\([0-9]+\)' | tr -d '()')
+jq --arg a "$OLD_RD" '.permissions.allow += [$a, "Bash(make *)"]' "$D/.claude/settings.json" > "$D/s.new" && mv "$D/s.new" "$D/.claude/settings.json"
+for mode in "" --resync; do
+  # shellcheck disable=SC2086  # an empty mode is no argument
+  stamp "$D" $mode
+  check "${mode:-init}: names the old rule" grep -qF "still allows \"$OLD_RD\"" <<<"$OUT"
+  check "  and does not remove it, or the user's own" \
+    jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) and index("Bash(make *)")' "$D/.claude/settings.json"
+  check "  while the narrow rule arrives" jq -e --arg a "$PROBE_RD" '.permissions.allow | index($a)' "$D/.claude/settings.json"
+done
+run_doctor "$D"
+dr_has "doctor Check 9c warns about it" "⚠️  retired permission rule still in .claude/settings.json: \"$OLD_RD\""
+dr_has "  saying what it lets an agent do" "delete any spec, test or bug file"
+check_eq "  as one counted warning" "$((fresh_n16 + 1))" "$(grep '^doctor: ' <<<"$DR_OUT" | grep -oE '\([0-9]+\)' | tr -d '()')"
+jq --arg a "$OLD_RD" '.permissions.allow -= [$a]' "$D/.claude/settings.json" > "$D/s.new" && mv "$D/s.new" "$D/.claude/settings.json"
+stamp "$D" --resync
+check "once the user removes it, --resync does not bring it back" \
+  jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) | not' "$D/.claude/settings.json"
+jq --arg a "$OLD_RD" '.permissions.deny += [$a]' "$D/.claude/settings.json" > "$D/s.new" && mv "$D/s.new" "$D/.claude/settings.json"
+stamp "$D"; run_doctor "$D"
+check "a user who DENIES it is not told to delete that" test "$(grep -c 'still allows' <<<"$OUT")$(grep -cF "$OLD_RD" <<<"$DR_OUT")" = "00"
+
+echo "  -- qa-selfcheck 9f arm 5 holds the template and the skill to it"
+new_dir; PC16="$DIR/qa-warden"
+cp -R "$here" "$PC16"
+# One run with both faults planted: qa-selfcheck takes a while, and CI runs it on the shipped plugin.
+jq --arg a "$OLD_RD" '.permissions.allow += [$a]' "$TEMPLATES/settings.json" > "$PC16/templates/settings.json"
+grep -v '^allowed-tools:' "$here/skills/retire/SKILL.md" > "$PC16/skills/retire/SKILL.md"
+SC16=$("$BASH" "$PC16/bin/qa-selfcheck" 2>&1)
+check "the broad rule back in the template is a ❌" grep -qF "❌ templates/settings.json allows \"$OLD_RD\"" <<<"$SC16"
+check "  the probe rule beside it is not" test "$(grep -cF "$PROBE_RD" <<<"$SC16")" = "0"
+check "a retire skill that lost its allowed-tools is a ❌" grep -qF '❌ skills/retire/SKILL.md' <<<"$SC16"
+
+echo "== 17. the production guard follows the specs, whatever Playwright config runs them"
+# CI installs no Playwright, so `@playwright/test` is a stub that records what extend() was given and
+# the driver plays the worker. What a real run does with it is checked by hand (see the PR).
+PGF="$TEMPLATES/scripts/prod-guard-fixture.ts"
+check "the barrel builds on the guarded test" \
+  grep -qxF 'import { test as base } from "../scripts/prod-guard-fixture";' "$TEMPLATES/fixtures/test.ts"
+check "  and takes no test from @playwright/test itself" \
+  test "$(grep -cE '^import .*[{, ]test[ ,}].*from "@playwright/test"' "$TEMPLATES/fixtures/test.ts")" = "0"
+new_dir; FX=$DIR
+mkdir -p "$FX/scripts" "$FX/node_modules/dotenv" "$FX/node_modules/@playwright/test"
+cp "$TEMPLATES"/scripts/prod-guard*.ts "$TEMPLATES/scripts/prod-guard-core.mjs" "$FX/scripts/" 2>/dev/null
+printf '{ "type": "module" }\n' > "$FX/package.json"
+printf '{ "name": "dotenv", "version": "0.0.0-stub", "type": "module", "main": "index.js" }\n' > "$FX/node_modules/dotenv/package.json"
+printf 'export function config() {}\n' > "$FX/node_modules/dotenv/index.js"
+printf '{ "name": "@playwright/test", "version": "0.0.0-stub", "type": "module", "main": "index.js" }\n' > "$FX/node_modules/@playwright/test/package.json"
+printf 'export const test = { extend: (fixtures) => ({ fixtures }) };\n' > "$FX/node_modules/@playwright/test/index.js"
+# The driver resolves the extensionless `./prod-guard` the way Playwright and tsc do.
+cat > "$FX/driver.mjs" <<'EOF'
+// driver.mjs <project-baseURL|-> — prints refused-at-import <why>, or loaded <scope> <auto> then
+// ran (the worker goes on to hooks and tests) or worker-ended <code>.
+import { register } from 'node:module';
+register('data:text/javascript,' + encodeURIComponent(
+  `export async function resolve(s, c, n) { return n(/^\\.\\/prod-guard$/.test(s) ? s + '.ts' : s, c); }`,
+));
+const why = (e) => (/looks like PRODUCTION/.test(e.message) ? 'prod' : /placeholder/.test(e.message) ? 'placeholder' : /is empty/.test(e.message) ? 'empty' : e.message);
+let mod;
+try { mod = await import('./scripts/prod-guard-fixture.ts'); } catch (e) { console.log(`refused-at-import ${why(e)}`); process.exit(0); }
+const [fixture, options] = mod.test.fixtures.prodGuard;
+const url = process.argv[2];
+const say = (what) => console.log(`loaded ${options.scope} ${options.auto ? 'auto' : 'on-demand'} ${what}`);
+const exit = process.exit;
+process.exit = (code) => { say(`worker-ended ${code}`); exit(0); };
+await fixture({}, async () => say('ran'), { project: { use: url === '-' ? {} : { baseURL: url } } });
+EOF
+# fx <label> <expected> <project baseURL|-> [VAR=value ...]
+fx() {
+  local label=$1 want=$2 url=$3; shift 3
+  check_eq "$label" "$want" "$(cd "$FX" && env -i PATH="$PATH" "$@" node --experimental-strip-types --no-warnings driver.mjs "$url" 2>&1 | tail -1)"
+}
+STG=https://staging.acme.dev; PRD=https://prod.acme.com
+fx "a worker with a prod target: the spec file never loads" "refused-at-import prod" - TEST_WORKER_INDEX=0 BASE_URL_APP=$PRD
+fx "  nor with a prod API_URL" "refused-at-import prod" - TEST_WORKER_INDEX=0 BASE_URL_APP=$STG API_URL=https://api.prod.acme.com
+fx "  nor with the CHANGEME placeholder" "refused-at-import placeholder" - TEST_WORKER_INDEX=0 BASE_URL_APP=CHANGEME
+fx "  nor with no target" "refused-at-import empty" - TEST_WORKER_INDEX=0
+fx "a worker on staging: loads and goes on" "loaded worker auto ran" "$STG" TEST_WORKER_INDEX=0 BASE_URL_APP=$STG
+fx "  also when the config sets no baseURL" "loaded worker auto ran" - TEST_WORKER_INDEX=0 BASE_URL_APP=$STG
+fx "a config that hardcodes a prod baseURL ends the worker, so no hook runs and test.fail cannot pass" "loaded worker auto worker-ended 1" "$PRD" TEST_WORKER_INDEX=0 BASE_URL_APP=$STG
+check "  after saying why" test "$(cd "$FX" && env -i PATH="$PATH" TEST_WORKER_INDEX=0 BASE_URL_APP=$STG node --experimental-strip-types --no-warnings \
+  driver.mjs "$PRD" 2>&1 >/dev/null | grep -c 'baseURL=https://prod.acme.com (host: prod.acme.com)')" = 1
+fx "QA_ALLOW_PROD=1 lifts both" "loaded worker auto ran" "$PRD" TEST_WORKER_INDEX=0 BASE_URL_APP=$PRD QA_ALLOW_PROD=1
+fx "  but not a placeholder" "refused-at-import placeholder" - TEST_WORKER_INDEX=0 BASE_URL_APP=CHANGEME QA_ALLOW_PROD=1
+fx "outside a worker (--list, the main process) importing it checks nothing" "loaded worker auto ran" - BASE_URL_APP=$STG
+fx "  even on a target it would refuse" "loaded worker auto worker-ended 1" - BASE_URL_APP=$PRD
+
+echo "  -- an existing project owns its fixtures/test.ts and is told what to change"
+OLD_BARREL='import { test as base, expect } from "@playwright/test";'
+new_dir; D=$DIR
+stamp "$D"
+check "a fresh stamp has nothing to say about the barrel" test "$(grep -c 'fixtures/test.ts does not' <<<"$OUT")" = "0"
+run_doctor "$D"
+dr_lacks "  nor has doctor" "prod-guard-fixture"
+printf '%s\n// was: from "../scripts/prod-guard-fixture"\nexport const test = base;\nexport { expect };\n' "$OLD_BARREL" > "$D/fixtures/test.ts"
+barrel=$(cksum < "$D/fixtures/test.ts"); rm "$D/scripts/prod-guard-fixture.ts"
+for mode in "" --resync; do
+  # shellcheck disable=SC2086  # an empty mode is no argument
+  stamp "$D" $mode
+  check "${mode:-init}: gives both imports the old line becomes" \
+    grep -qF 'import { expect } from "@playwright/test"; import { test as base } from "../scripts/prod-guard-fixture";' <<<"$OUT"
+  check_eq "  and leaves the user's file alone" "$barrel" "$(cksum < "$D/fixtures/test.ts")"
+  check "  while the guard file arrives" cmp -s "$PGF" "$D/scripts/prod-guard-fixture.ts"
+done
+# An older prod-guard.ts has no refuseUnsafeTargets for the new file to import: editing the barrel
+# before a resync would break every spec.
+printf 'export default function globalProdGuard(): void {}\n' > "$D/scripts/prod-guard.ts"
+stamp "$D"
+check "with an older prod-guard.ts, init says to resync before the edit" grep -qF 'Run /qa-warden:init --resync first' <<<"$OUT"
+stamp "$D" --resync
+check "  and after --resync it does not" test "$(grep -c 'resync first' <<<"$OUT")" = "0"
+run_doctor "$D"
+dr_has "doctor Check 8c warns" "⚠️  fixtures/test.ts does not build on scripts/prod-guard-fixture.ts"
+mkdir -p "$D/fixtures/seed"
+printf 'import { mergeTests } from "@playwright/test";\nimport { test as pom } from "./pom.fixtures";\nexport const test = mergeTests(pom);\n' > "$D/fixtures/test.ts"
+printf 'import {\n  test as base,\n} from "../scripts/prod-guard-fixture";\nexport const test = base;\n' > "$D/fixtures/pom.fixtures.ts"
+run_doctor "$D"
+dr_lacks "a barrel that reaches the guard through a file it merges is fine" "does not build on"
+printf 'export { test } from "../scripts/prod-guard-fixture";\nexport { expect } from "@playwright/test";\n' > "$D/fixtures/test.ts"
+run_doctor "$D"
+dr_lacks "nor is one that re-exports it" "does not build on"
+printf 'export type { Fixtures } from "./pom.fixtures";\nexport { test } from "@playwright/test";\n' > "$D/fixtures/test.ts"
+run_doctor "$D"
+dr_has "one that only takes a type from a guarded sibling is not guarded" "does not build on"
+printf 'export * from "./pom.fixtures";\n' > "$D/fixtures/test.ts"
+run_doctor "$D"
+dr_lacks "one that re-exports everything from a guarded sibling is" "does not build on"
+printf 'import { test as base } from "@playwright/test";\nexport const test = base;\n' > "$D/fixtures/seed/user.seed.ts"
+printf 'import * as pw from "@playwright/test";\npw.test("x", async () => {});\n' > "$D/tests/ns.spec.ts"
+printf 'import test, { expect } from "@playwright/test";\n' > "$D/tests/def.spec.ts"
+mkdir -p "$D/tests/shop"
+printf 'import { test, expect } from "@playwright/test";\ntest("x", async () => {});\n' > "$D/tests/shop/a.spec.ts"
+printf 'import {\n  expect,\n  test as setup,\n} from "@playwright/test";\n' > "$D/tests/app.setup.ts"
+printf 'import { test } from "../../fixtures/test";\nimport { type Page, expect } from "@playwright/test";\nimport type { TestInfo } from "@playwright/test";\n// import { test } from "@playwright/test";\n' > "$D/tests/shop/ok.spec.ts"
+run_doctor "$D"
+dr_has "specs, setup files and fixture files that bypass the guard are named" "import test from @playwright/test, not the fixtures/test.ts barrel: fixtures/seed/user.seed.ts tests/app.setup.ts tests/def.spec.ts tests/ns.spec.ts tests/shop/a.spec.ts "
+dr_lacks "  a type or expect import is not one" "tests/shop/ok.spec.ts,"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi

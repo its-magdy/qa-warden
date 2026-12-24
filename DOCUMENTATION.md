@@ -186,9 +186,11 @@ The other two shared-ownership files used to cost you something as well, and no 
 both were fixed by making the resync do slightly more, rather than by detecting the shortfall.
 `.claude/settings.json` is still never overwritten, but `--resync` now runs the same additive
 `jq` permission merge the plain stamp runs (it previously did not, leaving a resync-only
-upgrade short **37 rules** with an exit-0 banner). And `.gitignore` is still yours, but the
-resync appends the single `*.qa-bak` pattern before writing any backup, so the command stops
-generating untracked files its own output tells you to review.
+upgrade short **37 rules** with an exit-0 banner). And `.gitignore` is still yours, but
+both init and the resync append the rules it does not already cover for files QA Warden creates:
+`.env`, saved login state, traces, run output and the `*.qa-bak` backups. Your own lines are never
+changed, and a rule you already have in another spelling, or in an outer repo's `.gitignore`, is not
+added again. Doctor Check 6b fails when `.env` is not ignored or is already tracked.
 
 ### 4.3 How the pieces coordinate
 
@@ -742,7 +744,14 @@ every test that uses it.
      Needs `node` on PATH: with no node, or no core, it refuses.
   2. **`scripts/prod-guard.ts`** — an **enforced** Playwright `globalSetup` that
      **throws before any browser opens**, so even a bare `npx playwright test` is
-     protected.
+     protected. A `globalSetup` belongs to one config, so the `fixtures/test.ts` barrel
+     carries the same check into every spec that imports it
+     (**`scripts/prod-guard-fixture.ts`**): a run with another config
+     (`-c other.config.ts`) is refused in the worker, before a hook, a test or a browser.
+     It does not cover a spec or fixture file that imports `test` from `@playwright/test` directly, a URL a
+     spec writes out itself, or another config's own `globalSetup`/`webServer`. The barrel
+     is your file after init, so an older project changes that one import by hand; init,
+     `--resync` and doctor Check 8c print the line.
   Both **fail CLOSED** on an empty or placeholder host — the shipped `.env.example`
   ships `BASE_URL_APP=CHANGEME`, so the guard REFUSES until you set a real target (a
   green guard against a host you never chose is worse than a STOP). `QA_ALLOW_PROD=1`
@@ -753,9 +762,14 @@ every test that uses it.
 - **Strict writable-path separation** (merged into `.claude/settings.json`): Write/Edit
   is **allowed** only under `tests/ specs/ steps/ bugs/ artifacts/ reports/ fixtures/
   page-objects/`. It is **denied** on `playwright.config.ts`, `package.json`, the
-  lockfile, and both `prod-guard.*` — which is *why* substrate fixes need
+  lockfile, and every `prod-guard*` file — which is *why* substrate fixes need
   `/qa-warden:init --resync` rather than an in-place agent patch. Dangerous Bash (`rm`,
   `git clean`, `git push --force`, `git reset --hard`, `curl | sh`) is denied too.
+- **Deleting a test takes a person.** `scripts/retire-delete.sh` is pre-approved only inside
+  `/qa-warden:retire`, which only you can start. Agents get the `--probe` form, which deletes nothing but a throwaway
+  `tests/probe.<slug>.spec.ts` that git does not track. A project
+  stamped by 0.6.1 or earlier still allows it for every path: the permission merge never removes a
+  rule, so init, `--resync` and doctor Check 9c ask you to delete it.
 - **Credentials via env only** — agents can neither read nor write `.env` (`Read(.env)` is
   denied, which also covers `cat .env` in Bash); passwords are always
   referenced as `password_env`, never as literals; secrets are never logged.
@@ -805,7 +819,7 @@ copies every file), so new templates never strand.
 | **`playwright.config.ts`** | `globalSetup: prod-guard.ts`; run-of-record-gated `json → artifacts/last-run.json` reporter; `outputDir: ./artifacts/test-results`; `trace: retain-on-failure`; `video` retain-on-failure (or `on` when `QA_KEEP_VIDEO=1`); `reducedMotion:'reduce'`; `locale:'en-US'`; `grepInvert: /@quarantine/`; `setup → app →` one project per other set `BASE_URL_<SITE>` (e.g. `admin`), derived at load time, never hand-edited; **tag-routed** (`@site:*`) not path-routed. |
 | **`package.json`** | Pinned dev deps (see below) + `overrides` pinning `playwright`/`playwright-core` to one stable browser revision, and npm scripts (`test`, `test:smoke`, `test:regression`, `typecheck`, …). |
 | **`.mcp.json`** / **`.mcp.explore.json`** | Empty `{}` default vs the Playwright-MCP-registered explore/heal config (the two-config pattern of [§13](#13-cli-vs-mcp)). |
-| **`scripts/`** | `prod-guard.sh` (advisory), `prod-guard.ts` (enforced globalSetup), `prod-guard-core.mjs` (the one verdict both of them use: dependency-free ESM the .ts imports and the .sh runs with node), `resolve-spec-path.sh` (single `<arg>`→spec/test path mapper), `doctor.sh` (a launcher for running doctor from a terminal: it finds the installed plugin and runs its checks; the `/qa-warden:doctor` checks themselves, 0–21 + rollup, ship in the plugin as `skills/doctor/scripts/doctor.sh` and are not stamped), `check-last-run.sh` (canonical `last-run.json` freshness/zero-test gate, shared by doctor + `/qa-warden:report`), `bug-status.sh` (canonical `bugs/*.md` Status parser **and** — via `--class` — the canonical resolved-vs-open classification, shared by doctor + `/qa-warden:run mode=smoke`/`/qa-warden:run mode=single`/`/qa-warden:report`), `retire-delete.sh` (the sanctioned scoped-delete wrapper `/qa-warden:retire` calls), `runtime-dirs.txt` (the single manifest of runtime directories, read by BOTH bootstrap entry points so `/qa-warden:init` and `npm run init` stamp the same tree), `oracle-keys.txt` (the closed oracle vocabulary as data, read by doctor Check 2 and the plugin's `bin/qa-selfcheck` Check 9b), `cli-fill-env.sh` (fills a form field from a `.env` variable so a credential never appears in a command line or tool output — the one sanctioned way to type one via playwright-cli), `post-run-checks.sh` (the advisory post-run scans — sentinels, stray artifacts, bugs; always exits 0), `spec-links.sh` (the one parser of the basis/feature ↔ spec relation, shared by doctor, `/qa-warden:coverage` and `/qa-warden:impact`), `init.sh` (plugin-free bootstrap for a fresh clone), plus a `README.md` covering all of them. Three manifests that nothing in a project reads are NOT stamped and live in the plugin's `manifests/` instead: `resync-set.txt` (the toolkit-owned file list, read by both `qa-scaffold --resync` and doctor's substrate-drift check), `claude-md-vocab.txt` (the symbols that must survive in your `CLAUDE.md` — the delivery half of the upgrade path, since that file is shared-ownership and `--resync` cannot refresh it) and `prod-guard-rails.txt` (the skills that must carry a prod-guard rail, read by `bin/qa-selfcheck` Check 9bd). A project stamped earlier keeps inert copies under `scripts/`; doctor names them as safe to delete. The same goes for `review-marker.sh`, which writes the `/qa-warden:review` attestation marker and which doctor Check 15 runs to check it: it ships in the plugin beside the review skill (`skills/review/scripts/`) and is no longer stamped, so an older project's `scripts/review-marker.sh` is a leftover doctor also names. |
+| **`scripts/`** | `prod-guard.sh` (advisory), `prod-guard.ts` (enforced globalSetup), `prod-guard-fixture.ts` (the same check for every spec that imports the `fixtures/test.ts` barrel, under any config), `prod-guard-core.mjs` (the one verdict all of them use: dependency-free ESM the .ts imports and the .sh runs with node), `resolve-spec-path.sh` (single `<arg>`→spec/test path mapper), `doctor.sh` (a launcher for running doctor from a terminal: it finds the installed plugin and runs its checks; the `/qa-warden:doctor` checks themselves, 0–21 + rollup, ship in the plugin as `skills/doctor/scripts/doctor.sh` and are not stamped), `check-last-run.sh` (canonical `last-run.json` freshness/zero-test gate, shared by doctor + `/qa-warden:report`), `bug-status.sh` (canonical `bugs/*.md` Status parser **and** — via `--class` — the canonical resolved-vs-open classification, shared by doctor + `/qa-warden:run mode=smoke`/`/qa-warden:run mode=single`/`/qa-warden:report`), `retire-delete.sh` (the sanctioned scoped-delete wrapper `/qa-warden:retire` calls), `runtime-dirs.txt` (the single manifest of runtime directories, read by BOTH bootstrap entry points so `/qa-warden:init` and `npm run init` stamp the same tree), `oracle-keys.txt` (the closed oracle vocabulary as data, read by doctor Check 2 and the plugin's `bin/qa-selfcheck` Check 9b), `cli-fill-env.sh` (fills a form field from a `.env` variable so a credential never appears in a command line or tool output — the one sanctioned way to type one via playwright-cli), `post-run-checks.sh` (the advisory post-run scans — sentinels, stray artifacts, bugs; always exits 0), `spec-links.sh` (the one parser of the basis/feature ↔ spec relation, shared by doctor, `/qa-warden:coverage` and `/qa-warden:impact`), `init.sh` (plugin-free bootstrap for a fresh clone), plus a `README.md` covering all of them. Three manifests that nothing in a project reads are NOT stamped and live in the plugin's `manifests/` instead: `resync-set.txt` (the toolkit-owned file list, read by both `qa-scaffold --resync` and doctor's substrate-drift check), `claude-md-vocab.txt` (the symbols that must survive in your `CLAUDE.md` — the delivery half of the upgrade path, since that file is shared-ownership and `--resync` cannot refresh it) and `prod-guard-rails.txt` (the skills that must carry a prod-guard rail, read by `bin/qa-selfcheck` Check 9bd). A project stamped earlier keeps inert copies under `scripts/`; doctor names them as safe to delete. The same goes for `review-marker.sh`, which writes the `/qa-warden:review` attestation marker and which doctor Check 15 runs to check it: it ships in the plugin beside the review skill (`skills/review/scripts/`) and is no longer stamped, so an older project's `scripts/review-marker.sh` is a leftover doctor also names. |
 | **`.env.example`** | `BASE_URL_APP=CHANGEME` fail-closed sentinel, blank creds, documented toggles (`QA_KEEP_VIDEO`, `QA_RUN_QUARANTINE`, `QA_RUN_OF_RECORD`, `QA_ALLOW_PROD`). |
 | **`fixtures/`** | `test.ts` (the `test`/`expect` barrel; the generator adds one fixture per promoted page object), plus `schemas/` + `factories/` `.ts.example` illustrations (real schemas/factories are generated **on demand, grounded in the real app**, on first `factory:` use). |
 | **`specs/_context/_templates/`** | `app.context.md` (hot-tier skeleton), `area.md` (specialist skeleton), `basis.md` (the Example-Map test-basis template), `cases.md` (the SFDIPOT candidate-case checklist template). |

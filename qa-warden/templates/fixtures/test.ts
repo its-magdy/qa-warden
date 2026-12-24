@@ -1,4 +1,5 @@
-import { test as base, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test as base } from "../scripts/prod-guard-fixture";
 
 // Re-export Playwright's core types from the barrel so specs and helpers can
 // `import { test, expect, type Page } from "../fixtures/test"` in one line.
@@ -8,6 +9,10 @@ export type { Page, Locator, TestInfo } from "@playwright/test";
  * The fixtures barrel. Specs import { test, expect } from HERE, never from
  * "@playwright/test" directly — that's what lets every spec get isolated state and
  * ready-to-use page objects without calling `new`.
+ *
+ * KEEP `base` coming from "../scripts/prod-guard-fixture", not "@playwright/test": it is what
+ * refuses a production target when a run uses another config, which skips playwright.config.ts's
+ * own guard. It adds no fixture you have to know about.
  *
  * This is the BASE barrel a fresh project starts with (only Playwright's built-ins).
  * As the generator promotes a repeated flow into a page object under

@@ -321,6 +321,40 @@ for v in $(grep -rhoE 'process\.env\.[A-Z][A-Z0-9_]*' fixtures/ tests/ page-obje
   grep -qE "^#? *${v}=" .env.example 2>/dev/null || { echo "⚠️  code reads \$$v but it's not declared in .env.example at all (not even commented) — silent undefined → skipped test / bad request"; warn=$((warn+1)); }
 done
 
+# 6b. Credentials and run output must be gitignored. init writes .env into the project, and a project
+#     that already had a .gitignore did not get the template's rules until ensure_gitignored() in
+#     bin/qa-scaffold started appending them. .env is a ❌ (the next `git add -A` commits the QA
+#     passwords), the other rules of manifests/gitignore-rules.txt are one ⚠️ with the same repair.
+#     Both sides ask lib/gitignore.sh about the same list. `bugs/**/*.zip` is left to Check 11b,
+#     which reports it once there is a trace to leak. Read-only: git check-ignore / ls-files.
+GITIGNORE_LIB="$(dirname "${BASH_SOURCE[0]}")/../../../lib/gitignore.sh"
+if [ -f "$GITIGNORE_LIB" ]; then
+  # shellcheck source=qa-warden/lib/gitignore.sh
+  . "$GITIGNORE_LIB"
+else
+  # A doctor copied out of its plugin (see the stamped_helper stub above): git alone can still answer.
+  gitignore_state() { if git check-ignore -q --no-index -- "$2" 2>/dev/null; then echo shared; else echo no; fi; }
+fi
+if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then
+  if [ -n "$(git ls-files -- .env 2>/dev/null)" ]; then
+    echo "❌ .env is tracked by git — it holds the QA credentials, and an ignore rule does not apply to a tracked file. Run: git rm --cached .env, commit, and change any credential that was in it"; fail=$((fail+1))
+  fi
+  case "$(gitignore_state . .env)" in
+    no) echo "❌ .env is not ignored by git — the next 'git add -A' commits the QA credentials. Run /qa-warden:init --resync (it appends the missing rules to .gitignore); if it is still reported after that, a later line in .gitignore un-ignores it"; fail=$((fail+1)) ;;
+    local) echo "⚠️  .env is ignored only on this machine (.git/info/exclude or your global excludes file) — a teammate's clone would commit it. Run /qa-warden:init --resync to add the rule to .gitignore"; warn=$((warn+1)) ;;
+  esac
+  gi_missing=""
+  while read -r gi_probe gi_rule _; do
+    case "$gi_rule" in .env|'bugs/**/*.zip') continue ;; esac
+    [ "$(gitignore_state . "$gi_probe")" = no ] && gi_missing="$gi_missing $gi_rule"
+  done < <(manifest_rows "$(dirname "${BASH_SOURCE[0]}")/../../../manifests/gitignore-rules.txt")
+  [ -n "$gi_missing" ] && { echo "⚠️  .gitignore does not cover:$gi_missing — login state and run output can be committed. Run /qa-warden:init --resync (it appends the missing rules and leaves your lines alone)"; warn=$((warn+1)); }
+  gi_auth=$(git ls-files -- 'fixtures/auth.*.json' 2>/dev/null | tr '\n' ' ')
+  [ -n "$gi_auth" ] && { echo "⚠️  saved login state is tracked by git: ${gi_auth% } — it holds live session cookies. Run: git rm --cached <each path>, and end those sessions if it was pushed"; warn=$((warn+1)); }
+else
+  echo "ℹ️  not a git repository — whether .env is ignored was not checked"
+fi
+
 # 7. Version-pin sanity — three guards in one node pass (RUN-21/RD-10 widened it from
 #    package.json-alpha-only to also catch the two skews the prose claimed but didn't check):
 #    Sub-guards are labelled 7a/7b/7c so a cross-reference elsewhere in this file (e.g. Check 8b
@@ -484,6 +518,22 @@ elif [ -n "$pg_needs_core" ]; then
   echo "❌ $PG_CORE missing, but${pg_needs_core} need it — a partial stamp: prod-guard.sh refuses every run and the globalSetup cannot load. Run /qa-warden:init --resync"; fail=$((fail+1))
 elif [ -f scripts/prod-guard.sh ] || [ -f scripts/prod-guard.ts ]; then
   echo "⚠️  prod-guard predates the shared core ($PG_CORE): the stamped guards still work, but carry their own host parsing, which passes some URLs a browser resolves to a prod host. Run /qa-warden:init --resync"; warn=$((warn+1))
+fi
+# 8c. The production guard in the SPECS. The globalSetup guard belongs to playwright.config.ts, so
+#     `npx playwright test -c other.config.ts` never runs it; scripts/prod-guard-fixture.ts screens
+#     every spec that imports the fixtures/test.ts barrel instead. The barrel is the user's after
+#     init, so --resync delivers the fixture file (Check 9 reports it missing) but not the import.
+#     Two ⚠️: a barrel that does not build on it, and specs or fixture files that take `test` from
+#     @playwright/test. Both are read off import lines (lib/barrel.sh), not resolved.
+BARREL_LIB="$(dirname "${BASH_SOURCE[0]}")/../../../lib/barrel.sh"
+if [ -f "$BARREL_LIB" ]; then
+  # shellcheck source=qa-warden/lib/barrel.sh
+  . "$BARREL_LIB"
+  if [ -f fixtures/test.ts ] && ! barrel_has_guard .; then
+    echo "⚠️  fixtures/test.ts does not build on scripts/prod-guard-fixture.ts — a run with another config (npx playwright test -c <file>) is not screened and can reach production. It is your file, so --resync does not edit it: run /qa-warden:init --resync first, then replace its import of test and expect from \"@playwright/test\" with these two, and keep the rest: import { expect } from \"@playwright/test\"; import { test as base } from \"../scripts/prod-guard-fixture\";"; warn=$((warn+1))
+  fi
+  around=$(specs_around_barrel . | tr '\n' ' ')
+  [ -n "$around" ] && { echo "⚠️  import test from @playwright/test, not the fixtures/test.ts barrel: ${around}— only playwright.config.ts's own guard covers them, a run with another config does not. In a spec, import { test, expect } from the barrel; in a fixture file, import { test as base } from scripts/prod-guard-fixture"; warn=$((warn+1)); }
 fi
 # 8b. Playwright FOUR-SITE PAIRED-BUMP lockstep. package.json's own `overrides_comment` mandates
 #     four sites move together — `@playwright/test`, `overrides.playwright`,
@@ -808,11 +858,15 @@ if [ -f .claude/settings.json ]; then
   while IFS= read -r retired; do
     [ -z "$retired" ] && continue
     grep -qF "\"$retired\"" .claude/settings.json 2>/dev/null || continue
+    # This one was only ever an ALLOW rule; a user who denies the same string is right to keep it.
+    if [ "$retired" = "Bash(bash scripts/retire-delete.sh*)" ] \
+       && jq -e --arg r "$retired" '.permissions.allow | index($r) | not' .claude/settings.json >/dev/null 2>&1; then continue; fi
     case "$retired" in
       "Bash(sed "*) why="It over-blocks ordinary sed (the deny cannot be interactively approved); the replacements are \"Bash(sed *e'*)\" and \"Bash(sed *e\\\"*)\"." ;;
       "Bash(printenv)") why="It auto-approves a BARE printenv — a full dump of every .env secret loaded into that shell (QA_ADMIN_PASSWORD, QA_TOTP_SECRET, QA_CLIENT_CERT_PASSPHRASE) into the transcript — and nothing in the toolkit uses it." ;;
       "Bash(printenv *)") why="It auto-approves printenv of any named variable(s) without a prompt, so 'printenv QA_ADMIN_PASSWORD' puts that secret into the transcript — and nothing in the toolkit uses it: agents resolve base URLs with 'bash scripts/prod-guard.sh --list-targets'." ;;
       "Bash(CLAUDE_PLUGIN_ROOT=* bash scripts/doctor.sh*)") why="Its first * matches any text, spaces included, so it also auto-approves 'CLAUDE_PLUGIN_ROOT=x CLAUDE_CONFIG_DIR=artifacts/x bash scripts/doctor.sh' (the launcher reads CLAUDE_CONFIG_DIR, so an agent-written install record under artifacts/ names the doctor it runs) and 'CLAUDE_PLUGIN_ROOT=x bash -c <any command> bash scripts/doctor.sh' — and nothing calls it any more: /qa-warden:doctor runs the plugin's own doctor." ;;
+      "Bash(bash scripts/retire-delete.sh*)") why="It lets any agent delete any spec, test or bug file without asking, although /qa-warden:retire is a command only you can start. That skill now pre-approves the script for its own run, and the settings allow it with --probe only (untracked tests/probe.*.spec.ts files), so nothing needs this rule." ;;
       *) why="It was retracted from the shipped template." ;;
     esac
     echo "⚠️  retired permission rule still in .claude/settings.json: \"$retired\" — the scaffold's jq merge is additive (union) and never removes a rule, so this must be deleted BY HAND. $why"
@@ -824,6 +878,7 @@ Bash(sed *e;*)
 Bash(printenv)
 Bash(printenv *)
 Bash(CLAUDE_PLUGIN_ROOT=* bash scripts/doctor.sh*)
+Bash(bash scripts/retire-delete.sh*)
 RETIRED
   # 9c-ii. Path-scoped `Write(...)` rules — never consulted. Claude Code checks file permissions
   #        against `Edit(path)` and `Read(path)` rules ONLY; a `Write(<path>)` rule is accepted,

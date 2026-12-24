@@ -68,6 +68,10 @@ else
   # print ✓ ".env created" while creating nothing (false-green bootstrap).
   if cp .env.example .env 2>/dev/null; then
     ok ".env created from template"
+    # The clone's .gitignore should already cover it; say so before credentials go in if not.
+    if git rev-parse --git-dir >/dev/null 2>&1 && ! git check-ignore -q --no-index .env 2>/dev/null; then
+      warn ".env is NOT ignored by git — add '.env' to .gitignore (or run /qa-warden:init --resync) before you put credentials in it"
+    fi
     warn "Edit .env: set BASE_URL_APP (or BASE_URL) before running tests — and QA_USER_EMAIL/QA_USER_PASSWORD if the app has a login"
   else
     warn ".env.example missing — no .env created. Restore it (re-run /qa-warden:init) or write .env by hand before running tests"
