@@ -85,6 +85,9 @@ The planner reads:
    itself** (a subagent can't invoke another subagent). It STOPS and returns a
    handoff asking for area context; THIS command then runs
    `/qa-warden:explore mode=area site=<id> area=<name>` and re-invokes the planner.
+   Exploration and planner probes are read-only. If either hands back a step that would submit,
+   create, change, cancel, delete, send or pay, ask the user before it runs, as `/qa-warden:explore`
+   says; asking for a spec is not a yes. Nobody to ask: skip it and list it as not explored.
    (This block is deliberate and has no escape hatch: the planner's own prompt
    forbids drafting from the hot tier alone — guessed area vocabulary is the
    failure mode this gate exists to prevent, and no downstream check reads a
