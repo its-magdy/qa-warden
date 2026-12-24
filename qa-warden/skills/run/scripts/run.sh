@@ -100,7 +100,7 @@ nothing_executed_exit() {
     echo "run($1): NOTHING EXECUTED — all $TOTAL test(s) were skipped, so nothing was checked. This is NOT a pass."
   elif [ "$SKIPPED" -eq 0 ]; then
     echo "run($1): NOTHING EXECUTED — only $ran setup test(s) ran. Setup is not a check of the app. This is NOT a pass."
-    echo "The suite has no other test yet, or none was collected."
+    echo "No other test was collected: none exists yet, or a tag (@quarantine) or the config leaves them out."
     exit 2
   else
     echo "run($1): NOTHING EXECUTED — $SKIPPED test(s) were skipped and only $ran setup test(s) ran. Setup is not a check of the app. This is NOT a pass."
@@ -113,7 +113,13 @@ nothing_executed_exit() {
 # For the modes whose caller picks the files (changed, precheck, recheck): when every selected test
 # is a setup test, setup IS what was asked about, so one that passed is green. Otherwise a repaired
 # tests/<site>.setup.ts could never recheck green. The whole-suite runs (smoke, nightly) never call this.
+# $1 = mode label, $2 = batch-fix's filter (none for changed: git picked the files). A filter must
+# name a setup file, by its path or by `.setup`/`.teardown`: `app` can match tests/app.setup.ts AND
+# tests/app/*.spec.ts, and only setup running then means the app tests are no longer collected.
 setup_as_target() {
+  if [ $# -gt 1 ] && [ ! -f "$2" ]; then
+    case "$2" in *.setup*|*.teardown*) : ;; *) return 0 ;; esac
+  fi
   [ "$VERDICT" = nothing-executed ] && [ "$SETUP" -eq "$TOTAL" ] && [ "$SKIPPED" -lt "$TOTAL" ] || return 0
   VERDICT=green
   LR="last-run: fresh total=${LR#* total=}"
@@ -348,7 +354,7 @@ case "$MODE" in
     # TOTAL is check-last-run's total (expected+unexpected+skipped+flaky), never `.stats.expected`
     # alone: an all-red batch has expected=0 and would read as "matched nothing" (F-39).
     run_verdict "$PW_EXIT" artifacts/batch-fix-precheck.json 900
-    setup_as_target precheck
+    setup_as_target precheck "$ARG"
     echo "run(precheck): $LR (verdict=$VERDICT)"
     case "$VERDICT" in
       red)
@@ -403,7 +409,7 @@ case "$MODE" in
     # reported as one outcome. Every not-green is exit 1 here: 2 means "no filter" in this mode.
     if [ "$PW_EXIT" -eq 0 ]; then
       run_verdict "$PW_EXIT" artifacts/batch-fix-recheck.json 900
-      setup_as_target recheck
+      setup_as_target recheck "$ARG"
       echo "run(recheck): $LR (verdict=$VERDICT)"
       case "$VERDICT" in
         green)
@@ -412,6 +418,8 @@ case "$MODE" in
         nothing-executed)
           if [ "$SKIPPED" -eq "$TOTAL" ]; then
             echo "run(recheck): NOT green — all $TOTAL test(s) matching '$ARG' were skipped, so the patch was not checked."
+          elif [ "$SKIPPED" -eq 0 ]; then
+            echo "run(recheck): NOT green — only $TOTAL setup test(s) ran for '$ARG' and no other test was collected, so the patch was not checked. To recheck a setup file, name it."
           else
             echo "run(recheck): NOT green — $SKIPPED test(s) matching '$ARG' were skipped and only $((TOTAL - SKIPPED)) setup test(s) ran, so the patch was not checked."
           fi
