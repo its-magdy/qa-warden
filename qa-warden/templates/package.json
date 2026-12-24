@@ -9,6 +9,7 @@
     "init": "bash scripts/init.sh",
     "test": "playwright test",
     "test:smoke": "QA_RUN_OF_RECORD=1 playwright test --grep @smoke",
+    "posttest:smoke": "bash scripts/check-last-run.sh",
     "test:regression": "playwright test --grep @regression",
     "test:headed": "playwright test --headed",
     "test:debug": "playwright test --debug",
@@ -17,6 +18,7 @@
     "typecheck": "tsc --noEmit"
   },
   "scripts_comment": "test:smoke sets QA_RUN_OF_RECORD=1 ON PURPOSE so it matches /qa-warden:run mode=smoke: it is a run-OF-RECORD path and refreshes artifacts/last-run.json (the json reporter in playwright.config.ts is gated to CI || QA_RUN_OF_RECORD=1). Without it, `npm run test:smoke` and `/qa-warden:run mode=smoke` were two ways to 'run smoke' with DIFFERENT reporting side-effects — the npm one never refreshed last-run.json, so a later /qa-warden:report silently summarized a STALE prior run (F008). Agent verification runs (heal/gen/twin/doctor) deliberately stay OFF-record via `--reporter=line`, so they still never clobber it. The inline `VAR=1 cmd` form assumes a POSIX shell (bash/sh/zsh) — same assumption as the `bash scripts/*.sh` scripts here; on a bare Windows cmd shell without a POSIX shell, prefix via cross-env or run /qa-warden:run mode=smoke instead.",
+  "posttest_smoke_comment": "npm runs posttest:smoke after a test:smoke that passed, and its exit code becomes the command's. Playwright exits 0 when every test was skipped, so without it a run that checked nothing passed (#58). It fails on 7 (nothing executed), 5 (no tests), 3 (no report) and 4 (unreadable report, or jq is not installed). A hook rather than `&& bash …` inside test:smoke, because npm appends `-- <args>` to the end of the script and Playwright would no longer get them. A run that already failed keeps Playwright's exit code. Overriding the reporter (`-- --reporter=line`) writes no report, so the hook fails: use `npx playwright test --grep @smoke --reporter=line` for that.",
   "devDependencies": {
     "@axe-core/playwright": "^4.12.1",
     "@playwright/cli": "0.1.17",
