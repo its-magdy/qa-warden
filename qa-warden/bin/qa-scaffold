@@ -247,11 +247,15 @@ check_barrel_guard() {
 backup_file() {
   local n=1
   BACKUP="$1.qa-bak"
-  while [ -e "$TARGET/$BACKUP" ] || [ -L "$TARGET/$BACKUP" ]; do
-    [ -f "$TARGET/$BACKUP" ] && cmp -s "$TARGET/$1" "$TARGET/$BACKUP" && return 0
+  # noclobber claims the name in one step, so a backup that appears meanwhile is not overwritten either.
+  until ( set -C; : > "$TARGET/$BACKUP" ) 2>/dev/null; do
+    [ -e "$TARGET/$BACKUP" ] || [ -L "$TARGET/$BACKUP" ] || return 1
+    # -ef: a hard link or symlink to the file itself changes with it, so it saves nothing.
+    [ -f "$TARGET/$BACKUP" ] && ! [ "$TARGET/$1" -ef "$TARGET/$BACKUP" ] \
+      && cmp -s "$TARGET/$1" "$TARGET/$BACKUP" && return 0
     n=$((n+1)); BACKUP="$1.$n.qa-bak"
   done
-  cp "$TARGET/$1" "$TARGET/$BACKUP" && return 0
+  cp -p "$TARGET/$1" "$TARGET/$BACKUP" && return 0
   # A half-written copy would pass for a backup next time.
   rm -f "$TARGET/$BACKUP"
   return 1
@@ -357,21 +361,22 @@ if [ "$RESYNC" = "1" ]; then
     echo "[qa-scaffold] refusing to continue — the substrate is now PARTIALLY resynced. Fix the copy failure (permissions? disk space?), then re-run /qa-warden:init --resync. Files already refreshed are safe to re-resync (it is idempotent); review any .qa-bak backups." >&2
     exit 1
   fi
-  if [ "$changed" -eq 0 ]; then
+  # Dependencies package.json declares and the lockfile does not hold. npm ci fails on them, so they
+  # are a reason to install even when no file changed.
+  unlocked=$(node "$PINNED_JSON" unlocked "$TEMPLATES" "$TARGET" 2>/dev/null)
+  if [ "$changed" -eq 0 ] && [ -z "$unlocked" ]; then
     info "substrate already matches the shipped templates — nothing to resync"
   elif [ "$NO_INSTALL" != "1" ] && command -v npm >/dev/null 2>&1; then
     # A resynced package.json / lockfile means node_modules may be stale — reinstall to match.
     # Fail loudly (set -uo pipefail has no -e) so a broken install can't green-stamp the banner.
-    info "substrate changed; running npm install to match..."
+    info "running npm install to match package.json and package-lock.json..."
     ( cd "$TARGET" && npm install ) || { printf "${RED}[qa-scaffold] ERROR${NC} npm install failed after resync — fix the dependency error, then run npm install in the project\n" >&2; exit 1; }
     info "npm install done"
   elif [ "$NO_INSTALL" != "1" ]; then
     info "npm not found — node_modules may now be STALE against the resynced package.json; install Node >=22 and run 'npm install' manually"
   fi
-  # Without the install, a dependency the lockfile never held stays out of step with package.json.
-  if [ "$changed" -gt 0 ] && { [ "$NO_INSTALL" = "1" ] || ! command -v npm >/dev/null 2>&1; }; then
-    why=$(node "$PINNED_JSON" unlocked "$TEMPLATES" "$TARGET" 2>/dev/null)
-    [ -n "$why" ] && attention "package-lock.json has no entry for: $why. Run npm install, or npm ci will fail."
+  if [ -n "$unlocked" ] && { [ "$NO_INSTALL" = "1" ] || ! command -v npm >/dev/null 2>&1; }; then
+    attention "package-lock.json has no entry for: $unlocked. Run npm install, or npm ci will fail."
   fi
   nbak=$(find "$TARGET" -name '*.qa-bak' -not -path '*/node_modules/*' 2>/dev/null | wc -l | tr -d ' ')
   echo "[qa-scaffold] resync done — $changed file(s) refreshed."

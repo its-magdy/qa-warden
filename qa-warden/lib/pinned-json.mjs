@@ -101,7 +101,6 @@ function userDeclared(pkg, pins) {
 }
 
 function driftedLock(template, lock, templatePkg, pkg) {
-  if (!isObject(lock.packages)) return ["no packages list (an old lockfile format)"];
   const pins = pinnedNames(templatePkg);
   const theirs = new Set([...userDeclared(pkg, pins), ...userOverridden(pkg, pins)]);
   const locked = new Set(Object.entries(lock.packages).map(([path, entry]) => `${nameOf(path)}@${entry.version}`));
@@ -132,14 +131,36 @@ function resolve(packages, from, name) {
 }
 
 /**
+ * True when <range> certainly accepts <version>. Only the plain forms npm writes (1.2.3, ^1.2, ~1.2.3,
+ * >=1, *) are read; anything else is "not certain", and the caller then keeps the locked version.
+ */
+function accepts(range, version) {
+  if (range === "*" || range === "") return true;
+  const wanted = /^(\^|~|>=)?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(range);
+  const actual = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!wanted || !actual) return false;
+  const [operator, given] = [wanted[1], wanted.slice(2).filter((n) => n !== undefined)];
+  if (!operator) return given.length === 3 && range === version;
+  const [low, have] = [[...given, 0, 0].slice(0, 3).map(Number), actual.slice(1).map(Number)];
+  const first = have.findIndex((n, i) => n !== low[i]);
+  if (first === -1) return true;
+  if (have[first] < low[first]) return false;
+  if (operator === ">=") return true;
+  // The part that differs must come after the last one the operator fixes.
+  const firstNonZero = low.findIndex((n) => n !== 0);
+  const fixed = operator === "~" ? Math.min(given.length, 2) - 1 : firstNonZero === -1 ? 2 : firstNonZero;
+  return first > fixed;
+}
+
+/**
  * The shipped lockfile plus the user's packages at the versions their lockfile holds, so both sets
  * keep their exact versions and `npm ci` accepts it before any `npm install`. Each user package is
  * walked in <lock> and placed so that everything it needs resolves to the version it had. Where the
- * shipped tree holds another version, it gets a nested copy; no version range has to be read.
+ * shipped tree holds another version, it gets a nested copy.
  * What <lock> does not hold is left out, and `npm install` adds it.
  */
 function mergeLock(template, lock, templatePkg, pkg) {
-  const old = isObject(lock.packages) ? lock.packages : {};
+  const old = lock.packages;
   const packages = { ...template.packages };
   const pins = pinnedNames(templatePkg);
   const forced = new Set(Object.keys(templatePkg.overrides ?? {}));
@@ -200,8 +221,10 @@ function mergeLock(template, lock, templatePkg, pkg) {
         if (!source) continue;
         const present = resolve(packages, to, name);
         if (present && same(packages[present], old[source])) continue;
-        // Shared with the toolkit before, so shared now; and a peer is never a private copy.
-        const shared = forced.has(name) || (pins.has(name) && source === `node_modules/${name}`);
+        // Shared with the toolkit before, so shared now if the range allows the shipped version (two
+        // copies of @playwright/test, say, do not work together); and a peer is never a private copy.
+        const shared = forced.has(name) || (pins.has(name) && source === `node_modules/${name}`
+          && accepts(old[from][section][name], packages[present]?.version));
         if (present && (shared || section === "peerDependencies")) continue;
         let path = present ? `${to}/node_modules/${name}` : `node_modules/${name}`;
         if (from === to && !has(packages, source)) {
@@ -255,6 +278,7 @@ function main() {
     return drifted.length ? finish(3, drifted.join(", ")) : finish(0);
   }
   if (!lock) return finish(4, "package-lock.json is not valid JSON. Run npm install, which can repair a merge conflict in it, or delete it");
+  if (!isObject(lock.packages)) return finish(4, "package-lock.json is in the old npm 6 format. Run npm install, which converts it");
   if (cmd === "merge") return finish(0, `${JSON.stringify(mergeLock(templateLock, lock, templatePkg, pkg), null, 2)}\n`);
   const drifted = driftedLock(templateLock, lock, templatePkg, pkg);
   return drifted.length ? finish(3, drifted.join(", ")) : finish(0);

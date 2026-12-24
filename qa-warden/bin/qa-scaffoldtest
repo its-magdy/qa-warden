@@ -3243,6 +3243,27 @@ check "  and git ignores it" git -C "$D" check-ignore -q playwright.config.ts.2.
 cp "$SAVED/conf1" "$D/playwright.config.ts"; stamp "$D" --resync
 check "content already backed up is not saved twice" test ! -e "$D/playwright.config.ts.3.qa-bak"
 
+new_dir; D=$DIR
+stamp "$D"
+printf '// linked\n' >> "$D/playwright.config.ts"; ln "$D/playwright.config.ts" "$D/playwright.config.ts.qa-bak"
+stamp "$D" --resync
+check "a backup that is a hard link to the file does not count as one" grep -qx '// linked' "$D/playwright.config.ts.2.qa-bak"
+
+echo "  -- a user package that shares a pin with the toolkit"
+jq_edit "$D/package.json" '.dependencies = {"needs-old": "1.0.0", "takes-any": "1.0.0"}'
+jq_edit "$D/package-lock.json" '.packages["node_modules/dotenv"].version = "17.3.1"
+  | .packages["node_modules/needs-old"] = {version: "1.0.0", dependencies: {dotenv: "17.3.1"}}
+  | .packages["node_modules/takes-any"] = {version: "1.0.0", dependencies: {dotenv: "^17.0.0"}}'
+stamp "$D" --resync
+check_eq "only the one whose range excludes the shipped version keeps its own copy" "node_modules/needs-old/node_modules/dotenv" \
+  "$(jq -r '.packages | to_entries[] | select(.value.version == "17.3.1") | .key' "$D/package-lock.json")"
+jq_edit "$D/package.json" '.dependencies["never-installed"] = "1.0.0"'
+new_dir; NPMSTUB=$DIR
+printf '#!/bin/sh\necho "npm-stub $*"\n' > "$NPMSTUB/npm"; chmod +x "$NPMSTUB/npm"
+OUT=$(PATH="$NPMSTUB:$PATH" "$BASH" "$SCAFFOLD" "$D" --resync 2>&1)
+check "a dependency missing from the lockfile is installed though no file changed" test \
+  "$(grep -c -e '^npm-stub install$' -e ' 0 file(s) refreshed' <<<"$OUT")" = 2
+
 echo "  -- a user package that collides with one the toolkit uses indirectly"
 new_dir; D=$DIR
 stamp "$D"
@@ -3277,6 +3298,8 @@ jq_edit "$D/package.json" '.devDependencies["@faker-js/faker"] = "^9.0.0"'
 printf '<<<<<<< HEAD\n' >> "$D/package-lock.json"; sum=$(cksum < "$D/package-lock.json")
 stamp "$D" --resync
 check_eq "an unreadable lockfile fails --resync and stays as it was" "1 $sum" "$RC $(cksum < "$D/package-lock.json")"
+printf '{"lockfileVersion": 1, "dependencies": {}}\n' > "$D/package-lock.json"; stamp "$D" --resync
+check "so does one in the npm 6 format, naming the fix" grep -qF 'old npm 6 format. Run npm install' <<<"$OUT"
 rm "$D/package-lock.json"; stamp "$D" --resync
 check "once it is deleted, --resync names the dependency the shipped one lacks" grep -qF 'no entry for: @faker-js/faker. Run npm install' <<<"$OUT"
 new_dir; D=$DIR
