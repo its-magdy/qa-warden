@@ -1,6 +1,6 @@
 # QA Warden: AI-authored, Playwright-replayed E2E QA
 
-> **AI writes your E2E tests. No AI can quietly loosen them.**
+> **AI writes your E2E tests, with guards against the AI loosening a test just to turn it green.**
 
 QA Warden is a test-authoring plugin, not a security or secrets tool: the party it guards against is
 the AI itself, when it would weaken an assertion to turn a red test green.
@@ -26,9 +26,12 @@ test end to end), and keep the **[glossary](reference/glossary.md)** open for an
 ```
 /qa-warden:explore                  learn the app
 /qa-warden:new-spec <area/feature>  write the spec (plain language + a YAML oracle you can read)
-/qa-warden:gen      specs/<f>.md    compile it to a Playwright test and run it green
-/qa-warden:review                   check the test can actually fail
+/qa-warden:gen      specs/<f>.md    compile it to a Playwright test, run it green, and check that it
+                                    goes red on each defect the spec lists in must_fail_when
+/qa-warden:review                   compare the test with the spec: PASS or FAIL
 ```
+
+One small test takes roughly 40 minutes and $6 of model calls (one measured run, `init` not included).
 
 That is the **fast lane**, after a one-time `/qa-warden:init`. It skips no FAIL-level gate. Everything
 below is the same path with the optional **rigor lane** added — reach for it on
@@ -73,12 +76,14 @@ autonomous test repair documented exactly that: "concrete instances of assertion
 test-case deletion used as workaround mechanisms to achieve superficial convergence"
 ([arXiv:2605.01471](https://arxiv.org/abs/2605.01471)).
 
-This plugin's healer patches selectors and waits and **never the assertion** — a `PreToolUse`
-hook denies the edit, and changed product copy is routed back to the planner as a question
-("intentional, or a bug?") instead of being absorbed. Around that sit the other pieces the
+This plugin's healer may patch selectors and waits, **not the assertion** — a `PreToolUse`
+hook denies the edits it recognises (its gaps are listed in [`hooks/README.md`](hooks/README.md)).
+Its instructions send changed product copy back to the planner as a question ("intentional, or a
+bug?") instead of absorbing it. Around that sit the other pieces the
 official agents don't have: a closed oracle vocabulary a non-coder can review, a human approval
-gate before any code exists, a verifier that did not write the test proving each assertion can
-go red, and a reviewer that blocks the PR when one can't.
+gate before any code exists (rigor lane), a verifier that did not write the test and simulates each
+defect listed in `must_fail_when` to prove the test goes red, and a reviewer that fails a test that
+does not match its spec.
 
 ## The cost model
 
@@ -100,6 +105,16 @@ This stack is **E2E / integration tests against a real browser, only.** It is no
 - performance or load testing (k6/Locust),
 - security DAST (ZAP/Burp),
 - native mobile — Playwright does not drive iOS/Android.
+
+Its guards have limits too:
+
+- **Nothing blocks a merge by itself.** The reviewer runs when you or Claude run `/qa-warden:review`,
+  not in CI. To make a review mandatory, require a person's approval with branch protection.
+- **The assertion hook covers the healer and the verifier only**, and only their file edits, not
+  shell commands. It misses some edits, such as the healer changing the text a locator looks for. Your
+  own Claude Code session can edit any test.
+- **Only defects listed in `must_fail_when` (or `fail_if`) are simulated**, by faking a response or changing the page
+  in the test browser. Your app's code is not changed. The reviewer judges the other checks by reading.
 
 Automated a11y and visual checks are included but are **partial** oracles: a green a11y scan
 is not "accessible," and self-hosted visual diffs need a specialist for the long tail. See
