@@ -40,7 +40,7 @@ substrate) that a plugin cannot carry on its own.
 
    In `package.json` and `package-lock.json` it restores only what the toolkit
    pins: dependencies, scripts and overrides the user added stay in both. If it
-   reports `package.json is not valid JSON`, the user has to fix that file first.
+   reports that either one is not valid JSON, the user has to fix that file first.
 
    **`--resync` is the whole upgrade — do not tell the user to follow it with a
    plain `/qa-warden:init`.** Both paths run the same permission merge. Two files are therefore touched that the

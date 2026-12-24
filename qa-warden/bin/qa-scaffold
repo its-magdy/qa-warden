@@ -368,6 +368,11 @@ if [ "$RESYNC" = "1" ]; then
   elif [ "$NO_INSTALL" != "1" ]; then
     info "npm not found — node_modules may now be STALE against the resynced package.json; install Node >=22 and run 'npm install' manually"
   fi
+  # Without the install, a dependency the lockfile never held stays out of step with package.json.
+  if [ "$changed" -gt 0 ] && { [ "$NO_INSTALL" = "1" ] || ! command -v npm >/dev/null 2>&1; }; then
+    why=$(node "$PINNED_JSON" unlocked "$TEMPLATES" "$TARGET" 2>/dev/null)
+    [ -n "$why" ] && attention "package-lock.json has no entry for: $why. Run npm install, or npm ci will fail."
+  fi
   nbak=$(find "$TARGET" -name '*.qa-bak' -not -path '*/node_modules/*' 2>/dev/null | wc -l | tr -d ' ')
   echo "[qa-scaffold] resync done — $changed file(s) refreshed."
   [ "${nbak:-0}" -gt 0 ] && echo "[qa-scaffold] $nbak .qa-bak backup(s) present — review, then sweep: find . -name '*.qa-bak' -not -path './node_modules/*' -delete"

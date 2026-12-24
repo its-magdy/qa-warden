@@ -23,7 +23,7 @@ never carry the same number**, or the second one has no way to announce itself.
   what the toolkit pins: the keys of the shipped `package.json` (not `name`, `version` or
   `description`) and the versions in the shipped lockfile. A lockfile that needs repair is rebuilt from
   the shipped one plus your packages at their locked versions, so it stays in step with `package.json`.
-  A `package.json` that is not valid JSON is now left alone and fails the resync instead of being
+  If either file is not valid JSON it is now left alone and fails the resync instead of being
   replaced. A dependency the toolkit stops shipping stays until you remove it.
 - **An existing `.qa-bak` is never overwritten**, for any file. The next backup is `<file>.2.qa-bak`,
   then `.3`; content that is already backed up is not saved again.

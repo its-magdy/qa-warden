@@ -10,6 +10,8 @@
 //        exit 0, stdout is the repaired file; 4 cannot be repaired, stdout says why
 //   node pinned-json.mjs playwright <templates-dir> <project-dir>
 //        stdout "<old> <new>" when repairing the project changes its Playwright version, else nothing
+//   node pinned-json.mjs unlocked <templates-dir> <project-dir>
+//        stdout the dependencies package.json declares and package-lock.json has no entry for
 // Any other exit code is a crash. It never writes a file. Plugin-only; no dependencies.
 //
 // package.json — every leaf of the template is pinned, except the project's identity (IDENTITY).
@@ -137,7 +139,7 @@ function resolve(packages, from, name) {
  * What <lock> does not hold is left out, and `npm install` adds it.
  */
 function mergeLock(template, lock, templatePkg, pkg) {
-  const old = isObject(lock?.packages) ? lock.packages : {};
+  const old = isObject(lock.packages) ? lock.packages : {};
   const packages = { ...template.packages };
   const pins = pinnedNames(templatePkg);
   const forced = new Set(Object.keys(templatePkg.overrides ?? {}));
@@ -162,16 +164,26 @@ function mergeLock(template, lock, templatePkg, pkg) {
     if (has(old, target) && !has(packages, target)) place(target, target);
   };
 
+  // Where the user overrides a package, their lockfile decides every copy of it: npm may have nested it
+  // under a package of the toolkit's, so the shipped copies go and theirs return to where they were.
+  const theirCopies = Object.keys(old).filter((p) => p !== "" && overridden.has(nameOf(p)));
+  for (const path of Object.keys(packages)) {
+    if (theirCopies.some((p) => nameOf(p) === nameOf(path))) delete packages[path];
+  }
+  for (const path of theirCopies) {
+    const parent = path.slice(0, Math.max(0, path.lastIndexOf("/node_modules/")));
+    if (has(packages, parent)) place(path, path);
+  }
+
   // The project's own packages go to the top level first: declared ones, then workspace links.
   const top = Object.keys(old).filter((p) => p.startsWith("node_modules/") && nameOf(p) === p.slice("node_modules/".length));
   for (const path of top) {
     const name = nameOf(path);
-    if (pins.has(name) || !(declared.has(name) || overridden.has(name) || old[path].link)) continue;
+    if (pins.has(name) || !(declared.has(name) || old[path].link)) continue;
     const shipped = packages[path];
     if (shipped && same(shipped, old[path])) continue;
-    if (shipped && !overridden.has(name)) {
+    if (shipped) {
       // The user declares a package the template only uses indirectly: hand its users their own copy.
-      // (An override applies to those users too, so there the user's version simply replaces it.)
       for (const [user, entry] of Object.entries(packages)) {
         if (user === "" || placed.has(user) || !has(entry.dependencies, name) || resolve(packages, user, name) !== path) continue;
         packages[`${user}/node_modules/${name}`] = shipped;
@@ -218,13 +230,16 @@ function main() {
   if (cmd === "playwright") {
     const core = "node_modules/playwright-core";
     const wanted = templatePkg.overrides["playwright-core"];
-    const found = [
-      lock?.packages?.[core]?.version,
-      pkg?.devDependencies?.["@playwright/test"],
-      pkg?.overrides?.playwright,
-      pkg?.overrides?.["playwright-core"],
-    ].find((v) => typeof v === "string" && v !== wanted);
-    return finish(0, found ? `${found.replace(/\s+/g, "")} ${wanted}\n` : "");
+    // The locked version is the one installed; a range in package.json only counts without a lockfile.
+    const pin = pkg?.overrides?.["playwright-core"] ?? pkg?.devDependencies?.["@playwright/test"];
+    const found = String(lock?.packages?.[core]?.version ?? pin ?? wanted).replace(/^[~^]|\s/g, "");
+    return finish(0, found === wanted ? "" : `${found} ${wanted}\n`);
+  }
+
+  if (cmd === "unlocked") {
+    // Peers are left out: an optional one is legitimately absent.
+    const names = SECTIONS.filter((s) => s !== "peerDependencies").flatMap((s) => Object.keys(pkg?.[s] ?? {}));
+    return finish(0, names.filter((name) => !lock?.packages?.[`node_modules/${name}`]).join(", "));
   }
 
   if (!["diff", "merge"].includes(cmd) || !["package.json", "package-lock.json"].includes(rel)) {
@@ -239,8 +254,9 @@ function main() {
     const drifted = driftedKeys(pinned, pkg);
     return drifted.length ? finish(3, drifted.join(", ")) : finish(0);
   }
+  if (!lock) return finish(4, "package-lock.json is not valid JSON. Run npm install, which can repair a merge conflict in it, or delete it");
   if (cmd === "merge") return finish(0, `${JSON.stringify(mergeLock(templateLock, lock, templatePkg, pkg), null, 2)}\n`);
-  const drifted = lock ? driftedLock(templateLock, lock, templatePkg, pkg) : ["not valid JSON"];
+  const drifted = driftedLock(templateLock, lock, templatePkg, pkg);
   return drifted.length ? finish(3, drifted.join(", ")) : finish(0);
 }
 

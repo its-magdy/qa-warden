@@ -174,8 +174,8 @@ toolkit pins: every key the shipped `package.json` has (except `name`, `version`
 and every package version the shipped lockfile holds. Dependencies, scripts and overrides you added
 are neither reported nor removed. When the lockfile needs repair, it is rebuilt from the shipped one
 plus your packages at the versions you had locked, so it matches `package.json` and `npm ci` accepts
-it; the `npm install` that follows adds anything your lockfile was missing. A `package.json` that is
-not valid JSON is left alone and the resync fails, because your entries cannot be read. A dependency
+it; the `npm install` that follows adds anything your lockfile was missing. If either file is not valid
+JSON it is left alone and the resync fails, because your entries cannot be read. A dependency
 the toolkit stops shipping stays in your project; remove it by hand. Resync does not download
 browsers: when it changes the Playwright version it asks you to run
 `npx playwright install chromium`.

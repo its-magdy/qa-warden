@@ -3257,7 +3257,28 @@ stamp "$D" --resync
 check "--resync leaves it on top and nests the toolkit's" jq -e --arg v "$(jq -r '.packages["node_modules/axe-core"].version' "$TEMPLATES/package-lock.json")" \
   '.packages["node_modules/axe-core"].version == "3.5.6" and .packages["node_modules/@axe-core/playwright/node_modules/axe-core"].version == $v' "$D/package-lock.json"
 
+echo "  -- an override npm nested under a package of the toolkit's"
+new_dir; D=$DIR
+stamp "$D"
+jq_edit "$D/package.json" '.overrides["undici-types"] = "6.19.8"'
+jq_edit "$D/package-lock.json" 'del(.packages["node_modules/undici-types"]) | .packages["node_modules/zod"].version = "3.0.0"
+  | .packages["node_modules/@types/node/node_modules/undici-types"] = {version: "6.19.8", dev: true}'
+stamp "$D" --resync
+check_eq "--resync keeps it there, with no shipped copy beside it" "node_modules/@types/node/node_modules/undici-types 6.19.8" \
+  "$(jq -r '.packages | to_entries[] | select(.key | endswith("undici-types")) | "\(.key) \(.value.version)"' "$D/package-lock.json")"
+jq_edit "$D/package.json" '.devDependencies["@playwright/test"] |= "^" + .'; stamp "$D" --resync
+check "a range on a pin is restored" grep -qF 'restoring   package.json: devDependencies.@playwright/test' <<<"$OUT"
+check "  and with the locked version current, that is not a Playwright change" test "$(grep -c 'Playwright changed' <<<"$OUT")" = 0
+
 echo "  -- when the user's entries cannot be read"
+new_dir; D=$DIR
+stamp "$D"
+jq_edit "$D/package.json" '.devDependencies["@faker-js/faker"] = "^9.0.0"'
+printf '<<<<<<< HEAD\n' >> "$D/package-lock.json"; sum=$(cksum < "$D/package-lock.json")
+stamp "$D" --resync
+check_eq "an unreadable lockfile fails --resync and stays as it was" "1 $sum" "$RC $(cksum < "$D/package-lock.json")"
+rm "$D/package-lock.json"; stamp "$D" --resync
+check "once it is deleted, --resync names the dependency the shipped one lacks" grep -qF 'no entry for: @faker-js/faker. Run npm install' <<<"$OUT"
 new_dir; D=$DIR
 stamp "$D"
 printf '<<<<<<< HEAD\n' >> "$D/package.json"; sum=$(cksum < "$D/package.json")
