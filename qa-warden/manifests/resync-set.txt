@@ -21,9 +21,9 @@
 #                          doctor Check 9c covers the retired-rule case a union merge can't remove).
 #                          NOT a gap: --resync runs that same merge via stamp_permissions(), so
 #                          the rules travel with the files even though the FILE is not copied.
-#   gitignore            — user-editable once stamped. --resync appends exactly one pattern to
-#                          it, `*.qa-bak`, covering litter the resync itself writes — see
-#                          ensure_qa_bak_ignored() for why that is the whole of the carve-out
+#   gitignore            — user-editable once stamped. init and --resync append the rules of
+#                          manifests/gitignore-rules.txt it does not already cover (credentials,
+#                          login state, run output, .qa-bak backups) and change nothing else in it
 #   fixtures/test.ts     — users wire their own fixtures
 #   page-objects/README.md — user-authored notes land here
 #

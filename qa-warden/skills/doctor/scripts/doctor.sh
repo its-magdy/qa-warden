@@ -321,6 +321,40 @@ for v in $(grep -rhoE 'process\.env\.[A-Z][A-Z0-9_]*' fixtures/ tests/ page-obje
   grep -qE "^#? *${v}=" .env.example 2>/dev/null || { echo "⚠️  code reads \$$v but it's not declared in .env.example at all (not even commented) — silent undefined → skipped test / bad request"; warn=$((warn+1)); }
 done
 
+# 6b. Credentials and run output must be gitignored. init writes .env into the project, and a project
+#     that already had a .gitignore did not get the template's rules until ensure_gitignored() in
+#     bin/qa-scaffold started appending them. .env is a ❌ (the next `git add -A` commits the QA
+#     passwords), the other rules of manifests/gitignore-rules.txt are one ⚠️ with the same repair.
+#     Both sides ask lib/gitignore.sh about the same list. `bugs/**/*.zip` is left to Check 11b,
+#     which reports it once there is a trace to leak. Read-only: git check-ignore / ls-files.
+GITIGNORE_LIB="$(dirname "${BASH_SOURCE[0]}")/../../../lib/gitignore.sh"
+if [ -f "$GITIGNORE_LIB" ]; then
+  # shellcheck source=qa-warden/lib/gitignore.sh
+  . "$GITIGNORE_LIB"
+else
+  # A doctor copied out of its plugin (see the stamped_helper stub above): git alone can still answer.
+  gitignore_state() { if git check-ignore -q --no-index -- "$2" 2>/dev/null; then echo shared; else echo no; fi; }
+fi
+if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then
+  if [ -n "$(git ls-files -- .env 2>/dev/null)" ]; then
+    echo "❌ .env is tracked by git — it holds the QA credentials, and an ignore rule does not apply to a tracked file. Run: git rm --cached .env, commit, and change any credential that was in it"; fail=$((fail+1))
+  fi
+  case "$(gitignore_state . .env)" in
+    no) echo "❌ .env is not ignored by git — the next 'git add -A' commits the QA credentials. Run /qa-warden:init --resync (it appends the missing rules to .gitignore); if it is still reported after that, a later line in .gitignore un-ignores it"; fail=$((fail+1)) ;;
+    local) echo "⚠️  .env is ignored only on this machine (.git/info/exclude or your global excludes file) — a teammate's clone would commit it. Run /qa-warden:init --resync to add the rule to .gitignore"; warn=$((warn+1)) ;;
+  esac
+  gi_missing=""
+  while read -r gi_probe gi_rule _; do
+    case "$gi_rule" in .env|'bugs/**/*.zip') continue ;; esac
+    [ "$(gitignore_state . "$gi_probe")" = no ] && gi_missing="$gi_missing $gi_rule"
+  done < <(manifest_rows "$(dirname "${BASH_SOURCE[0]}")/../../../manifests/gitignore-rules.txt")
+  [ -n "$gi_missing" ] && { echo "⚠️  .gitignore does not cover:$gi_missing — login state and run output can be committed. Run /qa-warden:init --resync (it appends the missing rules and leaves your lines alone)"; warn=$((warn+1)); }
+  gi_auth=$(git ls-files -- 'fixtures/auth.*.json' 2>/dev/null | tr '\n' ' ')
+  [ -n "$gi_auth" ] && { echo "⚠️  saved login state is tracked by git: ${gi_auth% } — it holds live session cookies. Run: git rm --cached <each path>, and end those sessions if it was pushed"; warn=$((warn+1)); }
+else
+  echo "ℹ️  not a git repository — whether .env is ignored was not checked"
+fi
+
 # 7. Version-pin sanity — three guards in one node pass (RUN-21/RD-10 widened it from
 #    package.json-alpha-only to also catch the two skews the prose claimed but didn't check):
 #    Sub-guards are labelled 7a/7b/7c so a cross-reference elsewhere in this file (e.g. Check 8b

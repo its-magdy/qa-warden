@@ -186,9 +186,11 @@ The other two shared-ownership files used to cost you something as well, and no 
 both were fixed by making the resync do slightly more, rather than by detecting the shortfall.
 `.claude/settings.json` is still never overwritten, but `--resync` now runs the same additive
 `jq` permission merge the plain stamp runs (it previously did not, leaving a resync-only
-upgrade short **37 rules** with an exit-0 banner). And `.gitignore` is still yours, but the
-resync appends the single `*.qa-bak` pattern before writing any backup, so the command stops
-generating untracked files its own output tells you to review.
+upgrade short **37 rules** with an exit-0 banner). And `.gitignore` is still yours, but
+both init and the resync append the rules it does not already cover for files QA Warden creates:
+`.env`, saved login state, traces, run output and the `*.qa-bak` backups. Your own lines are never
+changed, and a rule you already have in another spelling, or in an outer repo's `.gitignore`, is not
+added again. Doctor Check 6b fails when `.env` is not ignored or is already tracked.
 
 ### 4.3 How the pieces coordinate
 

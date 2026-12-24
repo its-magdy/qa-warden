@@ -151,6 +151,11 @@ does not fix anything — each finding names its repair:
   (both keys — exploration STOPs on either one missing rather than guessing; Check 5b prints the
   exact command for each stale file),
   then clear `draft:` / bump `last_verified:`.
+- **Check 6b (`.env` and run output gitignored):** a tracked or unignored `.env` is a ❌, because
+  the next `git add -A` commits the QA credentials. `/qa-warden:init --resync` appends the missing
+  rules to `.gitignore` without touching the user's lines. A tracked `.env` needs the user:
+  `git rm --cached .env`, a commit, and new credentials if it was ever pushed. Do not run the
+  `git rm` for them unasked.
 - **Check 6 (undeclared env):** declare the variable in `.env.example` (commented is
   fine for optional-with-fallback vars).
 - **Check 7/7d (pins / idiom):** fix `package.json` / regenerate the offending

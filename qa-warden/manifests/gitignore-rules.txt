@@ -1,0 +1,41 @@
+# gitignore-rules.txt — the ignore rules a QA Warden project must have, whoever wrote its .gitignore.
+#
+# templates/gitignore is stamped only when the project has no .gitignore. A project that already had
+# one used to keep it unchanged while init still wrote .env beside it, so the next `git add -A`
+# staged the credentials, the saved login state, the traces and the run output. .gitignore belongs
+# to the user, so it is never replaced: the rules below are the part of the template that covers
+# files QA Warden itself creates, and only the missing ones are appended.
+#
+# Two consumers, through gitignore_state in lib/gitignore.sh (detection and repair read one list):
+#   - bin/qa-scaffold ensure_gitignored(), on init and on --resync : appends what is missing
+#   - skills/doctor/scripts/doctor.sh Check 6b : ❌ for .env, one ⚠️ for the rest
+# The rest of templates/gitignore (dist/, coverage/, OS and editor files) is ignore POLICY a user may
+# disagree with, and is not pushed onto an existing file.
+#
+# Columns, blank-separated (a rule here cannot contain a blank or a `#`):
+#   probe    a path the rule must cover; need not exist. git is asked about it, so a project that
+#            covers it with another spelling, or from an outer repo's .gitignore, gets nothing added
+#   rule     the line to append when it is not covered
+#   then     optional: a `!` line that must follow the rule
+# bin/qa-scaffoldtest section 15 fails if a rule is not a line of templates/gitignore.
+.env                                 .env
+.env.qa-probe                        .env.*                       !.env.example
+fixtures/auth.qa-probe.json          fixtures/auth*.json
+bugs/qa-probe/qa-probe.zip           bugs/**/*.zip
+node_modules/qa-probe                node_modules/
+artifacts/qa-probe                   artifacts/*                  !artifacts/route-manifests/
+test-results/qa-probe                test-results/
+playwright-report/qa-probe           playwright-report/
+playwright/.cache/qa-probe           playwright/.cache/
+blob-report/qa-probe                 blob-report/
+all-blob-reports/qa-probe            all-blob-reports/
+.playwright-cli/qa-probe             .playwright-cli/
+.playwright/qa-probe                 .playwright/
+.claude/skills/playwright-cli/probe  .claude/skills/playwright-cli/
+reports/summary.md                   reports/summary.md
+reports/headless-qa-probe.json       reports/headless-*.json
+reports/headless-qa-probe.log        reports/headless-*.log
+reports/audit-qa-probe.md            reports/audit-*.md
+reports/coverage-qa-probe.md         reports/coverage-*.md
+reports/regression.json              reports/regression.json
+qa-probe.qa-bak                      *.qa-bak

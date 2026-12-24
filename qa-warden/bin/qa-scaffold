@@ -5,8 +5,10 @@
 #     "${CLAUDE_PLUGIN_ROOT}/bin/qa-scaffold" "${CLAUDE_PROJECT_DIR}" [--no-install]
 #
 # Idempotent and non-destructive: every file is created only if missing.
-# Existing files (.env, a customized CLAUDE.md, etc.) are left untouched — with ONE
-# documented exception: `.claude/settings.json`, which is additively jq-MERGED (union of
+# Existing files (.env, a customized CLAUDE.md, etc.) are left untouched — with TWO
+# documented exceptions. `.gitignore` gets the missing rules for the credentials and run output
+# this toolkit creates APPENDED (ensure_gitignored below); no existing line is changed.
+# The other is `.claude/settings.json`, which is additively jq-MERGED (union of
 # the allow/deny permission arrays, template-only top-level keys such as
 # extraKnownMarketplaces added beneath the project's own values, other keys preserved)
 # rather than skipped, so the QA
@@ -27,6 +29,9 @@ TEMPLATES="$PLUGIN_ROOT/templates"
 [ -f "$PLUGIN_ROOT/lib/manifest.sh" ] || { echo "[qa-scaffold] plugin library missing at $PLUGIN_ROOT/lib/manifest.sh — reinstall the plugin" >&2; exit 1; }
 # shellcheck source=qa-warden/lib/manifest.sh
 . "$PLUGIN_ROOT/lib/manifest.sh"
+[ -f "$PLUGIN_ROOT/lib/gitignore.sh" ] || { echo "[qa-scaffold] plugin library missing at $PLUGIN_ROOT/lib/gitignore.sh — reinstall the plugin" >&2; exit 1; }
+# shellcheck source=qa-warden/lib/gitignore.sh
+. "$PLUGIN_ROOT/lib/gitignore.sh"
 
 # --- args --------------------------------------------------------------------
 TARGET="${1:-$PWD}"
@@ -49,6 +54,18 @@ GREEN='\033[0;32m'; YELLOW='\033[0;33m'; RED='\033[0;31m'; NC='\033[0m'
 created()  { printf "${GREEN}[qa-scaffold] created${NC} %s\n" "$1"; }
 skipped()  { printf "${YELLOW}[qa-scaffold] exists ${NC} %s (skipped)\n" "$1"; }
 info()     { printf "[qa-scaffold]   %s\n" "$*"; }
+# attention <text> — something only the user can fix. Printed on the spot and again after the done
+# banner, because an npm install's output scrolls the first one away.
+ATTENTION=""
+attention() {
+  printf "${YELLOW}[qa-scaffold] ATTENTION${NC} %s\n" "$1"
+  ATTENTION="$ATTENTION
+  - $1"
+}
+print_attention() {
+  [ -n "$ATTENTION" ] || return 0
+  printf "\n${YELLOW}[qa-scaffold] ATTENTION${NC} — needs a change only you can make:%s\n" "$ATTENTION"
+}
 
 [ -d "$TEMPLATES" ] || { echo "[qa-scaffold] templates dir missing at $TEMPLATES" >&2; exit 1; }
 
@@ -129,36 +146,70 @@ stamp_permissions() {
   fi
 }
 
-# --- .qa-bak ignore rule -------------------------------------------------------
-# --resync backs every changed file up to <file>.qa-bak, and `*.qa-bak` is in the shipped
-# templates/gitignore — but `.gitignore` is itself OUTSIDE the resync set (users own it), so
-# a project scaffolded before that rule shipped can never receive it. Measured on a real
-# 0.2.0 -> HEAD upgrade: 13 backups written, 0 of them ignored, all 13 offered up by
-# `git status` as new files to commit. The command generated its own commit-bait.
+# --- ignore rules for the files this toolkit creates ----------------------------
+# A project that already has a .gitignore never receives templates/gitignore (skip-if-exists), yet
+# init writes .env into it and every later run writes login state, traces and reports. Measured with
+# a .gitignore holding only `node_modules`: `git add -A` staged .env. The same gap hid the resync
+# backups: 13 `.qa-bak` files on a real 0.2.0 upgrade, all offered up by `git status`.
 #
-# The narrow fix, and the boundary it respects: resync may add an ignore rule for litter IT
-# ITSELF creates, and nothing else. `*.qa-bak` is a filename pattern only this script ever
-# produces, so there is no ignore POLICY here for a user to disagree with — which is exactly
-# why the rest of templates/gitignore still is not pushed onto an existing project.
-# Called BEFORE the copy loop so the very run that writes the backups has them covered.
-ensure_qa_bak_ignored() {
-  local gi="$TARGET/.gitignore"
-  # Ask git first where it can answer: `check-ignore` honours any pattern form, a rule
-  # further up the tree, core.excludesFile and .git/info/exclude, so a project already
-  # covered by one of those is left alone. Fall back to a literal grep off-repo.
-  if command -v git >/dev/null 2>&1 && git -C "$TARGET" rev-parse --git-dir >/dev/null 2>&1; then
-    git -C "$TARGET" check-ignore -q "probe.qa-bak" 2>/dev/null && return 0
-  elif [ -f "$gi" ] && grep -q 'qa-bak' "$gi"; then
-    return 0
+# So the rules in manifests/gitignore-rules.txt, and no others, are appended when missing. The user's
+# lines are never edited, reordered or removed. Runs before anything is written that needs them:
+# before .env on init, before the first backup on --resync.
+# Returns 1 when the file cannot be written; the caller decides what that stops.
+ensure_gitignored() {
+  local gi="$TARGET/.gitignore" rules="$PLUGIN_ROOT/manifests/gitignore-rules.txt"
+  local probe rule after state lines="" names="" keep lead
+  [ -f "$rules" ] || { printf "${RED}[qa-scaffold] ERROR${NC} %s\n" "ignore-rule manifest missing at $rules — reinstall the plugin" >&2; return 1; }
+  while read -r probe rule after; do
+    state=$(gitignore_state "$TARGET" "$probe")
+    [ "$state" = shared ] && continue
+    # Already there as written: either git cannot be asked, or a later line of the user's
+    # un-ignores it on purpose. Appending it on every run would help neither.
+    if [ -f "$gi" ] && tr -d '\r' < "$gi" | grep -qxF -e "$rule" -e "${rule%/}" -e "/$rule"; then continue; fi
+    lines="$lines$rule
+"
+    [ -n "$after" ] && lines="$lines$after
+"
+    # The last matching line wins, so `.env.*` would also undo the project's own `!.env.sample`.
+    # Repeat such exceptions after it: literal names only, never one that re-exposes .env itself.
+    if [ "$rule" = '.env.*' ] && [ -f "$gi" ]; then
+      keep=$(tr -d '\r' < "$gi" | grep -E '^!(/|\*\*/)?\.env\.[A-Za-z0-9._-]+$' | grep -vxF "$after")
+      [ -n "$keep" ] && lines="$lines$keep
+"
+    fi
+    names="$names $rule"
+  done < <(manifest_rows "$rules")
+  if [ -n "$lines" ]; then
+    # git does not read a symlinked .gitignore, and its target may be a file outside this project.
+    if [ -L "$gi" ]; then
+      printf "${RED}[qa-scaffold] ERROR${NC} %s\n" ".gitignore is a symlink, which git does not read — replace it with a real file, then re-run. Missing rules:$names" >&2
+      return 1
+    fi
+    # Finish an unterminated last line first, or the comment would be glued onto the user's rule.
+    lead=""
+    if [ -s "$gi" ]; then
+      [ -z "$(tail -c 1 "$gi")" ] || lead="
+"
+      lead="$lead
+"
+    fi
+    # One printf, not a redirected { … } group: bash does not report a failed redirect on a group
+    # under `!`, so an unwritable file would read as written.
+    if ! printf '%s%s\n%s\n%s' "$lead" \
+         '# QA Warden: credentials, login state and run output it creates here. Appended by' \
+         '# /qa-warden:init because this .gitignore did not cover them.' "$lines" >> "$gi"; then
+      printf "${RED}[qa-scaffold] ERROR${NC} %s\n" "could not write .gitignore — add these rules by hand:$names" >&2
+      return 1
+    fi
+    info "added$names to .gitignore (your own lines are unchanged)"
   fi
-  {
-    # leading blank line only when appending to existing content
-    [ -s "$gi" ] && printf '\n'
-    printf '# `/qa-warden:init --resync` backups — transient: review, then delete. Appended by\n'
-    printf '# qa-scaffold because .gitignore is outside the resync set, so this rule cannot\n'
-    printf '# otherwise reach a project scaffolded before it shipped.\n'
-    printf '*.qa-bak\n'
-  } >> "$gi" && info "added *.qa-bak to .gitignore (resync backups are transient, never source)"
+  if [ "$(gitignore_state "$TARGET" .env)" = no ]; then
+    attention ".env is still NOT ignored by git: a later line in .gitignore un-ignores it. Remove that line before you put credentials in .env."
+  fi
+  if [ -n "$(git -C "$TARGET" ls-files -- .env 2>/dev/null)" ]; then
+    attention ".env is tracked by git, so ignoring it does not help. Run: git rm --cached .env — then commit, and change any credential that was in it."
+  fi
+  return 0
 }
 
 # --- --resync: force-refresh toolkit-owned substrate into an EXISTING project ---
@@ -167,7 +218,7 @@ ensure_qa_bak_ignored() {
 # package.json / playwright.config.ts / prod-guard.* / a pinned dep NEVER reaches an
 # already-initialized project (the "fixed the recipe, but the cake's already baked" gap).
 # --resync force-overwrites ONLY the files the toolkit SOLELY owns; it never touches
-# user-authored files (.env secrets, a customized CLAUDE.md, .gitignore, fixtures/test.ts, or
+# user-authored files (.env secrets, a customized CLAUDE.md, fixtures/test.ts, or
 # anything under specs/tests/page-objects/steps/bugs). `.claude/settings.json` is the one
 # documented exception it SHARES with the normal stamp (F-015): it is additively jq-merged,
 # never overwritten — see stamp_permissions() above for why that is non-destructive. Each changed file
@@ -189,8 +240,10 @@ if [ "$RESYNC" = "1" ]; then
   # refreshed" banner with exit 0, leaving the MUST-land prod-guard.ts at its old content —
   # and doctor's drift check then loops the user back to this very command (M-8).
   # Unlike the normal stamp this loop is NOT in a subshell, so a plain variable suffices.
-  ensure_qa_bak_ignored
   changed=0; RESYNC_ERRS=""
+  # Before the copy loop, so the run that writes the backups has them ignored. A failure is
+  # reported with the others at the end: it is no reason to withhold a guard fix from the project.
+  ensure_gitignored || RESYNC_ERRS="$RESYNC_ERRS .gitignore(ignore-rules-not-added)"
   for rel in $RESYNC_SET; do
     src="$TEMPLATES/$rel"; dst="$TARGET/$rel"
     [ -f "$src" ] || continue
@@ -244,6 +297,7 @@ if [ "$RESYNC" = "1" ]; then
   nbak=$(find "$TARGET" -name '*.qa-bak' -not -path '*/node_modules/*' 2>/dev/null | wc -l | tr -d ' ')
   echo "[qa-scaffold] resync done — $changed file(s) refreshed."
   [ "${nbak:-0}" -gt 0 ] && echo "[qa-scaffold] $nbak .qa-bak backup(s) present — review, then sweep: find . -name '*.qa-bak' -not -path './node_modules/*' -delete"
+  print_attention
   exit 0
 fi
 
@@ -302,19 +356,8 @@ else
   exit 1
 fi
 
-# --- .env from example (only if no .env yet) ---------------------------------
-if [ ! -f "$TARGET/.env" ] && [ -f "$TARGET/.env.example" ]; then
-  cp "$TARGET/.env.example" "$TARGET/.env" && created ".env (from .env.example — EDIT IT)"
-elif [ -f "$TARGET/.env" ]; then
-  skipped ".env"
-fi
-
-# --- permissions: merge into .claude/settings.json ---------------------------
-# Defined near the top (the --resync branch above exits before reaching this point, so the
-# function has to be in scope by then); this is the normal-stamp call site.
-stamp_permissions
-
 # --- git init (optional convenience; the serial generator does not require it) ---
+# Before the ignore rules and .env below: which rules are missing is a question for git.
 if [ ! -d "$TARGET/.git" ]; then
   # `set -uo pipefail` has no `-e`, so a failed `git init` (git absent) would
   # short-circuit the `&&` SILENTLY and still print the green done-banner (F-016).
@@ -327,6 +370,24 @@ if [ ! -d "$TARGET/.git" ]; then
 else
   skipped ".git"
 fi
+
+# --- ignore rules, before there is a .env to leak ------------------------------
+if ! ensure_gitignored; then
+  echo "[qa-scaffold] refusing to continue — .env and run output would be committable. Fix .gitignore and re-run /qa-warden:init." >&2
+  exit 1
+fi
+
+# --- .env from example (only if no .env yet) ---------------------------------
+if [ ! -f "$TARGET/.env" ] && [ -f "$TARGET/.env.example" ]; then
+  cp "$TARGET/.env.example" "$TARGET/.env" && created ".env (from .env.example — EDIT IT)"
+elif [ -f "$TARGET/.env" ]; then
+  skipped ".env"
+fi
+
+# --- permissions: merge into .claude/settings.json ---------------------------
+# Defined near the top (the --resync branch above exits before reaching this point, so the
+# function has to be in scope by then); this is the normal-stamp call site.
+stamp_permissions
 
 # --- dependencies ------------------------------------------------------------
 if [ "$NO_INSTALL" = "1" ]; then
@@ -415,3 +476,4 @@ Next:
 
   New to these terms (oracle, basis, SFDIPOT, assertion contract)? Run /qa-warden:help — e.g. "/qa-warden:help what is an oracle".
 NEXT
+print_attention

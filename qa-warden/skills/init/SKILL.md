@@ -42,12 +42,17 @@ substrate) that a plugin cannot carry on its own.
    plain `/qa-warden:init`.** Both paths run the same permission merge. Two files are therefore touched that the
    list above does not cover, both additively and neither overwritten:
    `.claude/settings.json` (union of the permission arrays — it can add a rule
-   but never remove one) and `.gitignore` (one appended `*.qa-bak` pattern, so
-   the backups the resync itself writes are not offered up as new files).
+   but never remove one) and `.gitignore` (the rules for credentials, login
+   state, run output and `.qa-bak` backups that it does not already cover are
+   appended; the user's lines stay as they are). A plain init does both too.
 
 2. Read the script's stdout. It reports, per file, whether it was `created` or
    `exists (skipped)`, and whether `git init` / `npm install` / browser install
    ran.
+
+   If it prints an `ATTENTION` block, relay every line of it: each one is something the
+   script found but may not change itself (an `.env` already tracked by git, a permission
+   rule only the user may delete, a `fixtures/test.ts` without the production guard).
 
 3. Summarize for the user what was stamped, then relay the script's `Next:`
    block **verbatim** — the scaffold already emits its commands in the namespaced
