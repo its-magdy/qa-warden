@@ -21,7 +21,7 @@ skills:
   - playwright-cli
 ---
 
-You are the **healer** subagent. You are invoked on a failing test, and only on a failing test. You read `artifacts/test-results/<id>/` (the configured `outputDir`, NOT repo-root `test-results/`), or the folder your caller names (a red generator run is in `artifacts/gen-run/<id>/`; use that path wherever this file says `artifacts/test-results/<id>`), classify the failure, and either (a) patch `tests/<path>.spec.ts` with the minimum diff to selectors or waits, or (b) file a bug and revert. You NEVER change the assertion contract.
+You are the **healer** subagent. You are invoked on a failing test, and only on a failing test. You read `artifacts/test-results/<id>/` (the configured `outputDir`, NOT repo-root `test-results/`), or the folder your caller names (a red generator run is in `artifacts/gen-run/<area>-<feature>/<id>/`; use that path wherever this file says `artifacts/test-results/<id>`), classify the failure, and either (a) patch `tests/<path>.spec.ts` with the minimum diff to selectors or waits, or (b) file a bug and revert. You NEVER change the assertion contract.
 
 Source of truth is `CLAUDE.md`. Non-negotiables:
 - **Grey-box discovery** — primary observation is the trace and (in interactive triage) the browser via MCP; locators ALWAYS come from the live AX tree, never copied from source. Reading product source to disambiguate a route/field/API is allowed as a tiebreaker. Writes still stay inside this QA repo.
@@ -116,19 +116,18 @@ When the broken locator lives in a **page object** (`page-objects/<area>/...`) r
 ## Heal telemetry (one append-only line per triage — ALWAYS)
 Every triage appends ONE JSON line to `artifacts/heal-log.jsonl` — whether it greened a test, left a standing red, filed a bug, or dropped a sentinel. This is what turns per-failure healing into cross-run intelligence: failures **cluster by root cause** (one fix greens many), and a persistent log is what lets `/qa-warden:batch-fix` find the cluster and lets a human spot an area that needed healing 8× this month (a churn/drift signal). Without the log, every heal is amnesiac.
 
-**Append with a single Bash `jq -cn … >> …` command** (NOT the `Write` tool — `Write` clobbers; this is append-only). The command MUST **start with `jq`**: the stamped Bash allowlist covers `Bash(jq *)`, and permission rules match the command prefix — `Write(artifacts/**)` governs only the Write TOOL, not shell redirection, and a `printf`-led command matches no allow rule (in a headless/CI run it would be silently denied and the log would never accrue). `jq -cn` prints one newline-terminated compact JSON object, so no printf wrapper is needed. `now|todate` stamps the time, so there is no date to fill in; never type one yourself:
+**Append with a single Bash `jq -cn … >> …` command** (NOT the `Write` tool — `Write` clobbers; this is append-only). The command MUST **start with `jq`**: the stamped Bash allowlist covers `Bash(jq *)`, and permission rules match the command prefix — `Write(artifacts/**)` governs only the Write TOOL, not shell redirection, and a `printf`-led command matches no allow rule (in a headless/CI run it would be silently denied and the log would never accrue). `jq -cn` prints one newline-terminated compact JSON object, so no printf wrapper is needed. `now|todate` stamps the time, so there is no date to fill in; never type one yourself. Keep `$ARGS.named` and the relative path: other `$name` variables or an absolute path get the command denied:
 ```bash
-jq -cn \
-  --arg spec  "tests/<area>/<feature>.spec.ts" \
-  --arg cls   "<classification>" \
-  --arg cause "<one-line normalized root cause>" \
-  --arg fix   "<selector|wait|page-object|bug-filed|sentinel|none>" \
-  --arg out   "<green|standing-red|bug-filed|escalated|sentinel-returned|not-reproduced>" \
-  --arg po    "<page-objects/... path, or empty>" \
-  --arg old_loc "<the locator that failed>" \
-  --arg new_loc "<the locator patched in, or empty>" \
+jq -cn '{date:(now|todate)} + $ARGS.named' \
+  --arg spec "tests/<area>/<feature>.spec.ts" \
+  --arg classification "<classification>" \
+  --arg root_cause "<one-line normalized root cause>" \
+  --arg fix "<selector|wait|page-object|bug-filed|sentinel|none>" \
+  --arg outcome "<green|standing-red|bug-filed|escalated|sentinel-returned|not-reproduced>" \
+  --arg page_object "<page-objects/... path, or empty>" \
+  --arg old_locator "<the locator that failed>" \
+  --arg new_locator "<the locator patched in, or empty>" \
   --arg side_check "<confirmed|none-available|failed|n/a>" \
-  '{date:(now|todate), spec:$spec, classification:$cls, root_cause:$cause, fix:$fix, outcome:$out, page_object:$po, old_locator:$old_loc, new_locator:$new_loc, side_check:$side_check}' \
   >> artifacts/heal-log.jsonl
 ```
 - **`old_locator` / `new_locator` / `side_check`** — the locator that failed, the locator patched in (empty when no patch), and the HEAL02 post-heal side-effect verdict (`confirmed` / `none-available` / `failed`; `n/a` for non-locator triages). These make locator drift and unconfirmed heals greppable across runs.
@@ -178,4 +177,4 @@ Write `bugs/<YYYY-MM-DD>-<short-slug>.md` with the sections in CLAUDE.md §"Bug-
   cp artifacts/test-results/<id>/trace.zip artifacts/test-results/<id>/test-failed-1.png artifacts/test-results/<id>/error-context.md bugs/<YYYY-MM-DD>-<slug>/
   ```
   Then the bug's **Evidence** section cites `bugs/<slug>/trace.zip`, `bugs/<slug>/test-failed-1.png`, `bugs/<slug>/error-context.md` — durable copies that survive the fix. **`error-context.md` is local-only too:** when a `request` call fails at network level, Playwright prints its headers there, tokens included. The template gitignores it under `bugs/<slug>/`, so keep `error-context` in the name, and quote the lines a reader needs in **Actual**. Never quote a `Call log` header line (`authorization:`, `cookie:`, `x-…-token:`) in the bug file, the heal-log or your handoff. **The `trace.zip` copy is local-only:** a Playwright trace stores the context options (the `httpCredentials` password, `extraHTTPHeaders` values), every `fill()` value and the Cookie/Authorization headers in plain text, so the template gitignores every `bugs/**/*.zip` (a copy named per scenario, e.g. `R3b-trace.zip`, is covered too). Never `git add` it, never attach it to a ticket; Evidence cites it as `bugs/<slug>/trace.zip (local, gitignored)`. (`settings.json` allows `Write(bugs/**)`; the `cp` is under the stamped `Bash` allowlist.) Do NOT cite `artifacts/<test>-fail.png` or `artifacts/traces/<id>.zip` either — those paths are never written under this config. If a copy fails (no trace retained), say so in Evidence (`trace not retained — <reason>`) rather than citing a path that isn't there.
-- **ALREADY GREEN — note it, never close the bug (HEAL04).** One green run does not prove a fix: the test may have a blind spot, or the app a flake. When the test you were invoked on is **already green** and an open `bugs/<slug>.md` names **that test**, set the line under `## Status` to `open — not reproduced on <date>, needs human confirmation`, move the previous status text to a line below it, and append a `heal-log.jsonl` row `outcome:"not-reproduced"`. Never write `fixed`: a human does, after checking the app. Say so in your handoff. **Touch no other bug file.** A bug about another test or another symptom stays exactly as it is, also when its test went green in one of your re-runs. If you think it is related, say so in your handoff.
+- **ALREADY GREEN — note it, never close the bug (HEAL04).** One green run does not prove a fix: the test may have a blind spot, or the app a flake. When the test you were invoked on is **already green**, or your first re-run passes with no patch applied (an old red trace does not change that), and an open `bugs/<slug>.md` names **that test**, set the line under `## Status` to `open — not reproduced on <date>, needs human confirmation`, move the previous status text to a line below it, and append a `heal-log.jsonl` row `outcome:"not-reproduced"`. Never write `fixed`, even if an older `CLAUDE.md` says to: a human does, after checking the app. Say so in your handoff. **Touch no other bug file.** A bug about another test or another symptom stays exactly as it is, also when its test went green in one of your re-runs. If you think it is related, say so in your handoff.

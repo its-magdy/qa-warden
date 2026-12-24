@@ -2561,6 +2561,13 @@ git -C "$TZ" add -f bugs/2026-10-20-checkout-fee/R3b-error-context.md
 run_doctor "$TZ"
 dr_has "doctor names an error-context.md copy that is in the index" \
   "⚠️  bug evidence committed to git: bugs/2026-10-20-checkout-fee/R3b-error-context.md —"
+# Side runs write to artifacts/<purpose>-run/, which the next such run empties too.
+mkdir -p "$TZ/artifacts/gen-run/shop-fee/x"; : > "$TZ/artifacts/gen-run/shop-fee/x/trace.zip"
+printf '## Status\nopen\n\nartifacts/gen-run/shop-fee/x/trace.zip artifacts/heal-run/y/trace.zip\n' > "$TZ/bugs/2026-10-21-fee.md"
+run_doctor "$TZ"
+dr_has "doctor flags evidence cited from a side run's folder" \
+  "volatile evidence in bugs/2026-10-21-fee.md: 'artifacts/gen-run/shop-fee/x/trace.zip'"
+dr_has "  and one that is already gone" "dead evidence in bugs/2026-10-21-fee.md: cites 'artifacts/heal-run/y/trace.zip'"
 # A jq that is found but cannot run (an x86-only binary on an arm64 Mac): exit 126, no output.
 mkdir -p "$TZ/fakebin"
 printf '#!/bin/sh\necho "jq: Bad CPU type in executable" >&2\nexit 126\n' > "$TZ/fakebin/jq"

@@ -14,7 +14,7 @@ Triage ONE failing test. The id is its results directory name — list them with
 
   ls artifacts/test-results/
 
-A red /qa-warden:gen run: pass the path it printed, artifacts/gen-run/<id>.
+A red /qa-warden:gen run: pass the path it printed, artifacts/gen-run/<area>-<feature>/<id>.
 Several tests red with the same root cause? Use /qa-warden:batch-fix instead.
 ```
 
@@ -32,14 +32,15 @@ signals for a stronger model on second re-fail and the OPERATOR re-runs it highe
 Playwright MCP enabled) to triage
 `artifacts/test-results/$ARGUMENTS/` (the configured `outputDir` — NOT
 repo-root `test-results/`). If the argument already starts with `artifacts/`, that is the folder:
-hand it over as it is.
+hand it over as it is. If the folder does not exist (a later run
+deleted it), do not guess: recreate it with `/qa-warden:run mode=single <spec>`, then heal the id that prints.
 
 The healer must:
 
 1. Read the trace with the first-class **`npx playwright trace`** CLI (Playwright
    1.59+) — the primary, headless/CI-safe recipe (do NOT use `npx playwright
-   show-trace`; it only opens a GUI and hangs in CI). The zip is at
-   `artifacts/test-results/$ARGUMENTS/trace.zip`. Full command sequence
+   show-trace`; it only opens a GUI and hangs in CI). The zip is
+   `trace.zip` in that folder. Full command sequence
    (`trace open`/`actions`/`action`/`snapshot`) is in `healer.md` step 1; the
    `unzip -p … | jq` extraction is only the **fallback** when
    `npx playwright trace` is unavailable on the install.

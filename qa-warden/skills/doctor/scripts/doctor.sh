@@ -1280,9 +1280,9 @@ if [ -d bugs ]; then
       if [ ! -e "$ev" ]; then
         echo "⚠️  dead evidence in $bf: cites '$ev' which does not exist (wiped by a later run) — copy the trace/screenshot into bugs/$(basename "${bf%.md}")/ and cite that (HEAL03), or set the bug to fixed once a human confirms the fix (HEAL04)"; warn=$((warn+1))
       else
-        echo "⚠️  volatile evidence in $bf: '$ev' lives under artifacts/test-results/ — the next Playwright run deletes it; copy it into a durable bugs/$(basename "${bf%.md}")/ folder and cite that (HEAL03)"; warn=$((warn+1))
+        echo "⚠️  volatile evidence in $bf: '$ev' is in a run's output folder — a later run deletes it; copy it into a durable bugs/$(basename "${bf%.md}")/ folder and cite that (HEAL03)"; warn=$((warn+1))
       fi
-    done < <(grep -oE 'artifacts/test-results/[^ )`"'"'"']+\.(png|zip|md)' "$bf" 2>/dev/null | sort -u)
+    done < <(grep -oE 'artifacts/(test-results|[a-z]+-run)/[^ )`"'"'"']+\.(png|zip|md)' "$bf" 2>/dev/null | sort -u)
   done < <(find bugs -maxdepth 1 -name '*.md' -type f 2>/dev/null)
   # The healer's error-context.md copy can hold request headers (see templates/gitignore). Check 6b
   # reports a missing ignore rule; a copy committed before the rule existed is only visible here.

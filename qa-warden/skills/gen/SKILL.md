@@ -77,12 +77,12 @@ the video (8d). So do **NOT** re-run it yourself after either agent returns gree
 green, the verifier reported every declared invariant CATCHES, and the route
 manifest exists. If you ever DO need a manual run (e.g. the generator
 returned without a run log), use
-`npx playwright test tests/<area>/<feature>.spec.ts --retries=0 --reporter=line --output=artifacts/gen-run`
+`npx playwright test tests/<area>/<feature>.spec.ts --retries=0 --reporter=line --output=artifacts/gen-run/<area>-<feature>`
 — the **compiled test path**, not the spec path, and `--reporter=line` is load-bearing
 (same clobber-guard as `/qa-warden:heal` / `/qa-warden:batch-fix`; why: CLAUDE.md §Reporting
 pipeline). If the generator reports red, do **not** invoke the verifier and do not
 hand it off as "done" — the verifier refuses an unverified spec, so that round trip
-is pure waste; route to the healer (`/qa-warden:heal artifacts/gen-run/<id>`) or back to the planner instead. **Red because the app is wrong**
+is pure waste; route to the healer (`/qa-warden:heal artifacts/gen-run/<area>-<feature>/<id>`) or back to the planner instead. **Red because the app is wrong**
 (the generator filed a `bugs/` file): leave the test red and tell the user. They fix the app, or
 reply `park bugs/<slug>.md`; only then add the marker, as `${CLAUDE_PLUGIN_ROOT}/reference/parking.md`
 says, and invoke the verifier, telling it which scenario the user parked. It grades the others and
@@ -125,7 +125,7 @@ the test drives the flow the QA *intended* (it could click a wrong-but-equivalen
 path). So for a **brand-new** spec the verifier's final step (8d) re-runs the
 parent spec once with `QA_KEEP_VIDEO=1`, which keeps the `.webm` even on a pass
 (`playwright.config.ts` is `retain-on-failure` by default). **Surface that video
-path in your handoff** — e.g. `📹 review: artifacts/review-video/<feature>/<id>/video.webm`
+path in your handoff** — e.g. `📹 review: artifacts/review-video/<area>-<feature>/<id>/video.webm`
 — and tell the human to watch it to confirm intent, then delete `artifacts/review-video/` once
 satisfied (the video is disposable, human-only; no agent reads it). Only the parent
 spec's video is kept — never the twin or fault-injection runs, so the human never
@@ -140,7 +140,7 @@ in the arguments yourself (no shell `case`) and pass it through to the
 verifier, which honours it as the explicit request 8d's re-run carve-out names. If
 you need the video after the fact (the verifier already returned), run the compiled
 test yourself with the flag:
-`QA_KEEP_VIDEO=1 npx playwright test tests/checkout/coupon.spec.ts --retries=0 --reporter=line --output=artifacts/review-video/coupon`,
+`QA_KEEP_VIDEO=1 npx playwright test tests/checkout/coupon.spec.ts --retries=0 --reporter=line --output=artifacts/review-video/checkout-coupon`,
 then report the `.webm` path. The spec path still resolves cleanly: the resolver
 takes the FIRST bare token as the path (`checkout/coupon`) and ignores any token
 after it, so a trailing `keep-video` never corrupts the resolved path.

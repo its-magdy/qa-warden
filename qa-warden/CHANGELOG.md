@@ -18,8 +18,10 @@ never carry the same number**, or the second one has no way to announce itself.
 
 **Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`.
 `/qa-warden:run`, `/qa-warden:batch-fix` and doctor use the plugin's copy until then. The healer and
-the hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
-a human decides" rule from the template's §"Escalation rules" into it.
+the hook change with the plugin. Your `CLAUDE.md` is yours, so copy these rules from the
+template into it: "A red test stays red until a human decides" (§"Escalation rules"), **Status** and
+**Evidence** (§"Bug-report schema": an older file still tells agents to set `fixed` after a green run) and
+"Discovery is read-only in the app too" (§"Discovery rule").
 `--resync` also adds the new ignore rule for bug evidence to your `.gitignore`. If `/qa-warden:doctor` then
 reports "bug evidence committed to git", untrack those files and rotate any token that was pushed: ignoring
 a file does not take it out of the git history.
@@ -50,7 +52,7 @@ a file does not take it out of the git history.
 - **Healing one test keeps the evidence of the others.** Every Playwright run empties its output folder. Generator,
   healer, verifier and reviewer runs now write to their own folder under `artifacts/`. The confirmation video is in
   `artifacts/review-video/`; a red `/qa-warden:gen` run is healed with
-  `/qa-warden:heal artifacts/gen-run/<id>`. Delete the video folder when you are done, not all of `artifacts/`, which holds
+  `/qa-warden:heal artifacts/gen-run/<area>-<feature>/<id>`. Delete the video folder when you are done, not all of `artifacts/`, which holds
   the route manifests.
 - **Exploration is read-only.** It signs in, reads and fills forms, but does not submit, create, cancel or
   pay. It lists those steps under "Not explored" and Claude asks you before running one. With nobody to
@@ -60,7 +62,8 @@ a file does not take it out of the git history.
 - **`HEALER_TURN_BUDGET` never worked from `.env`.** Set it under `env` in `.claude/settings.local.json`.
 - **The verifier's fault probe stays in place for the whole run.** The old text said to take it out before the
   assertion, which would make a sound check look blind.
-- Heal-log times come from the clock instead of a guess, and agents call project scripts by relative path, so
+- **The heal-log command no longer gets denied in headless runs**, and it takes the time from the clock
+  instead of a guess. Agents call project scripts by relative path, so
   those calls match their allow rules.
 
 ### Fixed
