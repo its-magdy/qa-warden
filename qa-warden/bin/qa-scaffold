@@ -298,6 +298,9 @@ check_package_json() {
   if [ "$rc" -ne 0 ]; then
     printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. %s\n" "${missing:-package.json could not be checked (see the error above)}. Fix it, then re-run /qa-warden:init." >&2
     exit 1
+  elif [ -n "$missing" ] && was_scaffolded; then
+    printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. package.json no longer has packages QA Warden runs on (%s). If this is your QA project, /qa-warden:init --resync puts them back.\n" "$missing" >&2
+    exit 1
   elif [ -n "$missing" ]; then
     # Only the folder is offered. Adding our packages here would mix our versions, overrides and module
     # type with the project's own, and a later --resync would restore ours over them.

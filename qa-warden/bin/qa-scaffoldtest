@@ -3695,8 +3695,11 @@ check "  naming the reason" grep -qF "package.json is not valid JSON" <<<"$OUT"
 
 new_dir; D=$DIR; stamp "$D"
 jq_edit "$D/package.json" 'del(.devDependencies["@playwright/cli"])'
+stamp "$D"
+check_eq "a project init did set up that lost a package is sent to --resync, not to a new folder" "1 1 0" \
+  "$RC $(grep -cF '/qa-warden:init --resync puts them back' <<<"$OUT") $(grep -c 'new folder' <<<"$OUT")"
 stamp "$D" --resync
-check_eq "a project init did set up is still repaired by --resync" "0 $(jq -r '.devDependencies["@playwright/cli"]' "$TEMPLATES/package.json")" "$RC $(jq -r '.devDependencies["@playwright/cli"]' "$D/package.json")"
+check_eq "  which repairs it" "0 $(jq -r '.devDependencies["@playwright/cli"]' "$TEMPLATES/package.json")" "$RC $(jq -r '.devDependencies["@playwright/cli"]' "$D/package.json")"
 
 echo "  -- init: a Playwright config of the project's own"
 own_config() { grep -cF "playwright.config.ts is your own and does not load the production guard" <<<"$OUT"; }
