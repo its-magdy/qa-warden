@@ -2,9 +2,10 @@
 
 `hooks.json` registers two `PreToolUse` hooks on `Edit|Write`,
 `assertion-contract.sh` guards the healer and the verifier, `spec-lint.sh` guards writes
-into `tests/**` and `page-objects/**`. `hook-lib.sh` holds the guards both share, and
-`assertion-scan.awk` is the tokenizer that tells `assertion-contract.sh` which statements are
-assertions and what governs each one.
+into `tests/**` and `page-objects/**`. It also registers `session-check.sh` on `SessionStart`: it
+denies nothing and only tells the user when the other two cannot run (no working `jq`).
+`hook-lib.sh` holds what they share, and `assertion-scan.awk` is the tokenizer both gates read the
+code with: which statements are assertions, what governs each one, and which banned calls are there.
 
 ## Why this exists, and why it did not until now
 
@@ -56,8 +57,25 @@ but the healer** — a declared `fault:` step compiles to one.
 
 Both are **subset** tests, never equality: adding an assertion passes, removing one does not.
 Neither can make an unrelated correct edit unblockable over something that was already in the
-file: `spec-lint.sh` scans only the text being written, and `assertion-contract.sh` compares the
-whole file before the edit with the whole file after it, so only a difference counts.
+file: both compare the whole file before the edit with the whole file after it, so only a difference
+counts. For `spec-lint.sh` that means a banned construct is denied when it occurs more often after
+the write than before it. An old CSS locator on the edited line passes; a second copy of it, a new
+selector in its place or a sleep of another length does not.
+
+### What `spec-lint.sh` lets through
+
+- **A waived line.** `// reviewer-skip-check-<N>: bugs/<file>.md` (`agents/reviewer.md`, "Escape hatch")
+  on the statement's line, or alone on the line above it. The `bugs/` file must exist, as the reviewer
+  requires, so file the bug first. Removing the comment later adds the violation back and is denied.
+- **`locator('iframe')`, `'canvas'` and `'meta'`**, also with their own attributes, id or class: no
+  `getBy…` factory reaches those elements. A descendant (`'iframe .btn'`) is still raw CSS. Check 9 in
+  `agents/reviewer.md` names no such exception, so expect the reviewer to ask for a waiver.
+- **`page.locator(x)`**, unless `x` is a name this file only ever sets to raw CSS (`const ROW = '.row'`,
+  a class field, an object key). The hook cannot tell a Locator from a selector defined elsewhere.
+  Neither can it follow `locator(SELECTORS[0])`, `locator(css('.x'))` or a concatenation of names.
+- **A file with a line over 20,000 characters**, or several nearly as long. It is not scanned: macOS awk
+  would need too long.
+- **Text that only names a banned word**: a test title, `getByText('networkidle')`, an expected string.
 
 ### Why the whole file
 
@@ -122,17 +140,18 @@ Every one of these is a deliberate constraint, not an accident of implementation
    write proceeds. A bug in this layer degrades to "the reviewer catches it at PR time", never to
    "the agent cannot write a file". **But not silently for `jq`:** the hooks run every `jq` on
    `PATH` and then `/usr/bin/jq` until one works (an x86-only build on an arm64 Mac is on `PATH`
-   and cannot run). With none, a write the hook would have checked prints a `systemMessage`, the
-   hook output field Claude Code shows to the user, saying the edit was not checked.
+   and cannot run). With none, `session-check.sh` tells the user when a session starts in a QA
+   project (or up to two directories above one), and a write the hook would have checked prints a `systemMessage` saying it was not
+   checked. The user sees that second message only for an edit in the main session. For a subagent's
+   edit (the healer and the verifier always are) Claude Code writes it to that agent's transcript.
    `/qa-warden:doctor` Check 0 reports the same state.
 2. **No-op outside a QA project.** The guard is `playwright.config.ts` **and**
    `scripts/prod-guard.ts` in the directory above `tests/`. `playwright.config.ts` alone
    would make this plugin lint every Playwright repository its owner opens.
 3. **Comments are stripped before scanning.** The generated specs name the banned
    constructs in their own comments ("settle on the post-condition, never `networkidle`").
-   A raw grep would deny the generator for documenting the rule it is obeying. `spec-lint.sh`
-   uses the line-based stripper in `hook-lib.sh` (`hook_strip_js_comments`);
-   `assertion-contract.sh` uses its tokenizer, which also sees block comments and strings.
+   A raw grep would deny the generator for documenting the rule it is obeying. Both gates read the
+   code through `assertion-scan.awk`, which also sees block comments and strings.
 4. **One escape hatch, `QA_HOOKS_OFF=1`**, disabling the whole layer for a session. One
    greppable variable rather than N per-check toggles. It is *not* fail-closed on a
    placeholder the way `prod-guard` is: this layer protects a review contract, not a
@@ -188,8 +207,15 @@ healer comment that merely *names* `page.route(`. All three must come back empty
     (it writes the two in either order);
   - changing what an `expect.poll` or `toPass` callback computes, as long as it does not return a
     constant (masked for the healer, who may need to re-point a locator there);
-  - retyping a value the assertion only *names*: a `const EXPECTED = '…'` in the spec, or the
-    argument of an `expect…()` helper, which is masked for the healer like any locator;
+  - retyping a value the assertion only *names*: a `const EXPECTED = '…'` in the spec;
+  - in an `expect…()` helper call, swapping a first argument that is only a name or a call
+    (`expectTotal(line.amount)`): it looks the same as a locator, so it is masked for the healer. The
+    other arguments are compared, and so is a first argument that cannot be a locator: a literal,
+    arithmetic, a name from the oracle module or, when it is the only one, a name starting with
+    `expected`;
+  - changing what a helper *does*, such as a text-to-number parser that now always returns the expected
+    value. The change is in a function that holds no assertion, often in a page object, so it needs the
+    comparison across the whole diff that issue #40 proposes;
   - re-pointing a locator at something that always matches (the healer's locators are masked);
   - weakening an `expect…()` helper in `page-objects/**`, or replacing the imported `expect`;
   - introducing a stub or a clock through an alias (`const { clock } = page`): the healer arm looks
@@ -210,4 +236,9 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   only with `Edit`/`Write`; the reviewer remains the backstop, as the first paragraph says.
 - Any identifier containing `expect` followed by `(` counts as an assertion (`expectLoggedIn(`,
   `reportUnexpectedError(`). That is deliberate: a helper named `expect…` usually wraps one, and
-  a false deny costs a handoff sentence while a false allow costs the moat.
+  a false deny costs a handoff sentence while a false allow costs the moat. For the same reason the
+  healer is denied when it re-points a helper's second or later argument that is a plain name or a
+  string (`expectSame(cart.total, cart.due)`, `expectAmount(page, 'total', 154)`), or widens a timeout
+  passed as a bare number, or re-points a page-object locator inside a one-line callback there
+  (`() => report.export.click()`): only a call such as `page.getByTestId(…)` shows a locator, and only
+  `{ timeout: … }` shows a timeout.

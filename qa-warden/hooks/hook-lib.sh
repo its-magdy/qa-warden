@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# hook-lib.sh — shared guards for the PreToolUse hooks in this directory.
+# hook-lib.sh — shared guards for the hooks in this directory.
 #
-# Sourced by assertion-contract.sh and spec-lint.sh. Not a hook itself.
+# Sourced by assertion-contract.sh, spec-lint.sh and session-check.sh. Not a hook itself.
 #
 # Everything here exists to answer one question safely: "is this tool call one the QA
 # toolkit is allowed to have an opinion about?" The default answer is NO. A plugin hook
@@ -50,9 +50,10 @@ hook_find_jq() {
 }
 
 # hook_require_jq <payload> <hook name> <covers function> — routes every later `jq` call to a working
-# one. With none, the write still proceeds, but the USER is told the gate is off: `systemMessage`
-# is the hook output field shown to the user, and printing it without a permissionDecision leaves
-# the normal permission flow alone. Only for an edit the hook would have looked at, which it asks
+# one. With none, the write still proceeds and a `systemMessage` says it was not checked; printing it
+# without a permissionDecision leaves the normal permission flow alone. The user sees it only for an
+# edit in the main session: a subagent's goes to its own transcript, so session-check.sh gives the
+# same warning when the session starts. Only for an edit the hook would have looked at, which it asks
 # the hook itself (`covers <abs path> <agent_type>`), because this runs on every Edit and Write in
 # every repository.
 hook_require_jq() {
@@ -103,7 +104,7 @@ hook_qa_root() {
   case "$abs" in */tests/*|*/page-objects/*) : ;; *) return 1 ;; esac
   dir="${abs%/*}"
   while [ -n "$dir" ]; do
-    if [ -f "$dir/playwright.config.ts" ] && [ -f "$dir/scripts/prod-guard.ts" ]; then
+    if hook_is_qa_dir "$dir"; then
       case "${abs#"$dir"/}" in
         tests/*|page-objects/*) printf '%s\n' "$dir"; return 0 ;;
         *) return 1 ;;
@@ -116,21 +117,32 @@ hook_qa_root() {
   return 1
 }
 
-# --- comment stripping --------------------------------------------------------------
-# hook_strip_js_comments — reads TypeScript on stdin, writes it to stdout with comments removed,
-# one output line per input line. Both hooks scan the stripped text: generated specs are heavily
-# commented and the comments legitimately NAME the banned constructs ("web-first assertion
-# instead of networkidle", "// covers oracle: …"), so a raw grep would deny an agent for
-# documenting the rule it is following. Full-line comments (`//`, `*`, `/*`) become blank lines; a
-# trailing `//` comment is cut, but only when the slashes are not preceded by `:`, so that
-# `https://` inside a string survives intact.
-hook_strip_js_comments() {
-  awk '
-    { s = $0; sub(/^[ \t]+/, "", s)
-      if (s ~ /^(\/\/|\*|\/\*)/) { print ""; next }
-      if (match($0, /[^:]\/\/.*$/)) { print substr($0, 1, RSTART) } else { print $0 }
-    }'
+# hook_is_qa_dir <dir> — the marker pair described above.
+hook_is_qa_dir() { [ -f "$1/playwright.config.ts" ] && [ -f "$1/scripts/prod-guard.ts" ]; }
+
+# --- the file before and after an Edit ----------------------------------------------
+# hook_whole_text <payload> <abs path> <before|after> — prints that version of the whole file, or
+# fails when old_string is not in it. The tool reads CRLF as LF and matches a straight quote against
+# a curly one, so this does too. One call per version: splitting both out of one string with
+# ${x%%...} takes bash 3.2 seconds on a 100 KB file, and a hook that hits its timeout lets the edit
+# through.
+hook_whole_text() {
+  { printf '%s\n' "$1"; jq -Rs . < "$2"; } | jq -ers --arg want "$3" '
+    def lf: split("\r\n") | join("\n");
+    def straight: gsub("[\u2018\u2019]"; "\u0027") | gsub("[\u201c\u201d]"; "\"");
+    .[0].tool_input as $t | (.[1] | lf) as $f
+    | (($t.old_string // "") | lf) as $o | (($t.new_string // "") | lf) as $n
+    | ( if ($f | split($o) | length) > 1 then [$f, $o, $n]
+        elif ($f | straight | split($o | straight) | length) > 1
+          then [($f | straight), ($o | straight), ($n | straight)]
+        else empty end )
+    | . as [$f, $o, $n] | ($f | split($o)) as $p
+    | if $want == "before" then $f
+      elif $t.replace_all == true then ($p | join($n))
+      else $p[0] + $n + ($p[1:] | join($o)) end' 2>/dev/null
 }
+# assertion-scan.awk prints stand-ins for the blanks and commas inside string literals.
+hook_readable() { tr '\004\005\006\007' ' \t, '; }
 
 # --- path resolution ----------------------------------------------------------------
 # The harness may hand us a relative file_path; resolve it against the session cwd from

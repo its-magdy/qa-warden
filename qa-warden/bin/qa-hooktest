@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# qa-hooktest — regression tests for the two PreToolUse hooks. Run from the toolkit repo:
+# qa-hooktest — regression tests for the hooks (two PreToolUse gates, one SessionStart notice). Run from the toolkit repo:
 #
 #     qa-warden/bin/qa-hooktest
 #
@@ -55,16 +55,131 @@ run spec-lint.sh deny  "Check 11: routeFromHAR"              "$(write tests/a.sp
 run spec-lint.sh allow "clean role locator + web-first expect" "$(write tests/a.spec.ts "await expect(page.getByRole('button',{name:'Save'})).toBeVisible();")"
 run spec-lint.sh allow "expect timeout option is not a sleep" "$(write tests/a.spec.ts "await expect(page.getByRole('alert')).toBeVisible({ timeout: 10000 });")"
 run spec-lint.sh allow "out of scope: product source"        "$(write src/app.ts "await page.waitForTimeout(500);")"
-# hook_strip_js_comments (hook-lib.sh): a comment may name a banned construct, a trailing comment
+run spec-lint.sh deny  "a call split across lines"          "$(write tests/a.spec.ts "await page
+  .waitForTimeout(500);")"
+# The scanner reads the code: a comment may name a banned construct, a trailing comment
 # does not hide the code before it, and `https://` in a string is not a comment.
 run spec-lint.sh allow "a comment that names networkidle"    "$(write tests/a.spec.ts "// settle on the post-condition, never networkidle
 await expect(page.getByRole('alert')).toBeVisible();")"
 run spec-lint.sh deny  "code before a trailing comment"      "$(write tests/a.spec.ts "await page.waitForTimeout(500); // settle")"
 run spec-lint.sh deny  "a URL string is not a comment"       "$(write tests/a.spec.ts "await page.goto('https://x.test/'); await page.waitForTimeout(500);")"
 echo "spec-lint.sh — KNOWN GAPS (the reviewer is the backstop; see hooks/README.md)"
-run spec-lint.sh allow "gap: call split across lines"        "$(write tests/a.spec.ts "await page
-  .waitForTimeout(500);")"
 run spec-lint.sh allow "gap: toBeTruthy on a literal"        "$(write tests/a.spec.ts "expect('ok').toBeTruthy();")"
+
+echo "spec-lint.sh — a string is judged by what it is for (issue #45)"
+SL=spec-lint.sh; L=tests/auth/lint.spec.ts
+# lint <deny|allow> <label> <content>: a new file with that content.
+lint() { run $SL "$1" "$2" "$(write tests/new.spec.ts "$3")"; }
+lint allow "a test title that contains networkidle"      "test('does not wait for networkidle', async () => {});"
+lint allow "visible text that is networkidle"            "await expect(page.getByText('networkidle')).toHaveText('networkidle');"
+lint deny  "{ waitUntil: 'networkidle' }"                "await page.goto('/', { waitUntil: 'networkidle' });"
+lint deny  "waitUntil inside toHaveURL-like options"     "await page.waitForURL('/x', { waitUntil: ci ? 'networkidle' : 'load' });"
+lint deny  "networkidle in a backtick string"            "await page.waitForLoadState(\`networkidle\`);"
+lint deny  "networkidle kept in a constant"              "const STATE = 'networkidle';"
+lint allow "page.locator('iframe[…]')"                   "const pay = page.locator('iframe[title=\"Pay\"]').contentFrame();"
+lint allow "locator('canvas') and a meta tag"            "await page.locator('canvas').click(); await expect(page.locator('meta[name=\"robots\"]')).toHaveAttribute('content', 'noindex');"
+lint deny  "raw CSS that only starts at an iframe"       "await page.locator('iframe .btn').click();"
+lint allow "page.locator(<a Locator>)"                   "await page.locator(row).click(); await page.getByRole('row').locator(cell).click();"
+lint deny  "raw CSS through a constant"                  "const ROW = '.row > td';
+await page.locator(ROW).click();"
+lint deny  "…with an options object"                      "const ROW = '.row';
+await page.locator(ROW, { hasText: 'x' }).click();"
+lint deny  "…with a type"                                 "const ROW: string = '.row';
+await page.locator(ROW).click();"
+lint deny  "…as a class field"                            "export class A { private readonly sel = '.row';
+  open() { return this.page.locator(this.sel).click(); } }"
+lint deny  "…as an object key"                            "const S = { row: 'tbody tr' };
+await page.locator(S.row).click();"
+lint deny  "…one constant per test, same name"            "test('a', async () => { const sel = '.a'; await page.locator(sel).click(); });
+test('b', async () => { const sel = '.b'; await page.locator(sel).click(); });"
+lint allow "a Locator parameter named like a text"        "test('a', async ({ page }) => { const row = 'Tea'; await page.getByText(row).click(); });
+const inner = (page: Page, row: Locator) => page.getByRole('table').locator(row);"
+lint allow "a Locator parameter named like a selector"    "const row = '.x'; const inner = (page: Page, row: Locator) => page.getByRole('table').locator(row);"
+lint allow "a one-line 30 KB fixture is not scanned"      "export const F = '$(printf '%030000d' 0)';
+await page.waitForTimeout(500);"
+lint deny  "…a line of 10 KB is"                          "export const F = '$(printf '%010000d' 0)';
+await page.waitForTimeout(500);"
+lint deny  "…with a quoted object key"                    "const S = { 'row': '.row' };
+await page.locator(S.row).click();"
+lint deny  "…with a cast"                                 "const ROW = '.row';
+await page.locator(ROW as string).click();"
+lint deny  "raw CSS in one arm of a ternary"             "await page.locator(wide ? '.a' : row).click();"
+lint deny  "raw CSS off a semantic factory"              "await page.getByRole('row').locator('.price').click();"
+lint deny  "raw CSS, wrapped by Prettier"                "await page.getByRole('row').locator(
+  '.price',
+).click();"
+lint deny  "xpath= in any call"                          "await page.click('xpath=//button');"
+lint deny  "page.\$(…)"                                  "const el = await page.\$('.x');"
+lint deny  "test.describe.only"                          "test.describe.only('x', () => {});"
+lint allow "a string that names .only( and HAR"          "test('no test.only( and no page.routeFromHAR(', async () => {});"
+lint deny  "expect(true) with .not"                      "expect(false).not.toBe(true);"
+
+echo "spec-lint.sh — only what the edit adds (issue #45)"
+mkdir -p "$P/bugs"; echo x > "$P/bugs/2026-01-01-css.md"
+LEGACY="test('x', async ({ page }) => {
+  await page.locator('.legacy').click();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('status')).toHaveText('A');
+});"
+printf '%s\n' "$LEGACY" > "$P/$L"
+main() { edit "" "$@" | jq -c 'del(.agent_type)'; }
+run $SL allow "an old CSS locator on the edited line"    "$(main $L "await page.locator('.legacy').click();" "await page.locator('.legacy').click({ force: true });")"
+run $SL allow "an old CSS locator re-indented in a step" "$(main $L "  await page.locator('.legacy').click();" "  await test.step('open', async () => {
+    await page.locator('.legacy').click();
+  });")"
+run $SL allow "a Write that keeps the old violations"    "$(write $L "$LEGACY
+// more")"
+run $SL allow "an edit that removes one"                 "$(main $L "  await page.waitForTimeout(500);
+" "")"
+run $SL deny  "a second copy of an old CSS locator"      "$(main $L "await page.locator('.legacy').click();" "await page.locator('.legacy').click(); await page.locator('.legacy').hover();")"
+run $SL deny  "an old CSS locator re-pointed to new CSS" "$(main $L ".legacy" ".modern")"
+run $SL deny  "a sleep made longer"                      "$(main $L "500" "5000")"
+run $SL deny  "a Write that adds one to the old ones"    "$(write $L "$LEGACY
+test.only('y', async () => {});")"
+printf '%s\n' "page.locator('.s'); page.getByText('a'); page.getByText('a');" > "$P/tests/auth/all2.spec.ts"
+run $SL deny  "replace_all writes a second one"          "$(main tests/auth/all2.spec.ts "page.getByText('a')" "page.locator('.s')" | jq -c '.tool_input.replace_all=true')"
+printf '%s\n' "// await page.waitForTimeout(500);" > "$P/tests/auth/off.spec.ts"
+run $SL deny  "uncommenting a sleep"                     "$(main tests/auth/off.spec.ts "// await" "await")"
+
+echo "spec-lint.sh — the reviewer's waiver (agents/reviewer.md, Escape hatch)"
+W9="// reviewer-skip-check-9: bugs/2026-01-01-css.md"
+CSS="await page.locator('.x').click();"
+lint allow "on the line above"                           "$W9  // tracked migration
+$CSS"
+lint allow "at the end of the line"                      "$CSS $W9"
+lint allow "above a statement that wraps"                "$W9
+await expect(
+  page.locator('.x'),
+).toBeVisible();"
+lint allow "in a block comment of several lines"         "/**
+ * reviewer-skip-check-9: bugs/2026-01-01-css.md
+ */
+$CSS"
+lint deny  "it covers one statement, not the next one"   "$W9
+$CSS
+await page.locator('.y').click();"
+NS="await page.locator('.x').click()"
+printf '%s\n' "await page.getByText('a').click()" "$W9" "$NS" "await page.getByText('b').click()" "$NS $W9" > "$P/tests/auth/nosemi9.spec.ts"
+run $SL deny  "no semicolons: not the statement above it"  "$(main tests/auth/nosemi9.spec.ts "getByText('a')" "locator('.new')")"
+run $SL deny  "  …nor above a waiver at the line's end"    "$(main tests/auth/nosemi9.spec.ts "getByText('b')" "locator('.new')")"
+run $SL allow "  …and it still covers its own"             "$(main tests/auth/nosemi9.spec.ts "getByText('a')" "getByText('c')")"
+lint deny  "a blank line in between"                     "$W9
+
+$CSS"
+lint deny  "its bugs/ file does not exist"               "// reviewer-skip-check-9: bugs/none.md
+$CSS"
+lint deny  "it leaves bugs/ through .."                  "// reviewer-skip-check-9: bugs/../bugs/2026-01-01-css.md
+$CSS"
+lint deny  "it names another check"                      "// reviewer-skip-check-5: bugs/2026-01-01-css.md
+$CSS"
+lint deny  "it is only a string"                         "const s = '$W9'; $CSS"
+printf '%s\n' "$W9" "$CSS" > "$P/tests/auth/waived.spec.ts"
+run $SL deny  "removing the waiver of an old locator"    "$(main tests/auth/waived.spec.ts "$W9
+" "")"
+out=$(printf '%s' "$(write tests/new.spec.ts "// reviewer-skip-check-9: bugs/none.md
+$CSS")" | bash "$HK/$SL" 2>/dev/null)
+case "$out" in *"names bugs/none.md, which does not exist"*) pass=$((pass+1)); echo "  ok    deny  the reason names the missing bug file" ;;
+  *) bad=$((bad+1)); echo "  FAIL  the deny reason does not name the missing bug file" ;; esac
 
 echo "assertion-contract.sh — healer/verifier may not rewrite an assertion"
 OLD="await expect(page.getByRole('alert')).toHaveText('Invalid credentials');"
@@ -477,6 +592,96 @@ for lit in "('OK')" "'OK' as const" "0x1f" "['OK'][0]" "'O' + 'K'"; do
 done
 one helper "  await loginPage.expectClosed();"
 run $AC allow "healer passes a locator to an expect… helper"       "$(edit healer tests/auth/helper.spec.ts "expectClosed()" "expectClosed(page.getByRole('dialog'))")"
+# Issue #52: a helper takes the expected value too. Only its locators are the healer's.
+disk tests/auth/amount.spec.ts "import { REFUSAL, oracle } from './cart.oracle';
+test('x', async ({ page }) => {
+  await expectAmount(totalDue, oracle.totalDue);
+  for (const [i, line] of oracle.lines.entries()) {
+    await expectAmount(amounts.nth(i), line.amount);
+  }
+  await expectSame(cart.total, await page.getByTestId('due').filter({ hasText: '\$' }).textContent());
+  await cart.expectTotal(oracle.totalDue);
+  await cart.expectToast('Saved');
+  await cart.expectRefusal(REFUSAL);
+  await cart.expectOpen(cart.dialog);
+  await cart.expectSum(line.amount);
+  await expectRow(page.getByRole('row', { name: 'Tea' }), 2, 'Tea');
+});"
+AM=tests/auth/amount.spec.ts
+run $AC deny  "helper: oracle value becomes a number"              "$(edit healer $AM "(totalDue, oracle.totalDue)" "(totalDue, 154)")"
+run $AC deny  "helper: arithmetic on the expected value"           "$(edit healer $AM "line.amount);
+  }" "line.amount + 1);
+  }")"
+run $AC deny  "helper: expected value read back from the page"     "$(edit healer $AM "(totalDue, oracle.totalDue)" "(totalDue, await totalDue.textContent())")"
+run $AC deny  "helper: another oracle field"                       "$(edit healer $AM "(totalDue, oracle.totalDue)" "(totalDue, oracle.subtotal)")"
+run $AC deny  "helper: expected value dropped"                     "$(edit healer $AM "(totalDue, oracle.totalDue)" "(totalDue)")"
+run $AC deny  "helper: a number after a locator call"              "$(edit healer $AM "2, 'Tea'" "1, 'Tea'")"
+run $AC deny  "helper: what is done with a second locator"         "$(edit healer $AM ".textContent());" ".textContent() ?? '');")"
+run $AC deny  "helper: the only argument is an oracle value"       "$(edit healer $AM "expectTotal(oracle.totalDue)" "expectTotal(oracle.subtotal)")"
+run $AC deny  "helper: the only argument is a literal"             "$(edit healer $AM "'Saved'" "'Save'")"
+run $AC deny  "helper: the only argument is an imported constant"  "$(edit healer $AM "(REFUSAL)" "(anyText)")"
+run $AC deny  "helper: arithmetic in the only argument"            "$(edit healer $AM "expectSum(line.amount)" "expectSum(line.amount + 1)")"
+run $AC deny  "helper: the locator becomes a literal"              "$(edit healer $AM "(cart.dialog)" "('dialog')")"
+run $AC allow "helper: only the locator changes"                   "$(edit healer $AM "(totalDue, oracle.totalDue)" "(page.getByTestId('total-due'), oracle.totalDue)")"
+run $AC allow "helper: only the indexed locator changes"           "$(edit healer $AM "amounts.nth(i)" "page.getByRole('row').nth(i).getByTestId('amount')")"
+run $AC allow "helper: a locator in the second argument"           "$(edit healer $AM "page.getByTestId('due').filter({ hasText: '\$' })" "page.getByRole('cell', { name: 'Due' }).first()")"
+run $AC allow "helper: an oracle value inside the locator"         "$(edit healer $AM "(cart.dialog)" "(page.getByText(oracle.title))")"
+run $AC allow "helper: a wider { timeout }"                        "$(edit healer $AM "(totalDue, oracle.totalDue)" "(totalDue, oracle.totalDue, { timeout: 15_000 })")"
+run $AC allow "helper: Prettier wraps it"                          "$(edit healer $AM "(totalDue, oracle.totalDue)" "(
+    totalDue,
+    oracle.totalDue,
+  )")"
+# Prettier wraps the call when the locator gets longer, and adds trailing commas.
+disk tests/auth/wrap.spec.ts "import * as O from './cart.oracle';
+async function expectAmount(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); }
+class Cart { async expectTotal(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); } }
+const helpers = { async expectSum(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); } };
+test('x', async ({ page }) => {
+  await expectRow(cart.row, { name: 'Tea', qty: 2 });
+  await expectBetween(cart.sum, [54.4, 54.5]);
+  await expectVisible(cart.rowFor(O.SEAT));
+  await expectMoney(invoice.amountCell(O.CREDIT), O.TOTAL);
+  await cart.expectText(String(O.SUM));
+  await expectEventually(async () => { return cart.total.textContent(); }, '5');
+  expect(body).toEqual({ a: 1 });
+});"
+WR=tests/auth/wrap.spec.ts
+# In variables: bash 3.2 brace-expands a quoted { a, b } inside "$(…)".
+O1="(cart.row, { name: 'Tea', qty: 2 })"; O2="(cart.sum, [54.4, 54.5])"; O3="toEqual({ a: 1 })"
+N1W="(page.getByRole('row', { name: 'Tea' }), {
+    name: 'Tea',
+    qty: 2,
+  })"
+N1V="(cart.row, {
+    name: 'Tea',
+    qty: 3,
+  })"
+N2W="(page.getByTestId('sum'), [
+    54.4,
+    54.5,
+  ])"
+N3W="toEqual({
+    a: 1,
+  })"
+run $AC allow "helper: re-pointed, an object argument wrapped"      "$(edit healer $WR "$O1" "$N1W")"
+run $AC allow "helper: re-pointed, an array argument wrapped"       "$(edit healer $WR "$O2" "$N2W")"
+run $AC deny  "helper: a value inside the wrapped object"           "$(edit healer $WR "$O1" "$N1V")"
+run $AC allow "a wrapped toEqual object"                            "$(edit healer $WR "$O3" "$N3W")"
+run $AC allow "helper: an oracle name given to a locator method"   "$(edit healer $WR "cart.rowFor(O.SEAT)" "page.getByRole('row', { name: O.SEAT }).first()")"
+run $AC allow "helper: the same, beside the expected value"        "$(edit healer $WR "invoice.amountCell(O.CREDIT)" "invoice.creditCell")"
+run $AC deny  "helper: another oracle value inside String()"       "$(edit healer $WR "String(O.SUM)" "String(O.OTHER)")"
+run $AC deny  "helper: its callback returns a constant"            "$(edit healer $WR "return cart.total.textContent();" "return '5';")"
+run $AC allow "helper: its definition takes a timeout"             "$(edit healer $WR "function expectAmount(loc: Locator, amount: number)" "function expectAmount(loc: Locator, amount: number, timeout = 15_000)")"
+one chained "  await cart.line({ sku }).expectTotal(154);
+  const o = { m(): Promise<void> { expectSum(loc, 155); } };
+  class P { x = () => expectSum(loc, 156); }"
+CH=tests/auth/chained.spec.ts
+run $AC deny  "helper: called on a chain that takes an object"     "$(edit healer $CH 154 1)"
+run $AC deny  "helper: called in a method with a return type"      "$(edit healer $CH 155 1)"
+run $AC deny  "helper: called in an arrow class field"             "$(edit healer $CH 156 1)"
+run $AC allow "helper: so does an object method's"                 "$(edit healer $WR "expectSum(loc: Locator, amount: number)" "expectSum(loc: Locator, amount: number, timeout = 15_000)")"
+run $AC allow "helper: so does a method's"                         "$(edit healer $WR "expectTotal(loc: Locator, amount: number)" "expectTotal(loc: Locator, amount: number, timeout = 15_000)")"
+run $AC deny  "verifier: a helper's locator is not its to change"  "$(edit verifier $AM "(totalDue, oracle.totalDue)" "(page.getByTestId('total-due'), oracle.totalDue)")"
 one poll "  await expect.poll(async () => {
     const t = await page.getByRole('status').textContent();
     return t;
@@ -553,6 +758,22 @@ jqcase hk-none $AC          "$P/nojq"          silent "no jq, the verifier's own
 jqcase hk-none spec-lint.sh "$P/nojq"          silent "no jq, a .d.ts file: no warning"                           "$(write tests/env.d.ts "x")"
 out=$(printf '%s' "$RETYPE" | QA_HOOKS_OFF=1 PATH="$P/nojq" /bin/bash "$P/hk-none/$AC" 2>/dev/null)
 if [ -z "$out" ]; then pass=$((pass+1)); echo "  ok    silent QA_HOOKS_OFF=1 also silences the jq warning"; else bad=$((bad+1)); echo "  FAIL  QA_HOOKS_OFF=1 still warns about jq"; fi
+
+echo "session-check.sh — the notice a subagent's edit cannot give (issue #53)"
+start() { jq -nc --arg d "$1" '{hook_event_name:"SessionStart",source:"startup",cwd:$d}'; }
+SC=session-check.sh
+jqcase hk-none $SC "$P/badjq:$P/nojq" warn   "broken jq, no fallback: warned at session start"   "$(start "$P")"
+jqcase hk-none $SC "$P/nojq"          warn   "no jq, session started in tests/auth"              "$(start "$P/tests/auth")"
+mkdir -p "$P/repo/apps/qa/scripts"; cp "$P/playwright.config.ts" "$P/repo/apps/qa/"; cp "$P/scripts/prod-guard.ts" "$P/repo/apps/qa/scripts/"
+mv "$P/repo" "$P-repo"
+jqcase hk-none $SC "$P/nojq"          warn   "no jq, a monorepo root above the QA project"       "$(start "$P-repo")"
+rm -rf "$P-repo"
+jqcase hk-good $SC "$P/badjq:$P/nojq" silent "a working fallback: no notice"                     "$(start "$P")"
+mkdir "$P-none"
+jqcase hk-none $SC "$P/nojq"          silent "no jq, not a QA project: no notice"                "$(start "$P-none")"
+rmdir "$P-none"
+out=$(start "$P" | QA_HOOKS_OFF=1 PATH="$P/nojq" /bin/bash "$P/hk-none/$SC" 2>/dev/null)
+if [ -z "$out" ]; then pass=$((pass+1)); echo "  ok    silent QA_HOOKS_OFF=1 also silences the notice"; else bad=$((bad+1)); echo "  FAIL  QA_HOOKS_OFF=1 still prints the notice"; fi
 
 echo "doctor says what a broken jq does to the hooks"
 # A copy of the plugin's skeleton around each hooks dir, so doctor sources the hook-lib under test.

@@ -920,7 +920,7 @@ if [ -n "$TMPL" ] && [ -d "$TMPL/../hooks" ]; then
   if [ ! -f "$HK/hooks.json" ]; then
     echo "❌ hooks/hooks.json is MISSING — the real-time enforcement layer is not registered; the reviewer is the only gate again (see hooks/README.md)"; fail=$((fail+1))
   elif command -v jq >/dev/null && ! jq -e . "$HK/hooks.json" >/dev/null 2>&1; then
-    echo "❌ hooks/hooks.json is not valid JSON — Claude Code skips the whole file, so BOTH hooks silently never run"; fail=$((fail+1))
+    echo "❌ hooks/hooks.json is not valid JSON — Claude Code skips the whole file, so EVERY hook silently never runs"; fail=$((fail+1))
   elif command -v jq >/dev/null; then
     # Arm 1: every registered command must resolve to an executable file.
     while read -r cmd; do
@@ -932,7 +932,7 @@ if [ -n "$TMPL" ] && [ -d "$TMPL/../hooks" ]; then
       elif [ ! -x "$hp" ]; then
         echo "❌ hook script $cmd is not executable — hooks.json uses the exec form (args: []), which spawns it directly; a non-executable hook fails to launch and the write proceeds"; fail=$((fail+1))
       fi
-    done < <(jq -r '.hooks.PreToolUse[]?.hooks[]?.command // empty' "$HK/hooks.json" 2>/dev/null)
+    done < <(jq -r '.hooks[][]?.hooks[]?.command // empty' "$HK/hooks.json" 2>/dev/null)
     # The INVERSE, which the loop above cannot see: a hook script that exists but is registered
     # NOWHERE. Found by a red fixture during the doctor/selfcheck split — deleting spec-lint.sh's
     # entry from hooks.json left this check green, because every command still REGISTERED resolved
