@@ -144,6 +144,11 @@ stamp_permissions() {
     cp "$TMPL_SETTINGS" "$SUGGESTED"
     info "jq not found; wrote .claude/settings.qa-suggested.json for manual merge"
   fi
+  # A rule the template used to ship and this merge cannot take back. Doctor Check 9c lists every
+  # such rule; this one is also said here because it lets any agent delete tests unprompted.
+  if grep -qF '"Bash(bash scripts/retire-delete.sh*)"' "$SETTINGS" 2>/dev/null; then
+    attention ".claude/settings.json still allows \"Bash(bash scripts/retire-delete.sh*)\", from an older version: any agent can delete a test without asking. Delete that line; /qa-warden:retire no longer needs it."
+  fi
 }
 
 # --- ignore rules for the files this toolkit creates ----------------------------

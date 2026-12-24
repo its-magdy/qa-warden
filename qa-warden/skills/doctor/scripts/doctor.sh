@@ -847,6 +847,7 @@ if [ -f .claude/settings.json ]; then
       "Bash(printenv)") why="It auto-approves a BARE printenv — a full dump of every .env secret loaded into that shell (QA_ADMIN_PASSWORD, QA_TOTP_SECRET, QA_CLIENT_CERT_PASSPHRASE) into the transcript — and nothing in the toolkit uses it." ;;
       "Bash(printenv *)") why="It auto-approves printenv of any named variable(s) without a prompt, so 'printenv QA_ADMIN_PASSWORD' puts that secret into the transcript — and nothing in the toolkit uses it: agents resolve base URLs with 'bash scripts/prod-guard.sh --list-targets'." ;;
       "Bash(CLAUDE_PLUGIN_ROOT=* bash scripts/doctor.sh*)") why="Its first * matches any text, spaces included, so it also auto-approves 'CLAUDE_PLUGIN_ROOT=x CLAUDE_CONFIG_DIR=artifacts/x bash scripts/doctor.sh' (the launcher reads CLAUDE_CONFIG_DIR, so an agent-written install record under artifacts/ names the doctor it runs) and 'CLAUDE_PLUGIN_ROOT=x bash -c <any command> bash scripts/doctor.sh' — and nothing calls it any more: /qa-warden:doctor runs the plugin's own doctor." ;;
+      "Bash(bash scripts/retire-delete.sh*)") why="It lets any agent delete any spec, test or bug file without asking, although /qa-warden:retire is a command only you can start. That skill now pre-approves the script for its own run, and the settings allow it for throwaway tests/probe.* specs only, so nothing needs this rule." ;;
       *) why="It was retracted from the shipped template." ;;
     esac
     echo "⚠️  retired permission rule still in .claude/settings.json: \"$retired\" — the scaffold's jq merge is additive (union) and never removes a rule, so this must be deleted BY HAND. $why"
@@ -858,6 +859,7 @@ Bash(sed *e;*)
 Bash(printenv)
 Bash(printenv *)
 Bash(CLAUDE_PLUGIN_ROOT=* bash scripts/doctor.sh*)
+Bash(bash scripts/retire-delete.sh*)
 RETIRED
   # 9c-ii. Path-scoped `Write(...)` rules — never consulted. Claude Code checks file permissions
   #        against `Edit(path)` and `Read(path)` rules ONLY; a `Write(<path>)` rule is accepted,

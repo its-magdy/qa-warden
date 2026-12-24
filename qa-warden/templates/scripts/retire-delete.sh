@@ -8,8 +8,11 @@
 # had no way to actually delete out-of-the-box: its inline `find … -delete` was
 # denied, producing a correct dry-run inventory but a no-op execute phase.
 #
-# The fix is an ALLOW-listed wrapper, not a weaker deny. `.claude/settings.json`
-# permits `Bash(bash scripts/retire-delete.sh*)` — the permission matcher sees only
+# The fix is an ALLOW-listed wrapper, not a weaker deny. The retire skill's own
+# `allowed-tools` permits `Bash(bash scripts/retire-delete.sh *)` for the turn a person
+# starts it in; .claude/settings.json permits only `… retire-delete.sh tests/probe.*`, the
+# throwaway specs the generator and verifier clean up. (Until 0.6.1 the settings allowed
+# every path, so any agent could delete any test unprompted.) The permission matcher sees only
 # the top-level command STRING (`bash scripts/retire-delete.sh <file>`), which no
 # deny pattern matches; the `rm` inside runs as a child process the matcher never
 # inspects. Same pattern the toolkit already uses for prod-guard.sh.

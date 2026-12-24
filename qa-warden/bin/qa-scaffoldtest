@@ -97,6 +97,9 @@
 #                      the missing rules of manifests/gitignore-rules.txt appended on init and
 #                      --resync, once, with its own bytes unchanged, before .env exists; a tracked
 #                      .env is reported by init and is a ❌ in doctor Check 6b
+#  16. retire-delete  the settings template pre-approves the delete script for tests/probe.* only, the
+#      permission      retire skill for its own turn; a project with the old project-wide rule keeps it
+#                      and is told by init, --resync and doctor Check 9c; qa-selfcheck 9f arm 5
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEMPLATES="$here/templates"
 SCAFFOLD="$here/bin/qa-scaffold"
@@ -2922,6 +2925,54 @@ git -C "$D" rm -q --cached .env
 printf '{}\n' > "$D/fixtures/auth.app.json"; git -C "$D" add -f fixtures/auth.app.json
 run_doctor "$D"
 dr_has "a tracked auth state is a ⚠️" "⚠️  saved login state is tracked by git: fixtures/auth.app.json"
+
+echo "== 16. deleting a test is pre-approved for /qa-warden:retire only"
+OLD_RD='Bash(bash scripts/retire-delete.sh*)'
+PROBE_RD='Bash(bash scripts/retire-delete.sh tests/probe.*)'
+check "templates/settings.json does not allow the delete script on any path" \
+  jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) | not' "$TEMPLATES/settings.json"
+check_eq "  only on the throwaway probe specs the generator and verifier clean up" "$PROBE_RD" \
+  "$(jq -r '.permissions.allow[] | select(test("retire-delete"))' "$TEMPLATES/settings.json")"
+rt_fm=$(awk '/^---$/{c++; next} c==1' "$here/skills/retire/SKILL.md")
+check "the retire skill pre-approves it for its own turn" \
+  grep -qxF 'allowed-tools: Bash(bash scripts/retire-delete.sh *)' <<<"$rt_fm"
+check "  and stays a command only a person can start" grep -qxF 'disable-model-invocation: true' <<<"$rt_fm"
+
+echo "  -- an existing project keeps the old rule and is told"
+new_dir; D=$DIR
+stamp "$D"
+check "a fresh stamp has nothing to say about it" test "$(grep -c 'still allows' <<<"$OUT")" = "0"
+run_doctor "$D"
+dr_lacks "  nor has doctor" "retire-delete"
+fresh_n16=$(grep '^doctor: ' <<<"$DR_OUT" | grep -oE '\([0-9]+\)' | tr -d '()')
+jq --arg a "$OLD_RD" '.permissions.allow += [$a, "Bash(make *)"]' "$D/.claude/settings.json" > "$D/s.new" && mv "$D/s.new" "$D/.claude/settings.json"
+for mode in "" --resync; do
+  # shellcheck disable=SC2086  # an empty mode is no argument
+  stamp "$D" $mode
+  check "${mode:-init}: names the old rule" grep -qF "still allows \"$OLD_RD\"" <<<"$OUT"
+  check "  and does not remove it, or the user's own" \
+    jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) and index("Bash(make *)")' "$D/.claude/settings.json"
+  check "  while the narrow rule arrives" jq -e --arg a "$PROBE_RD" '.permissions.allow | index($a)' "$D/.claude/settings.json"
+done
+run_doctor "$D"
+dr_has "doctor Check 9c warns about it" "⚠️  retired permission rule still in .claude/settings.json: \"$OLD_RD\""
+dr_has "  saying what it lets an agent do" "delete any spec, test or bug file"
+check_eq "  as one counted warning" "$((fresh_n16 + 1))" "$(grep '^doctor: ' <<<"$DR_OUT" | grep -oE '\([0-9]+\)' | tr -d '()')"
+jq --arg a "$OLD_RD" '.permissions.allow -= [$a]' "$D/.claude/settings.json" > "$D/s.new" && mv "$D/s.new" "$D/.claude/settings.json"
+stamp "$D" --resync
+check "once the user removes it, --resync does not bring it back" \
+  jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) | not' "$D/.claude/settings.json"
+
+echo "  -- qa-selfcheck 9f arm 5 holds the template and the skill to it"
+new_dir; PC16="$DIR/qa-warden"
+cp -R "$here" "$PC16"
+# One run with both faults planted: qa-selfcheck takes a while, and CI runs it on the shipped plugin.
+jq --arg a "$OLD_RD" '.permissions.allow += [$a]' "$TEMPLATES/settings.json" > "$PC16/templates/settings.json"
+grep -v '^allowed-tools:' "$here/skills/retire/SKILL.md" > "$PC16/skills/retire/SKILL.md"
+SC16=$("$BASH" "$PC16/bin/qa-selfcheck" 2>&1)
+check "the broad rule back in the template is a ❌" grep -qF "❌ templates/settings.json allows \"$OLD_RD\"" <<<"$SC16"
+check "  the probe rule beside it is not" test "$(grep -cF "$PROBE_RD" <<<"$SC16")" = "0"
+check "a retire skill that lost its allowed-tools is a ❌" grep -qF '❌ skills/retire/SKILL.md' <<<"$SC16"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi

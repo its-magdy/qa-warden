@@ -168,7 +168,9 @@ file list (`resync-set.txt`, in the plugin's `manifests/`).
 ## `retire-delete.sh` — sanctioned scoped-delete wrapper
 
 The only path by which `/qa-warden:retire` removes a spec/test pair, so deletion is
-scoped and auditable rather than an open-ended `rm` in an agent's hands.
+scoped and auditable rather than an open-ended `rm` in an agent's hands. Only that skill
+pre-approves it; the project settings allow it for throwaway `tests/probe.*` specs, and any other
+call prompts.
 It refuses (exit 2) a path whose directory, once every symlink is resolved, leaves the
 project or the retire-able dirs, so `tests -> /tmp/outside` cannot turn into a delete
 outside the repo, and a path with a newline or other control character. It is not

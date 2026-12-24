@@ -71,7 +71,7 @@ substrate) that a plugin cannot carry on its own.
   be interactively approved; `find … -delete` and `truncate` are denied too, so
   commands that must clean up do it WITHOUT those primitives: `/qa-warden:run mode=repeat`
   overwrites its own report files in place (`>`/`2>` truncate-and-rewrite), and
-  `/qa-warden:retire` deletes through the allow-listed `scripts/retire-delete.sh` wrapper
+  `/qa-warden:retire` deletes through the `scripts/retire-delete.sh` wrapper, which only that skill pre-approves
   (the deny can't be bypassed inline — see F-031) — force-push, `git reset --hard`,
   `curl … | sh`, writes to
   `package.json` / `playwright.config.ts` / `package-lock.json` / `prod-guard.*`,

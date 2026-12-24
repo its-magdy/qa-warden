@@ -51,7 +51,7 @@
       "Bash(bash scripts/bug-status.sh*)",
       "Bash(bash scripts/spec-links.sh*)",
       "Bash(bash scripts/post-run-checks.sh*)",
-      "Bash(bash scripts/retire-delete.sh*)",
+      "Bash(bash scripts/retire-delete.sh tests/probe.*)",
       "Bash(bash scripts/cli-fill-env.sh*)",
       "Bash(cp artifacts/* bugs/*)",
       "Bash(git diff *)",

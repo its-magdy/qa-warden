@@ -356,7 +356,7 @@ Wire each page object into `fixtures/test.ts` (a fixture per object) so specs ne
     under `tests/` is collected by the suite, and `Bash(rm *)` is denied, so you cannot `rm` it afterwards (an e2e run
     left `tests/cart/zz-probe.spec.ts` behind this way). If you truly need one, name it `tests/probe.<slug>.spec.ts`,
     run it by explicit path, and delete it in the same session with `bash scripts/retire-delete.sh tests/probe.<slug>.spec.ts`
-    (allow-listed; it deletes one regular file). Never an `_`-prefixed name: `testIgnore` drops it, so the probe runs
+    (allow-listed for `tests/probe.*` only; it deletes one regular file). Never an `_`-prefixed name: `testIgnore` drops it, so the probe runs
     nothing and looks like a pass. The verifier's step-8b rule is the same one (`agents/verifier.md`).
 
 ## Serial execution note
