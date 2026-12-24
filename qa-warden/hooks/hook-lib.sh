@@ -36,7 +36,47 @@ hook_deny() {
 # jq is load-bearing for parsing the hook payload. It is an UNDECLARED dependency in a
 # consumer project (doctor Check 0 FAILs on it for the same reason) — but a missing jq
 # must not block writes, so this is the fail-open arm, not a refusal.
-hook_require_jq() { command -v jq >/dev/null 2>&1 || exit 0; return 0; }
+#
+# hook_find_jq — prints the first jq that RUNS: every jq on PATH in order, then the system one.
+# `command -v` is not enough: an x86-only jq on an arm64 Mac is on PATH, dies with "Bad CPU
+# type", and every read below then came back empty, so both hooks allowed everything and said
+# nothing. doctor.sh uses this too, so it reports on the jq the hooks really get.
+hook_find_jq() {
+  local j
+  while IFS= read -r j; do
+    [ "$("$j" -n 1 2>/dev/null)" = 1 ] && { printf '%s\n' "$j"; return 0; }
+  done < <(type -aP jq 2>/dev/null; echo /usr/bin/jq)
+  return 1
+}
+
+# hook_require_jq <payload> <hook name> [agent regex] — routes every later `jq` call to a working
+# one. With none, the write still proceeds, but the USER is told the gate is off: `systemMessage`
+# is the hook output field shown to the user, and printing it without a permissionDecision leaves
+# the normal permission flow alone. Only for a file the hook would have looked at, because this
+# runs on every Edit and Write in every repository.
+hook_require_jq() {
+  local fp cwd abs agent
+  if HOOK_JQ=$(hook_find_jq); then return 0; fi
+  fp=$(hook_raw_field "$1" file_path); cwd=$(hook_raw_field "$1" cwd)
+  abs=$(hook_abs_path "$fp" "$cwd") || exit 0
+  case "$abs" in *.ts) : ;; *) exit 0 ;; esac
+  hook_qa_root "$abs" >/dev/null || exit 0
+  if [ -n "${3:-}" ]; then
+    agent=$(hook_raw_field "$1" agent_type | tr '[:upper:]' '[:lower:]')
+    printf '%s\n' "$agent" | grep -qE "(^|[:/])($3)\$" || exit 0
+  fi
+  # A fixed string: with no jq there is nothing here that could escape a path safely.
+  printf '{"systemMessage":"QA Warden: the %s hook is OFF. It needs jq, and no jq on PATH (or /usr/bin/jq) runs on this machine, so this edit was NOT checked. Install a jq built for this CPU (macOS: brew install jq), then run /qa-warden:doctor."}\n' "$2"
+  exit 0
+}
+jq() { command "${HOOK_JQ:-jq}" "$@"; }
+
+# hook_raw_field <json> <key> — a string field of the payload without jq, for the warning above
+# and nothing else. Inside another string value the key's quotes are escaped, so they cannot match.
+hook_raw_field() {
+  printf '%s' "$1" | tr '\n' ' ' | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\"" | head -n 1 \
+    | sed -e 's/^"[^"]*"[[:space:]]*:[[:space:]]*"//' -e 's/"$//' -e 's/\\\(.\)/\1/g'
+}
 
 # --- project marker -----------------------------------------------------------------
 # hook_qa_root <abs-path> — prints the QA project root that owns <abs-path>, and returns

@@ -20,10 +20,9 @@ set -uo pipefail
 . "$(dirname "$0")/hook-lib.sh" || exit 0
 
 hook_escape_hatch
-hook_require_jq
-
 input=$(cat) || exit 0
 [ -n "$input" ] || exit 0
+hook_require_jq "$input" spec-lint
 
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 case "$tool" in Edit|Write) : ;; *) exit 0 ;; esac

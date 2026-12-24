@@ -372,6 +372,55 @@ t0=$SECONDS
 run $AC deny  "one value retyped in a 100 KB file"                 "$(edit healer tests/auth/big.spec.ts "'Page 700'" "'Page 7'")"
 if [ $((SECONDS - t0)) -lt 12 ]; then pass=$((pass+1)); echo "  ok    and it took under 12 s"; else bad=$((bad+1)); echo "  FAIL  it took $((SECONDS - t0)) s; the hook timeout is 15 s"; fi
 
+echo "a jq that cannot run must not turn the hooks off silently"
+# A broken jq (an x86-only binary on arm64: "Bad CPU type", exit 126) passes `command -v`.
+mkdir -p "$P/badjq" "$P/nojq"
+printf '#!/bin/sh\necho "Bad CPU type in executable" >&2\nexit 126\n' > "$P/badjq/jq"; chmod +x "$P/badjq/jq"
+for t in bash sh awk sed grep comm sort cat dirname basename cut head tail tr env; do ln -sf "$(command -v $t)" "$P/nojq/$t"; done
+REALJQ=$(command -v jq)
+# The fallback path is fixed in hook-lib.sh, so these cases run a copy of the hooks with that one
+# path swapped: to a jq known to work, or to one that does not exist.
+hooks_with_fallback() { mkdir -p "$P/$1"; cp "$HK"/* "$P/$1/"; sed "s#/usr/bin/jq#$2#g" "$HK/hook-lib.sh" > "$P/$1/hook-lib.sh"; }
+hooks_with_fallback hk-good "$REALJQ"; hooks_with_fallback hk-none "$P/no/such/jq"
+# jqcase <hooks-dir> <hook> <PATH> <expect: deny|warn|silent> <label> <payload>
+jqcase() {
+  local out got rc
+  out=$(printf '%s' "$6" | PATH="$3" /bin/bash "$P/$1/$2" 2>/dev/null); rc=$?
+  if printf '%s' "$out" | grep -q '"permissionDecision":"deny"'; then got=deny
+  elif [ -z "$out" ]; then got=silent
+  elif [ "$(printf '%s' "$out" | "$REALJQ" -r 'if (.systemMessage | test("jq")) and (has("hookSpecificOutput") | not) then "warn" else "other" end' 2>/dev/null)" = warn ]; then got=warn
+  else got="other: $out"; fi
+  if [ "$got" = "$4" ] && [ "$rc" = 0 ]; then pass=$((pass+1)); printf '  ok    %-5s %s\n' "$4" "$5"
+  else bad=$((bad+1)); printf '  FAIL  expected %s, got %s (exit %s) — %s\n' "$4" "$got" "$rc" "$5"; fi
+}
+RETYPE=$(edit healer $D "$A1" "    // gone")
+SLEEP=$(write tests/a.spec.ts "await page.waitForTimeout(500);")
+jqcase hk-good $AC          "$P/badjq:$P/nojq" deny   "broken jq first on PATH, a working fallback: assertion hook" "$RETYPE"
+jqcase hk-good spec-lint.sh "$P/badjq:$P/nojq" deny   "broken jq first on PATH, a working fallback: lint hook"      "$SLEEP"
+jqcase hk-none $AC          "$P/badjq:$P/nojq" warn   "broken jq, no fallback: write allowed, user warned"          "$RETYPE"
+jqcase hk-none spec-lint.sh "$P/badjq:$P/nojq" warn   "broken jq, no fallback: lint hook warns too"                 "$SLEEP"
+jqcase hk-none $AC          "$P/nojq"          warn   "no jq at all: write allowed, user warned"                    "$RETYPE"
+jqcase hk-none spec-lint.sh "$P/nojq"          silent "no jq, file outside tests/: no warning"                      "$(write src/app.ts "x")"
+jqcase hk-none $AC          "$P/nojq"          silent "no jq, an agent the assertion hook ignores: no warning"      "$(edit generator $D "a" "b")"
+out=$(printf '%s' "$RETYPE" | QA_HOOKS_OFF=1 PATH="$P/nojq" /bin/bash "$P/hk-none/$AC" 2>/dev/null)
+if [ -z "$out" ]; then pass=$((pass+1)); echo "  ok    silent QA_HOOKS_OFF=1 also silences the jq warning"; else bad=$((bad+1)); echo "  FAIL  QA_HOOKS_OFF=1 still warns about jq"; fi
+
+echo "doctor says what a broken jq does to the hooks"
+# A copy of the plugin's skeleton around each hooks dir, so doctor sources the hook-lib under test.
+doctorcase() {
+  local pl="$P/plugin-$1" out
+  mkdir -p "$pl/skills/doctor/scripts"
+  cp "$here/skills/doctor/scripts/doctor.sh" "$pl/skills/doctor/scripts/"
+  cp -R "$here/lib" "$here/manifests" "$pl/"; cp -R "$P/$1" "$pl/hooks"
+  out=$(cd "$P" && PATH="$P/badjq:$P/nojq" /bin/bash "$pl/skills/doctor/scripts/doctor.sh" 2>/dev/null | grep 'is installed but does not run')
+  case "$out" in
+    *"$2"*) pass=$((pass+1)); echo "  ok    doctor: $3" ;;
+    *) bad=$((bad+1)); echo "  FAIL  doctor: $3 — got: $out" ;;
+  esac
+}
+doctorcase hk-none "the write-time hooks are OFF" "broken jq, no fallback: the hooks are OFF"
+doctorcase hk-good "the write-time hooks still work: they use $REALJQ" "broken jq, a working fallback: the hooks still work"
+
 echo "hook_qa_root — a QA project nested under a directory named tests/"
 N="$P/mono/tests/qa"
 mkdir -p "$N/tests/auth" "$N/scripts"
