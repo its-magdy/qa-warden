@@ -46,7 +46,7 @@ does not fix anything — each finding names its repair:
   in `scripts/check-last-run.sh` (shared with `/qa-warden:report` — they used to mirror it in
   prose and drifted). `total` there = expected+unexpected+skipped+flaky — every
   *resolved* test, so an **all-red run is fresh, not zero-test** (`expected` alone
-  counts only PASSED tests). A run whose every test was skipped is `nothing-executed` (❌): find what
+  counts only PASSED tests). A run whose every test was skipped is `nothing-executed` (❌), even when a setup test passed: find what
   skips them (often a `test.skip(!BASE_URL…)` guard with the variable unset). Corrupt/zero-test → fix the run and refresh via
   `/qa-warden:run mode=smoke`; stale/missing → confirm which run you mean or re-run.
 - **Check 0b (ripgrep missing, WARN):** `rg` is an undeclared plugin-wide dependency (the healer,
