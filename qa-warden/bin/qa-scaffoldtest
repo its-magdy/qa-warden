@@ -3514,6 +3514,16 @@ check "  names what is missing, and not what is there" grep -qF "(@playwright/te
 check "  and says to use a folder of its own" grep -qF "make a new folder for it" <<<"$OUT"
 stamp "$D"
 check_same "  as often as it is run" "$before" "$(snapshot "$D")"
+stamp "$D" --resync
+check_eq "--resync where init never ran stops too" "1" "$RC"
+check_same "  and does not write our pins into that package.json" "$before" "$(snapshot "$D")"
+new_dir; NONODE=$DIR   # every command the scaffold may use, except node
+for tool in bash cat chmod cmp cp cut dirname find git grep head jq mkdir mktemp mv pwd rm sed sort tail tr wc; do
+  ln -s "$(command -v "$tool")" "$NONODE/$tool"
+done
+OUT=$(PATH="$NONODE" "$BASH" "$SCAFFOLD" "$D" --no-install 2>&1); RC=$?
+check_eq "without node to read it, init stops as well" "1 1" "$RC $(grep -c 'without node on PATH' <<<"$OUT")"
+check_same "  having written nothing" "$before" "$(snapshot "$D")"
 printf '{ "name": "shop", "type": "commonjs", "devDependencies": { "@playwright/test": "1.63.0", "@playwright/cli": "0.1.17", "dotenv": "17.4.2" } }\n' > "$D/package.json"
 stamp "$D"
 check_eq "one that has them all goes through" "0" "$RC"
@@ -3522,6 +3532,11 @@ printf '{ "name": ' > "$D/package.json"
 stamp "$D"
 check_eq "a package.json that is not JSON stops init too" "1" "$RC"
 check "  naming the reason" grep -qF "package.json is not valid JSON" <<<"$OUT"
+
+new_dir; D=$DIR; stamp "$D"
+jq_edit "$D/package.json" 'del(.devDependencies["@playwright/cli"])'
+stamp "$D" --resync
+check_eq "a project init did set up is still repaired by --resync" "0 $(jq -r '.devDependencies["@playwright/cli"]' "$TEMPLATES/package.json")" "$RC $(jq -r '.devDependencies["@playwright/cli"]' "$D/package.json")"
 
 echo "  -- init: a Playwright config of the project's own"
 own_config() { grep -cF "playwright.config.ts is your own and does not load the production guard" <<<"$OUT"; }

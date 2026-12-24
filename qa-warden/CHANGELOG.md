@@ -59,13 +59,14 @@ a human decides" rule from the template's §"Escalation rules" into it.
   then `.3`; content that is already backed up is not saved again.
 - **`--resync` says when it changed the Playwright version** and asks you to run
   `npx playwright install chromium`. It runs `npm install`, which downloads no browsers.
-- **Init no longer damages or half-configures a project that already has something in it** (#42).
-  Inside another git repository it creates no nested one, which broke the outer repository's
-  `git add -A`. A `package.json` without `@playwright/test`, `@playwright/cli` or `dotenv` stops init
-  before it writes anything, and says to give the suite a folder of its own. A Playwright config of your own that does not load the production guard is named, and
-  so is a `playwright.config.js` that the new `.ts` hides. An argument it does not know, such as
-  `--re-sync`, is refused (exit 2) instead of running a plain init. The production guard also loads in a
-  project whose `package.json` is not `"type": "module"`.
+- **Init no longer damages or half-configures a project that already has something in it** (#42). Inside
+  another git repository it creates no nested one, which broke the outer repository's `git add -A`. A
+  `package.json` without `@playwright/test`, `@playwright/cli` or `dotenv` stops init before it writes
+  anything, and says to give the suite a folder of its own; so does `--resync` where init never ran. A
+  Playwright config of your own that does not load the production guard is named, and so is a
+  `playwright.config.js` that the new `.ts` hides. An argument it does not know, such as `--re-sync`, is
+  refused (exit 2) instead of running a plain init. The production guard also loads in a project whose
+  `package.json` is not `"type": "module"`.
 - **The shipped `package-lock.json` is now exactly what `npm install` writes** (#31), so an install does
   not change it.
 - **`/qa-warden:coverage` and `/qa-warden:impact` read route manifests one at a time** (#43). One malformed

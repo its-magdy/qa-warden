@@ -273,6 +273,39 @@ backup_file() {
   return 1
 }
 
+# --- can this project run the substrate at all? -------------------------------
+# was_scaffolded — an earlier init left its scripts here, in any version of the toolkit.
+was_scaffolded() {
+  local f
+  for f in prod-guard.sh prod-guard.ts spec-links.sh resolve-spec-path.sh; do
+    [ -f "$TARGET/scripts/$f" ] && return 0
+  done
+  return 1
+}
+# check_package_json — asked before anything is written, and ends the run on a package.json that is not
+# for this. Init never replaces one, so without the toolkit's packages in it `npm install` installs none
+# of them, and the npx calls below then download the newest Playwright instead of the pinned one and
+# fail. Same answer with --no-install: the files would be stamped into a project that cannot run them.
+check_package_json() {
+  local missing rc
+  [ -e "$TARGET/package.json" ] || return 0
+  if ! command -v node >/dev/null 2>&1; then
+    was_scaffolded && return 0
+    printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This folder has its own package.json, and without node on PATH it cannot be checked for the packages QA Warden needs. Install Node >=22, then re-run /qa-warden:init.\n" >&2
+    exit 1
+  fi
+  missing=$(node "$PINNED_JSON" missing "$TEMPLATES" "$TARGET"); rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. %s\n" "${missing:-package.json could not be checked (see the error above)}. Fix it, then re-run /qa-warden:init." >&2
+    exit 1
+  elif [ -n "$missing" ]; then
+    # Only the folder is offered. Adding our packages here would mix our versions, overrides and module
+    # type with the project's own, and a later --resync would restore ours over them.
+    printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This folder has its own package.json, without packages QA Warden runs on (%s), and init does not edit it. Keep the QA suite apart: make a new folder for it, e.g. qa/, open Claude Code there and run /qa-warden:init\n" "$missing" >&2
+    exit 1
+  fi
+}
+
 # --- --resync: force-refresh toolkit-owned substrate into an EXISTING project ---
 # The propagation fix for F-015/F-016. The normal scaffold below is skip-if-exists, and the
 # project deny-list forbids agents from repairing these files in place — so a plugin fix to
@@ -288,6 +321,9 @@ backup_file() {
 # added stays in both. Like the normal stamp it runs `cp` — NOT a Write/Edit
 # tool — so the project deny-list does not (and should not) block this human-invoked repair.
 if [ "$RESYNC" = "1" ]; then
+  # Resync writes the toolkit's pins into package.json. In a project init never set up (the outer repo of
+  # a qa/ folder, say) that would rewrite the user's own scripts and module type.
+  was_scaffolded || check_package_json
   echo "[qa-scaffold] --resync: refreshing toolkit-owned substrate in $TARGET"
   # The toolkit-owned set is SINGLE-SOURCED in manifests/resync-set.txt (which also
   # documents why each shared-ownership file is excluded). doctor.sh Check 9 reads the SAME
@@ -410,27 +446,7 @@ copy_file() {  # copy_file <src-rel> <dst-rel>
 
 echo "[qa-scaffold] target: $TARGET"
 
-# --- can this project run the substrate at all? -------------------------------
-# Asked before anything is written. An existing package.json is never replaced, so without the
-# toolkit's packages in it `npm install` installs none of them, and the npx calls below then download
-# the newest Playwright instead of the pinned one and fail. Same answer with --no-install: the files
-# would be stamped into a project that cannot run them.
-if [ -e "$TARGET/package.json" ]; then
-  if ! command -v node >/dev/null 2>&1; then
-    attention "node is not on PATH, so package.json was not checked for the packages QA Warden needs. Install Node >=22 and re-run /qa-warden:init."
-  else
-    missing=$(node "$PINNED_JSON" missing "$TEMPLATES" "$TARGET"); rc=$?
-    if [ "$rc" -ne 0 ]; then
-      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. %s\n" "${missing:-package.json could not be checked (see the error above)}. Fix it, then re-run /qa-warden:init." >&2
-      exit 1
-    elif [ -n "$missing" ]; then
-      # Only the folder is offered. Adding our packages here would mix our versions, overrides and module
-      # type with the project's own, and a later --resync would restore ours over them.
-      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This folder has its own package.json, without packages QA Warden runs on (%s), and init does not edit it. Keep the QA suite apart: make a new folder for it, e.g. qa/, open Claude Code there and run /qa-warden:init\n" "$missing" >&2
-      exit 1
-    fi
-  fi
-fi
+check_package_json
 
 # --- a Playwright config of the project's own ----------------------------------
 # It is kept, so say what that costs: globalSetup in the shipped config is what loads the enforced
