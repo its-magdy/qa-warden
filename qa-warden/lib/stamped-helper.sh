@@ -24,7 +24,7 @@
 #
 # USABLE = BYTE-IDENTICAL, not "the project's copy fails the call". The failed-call test only works
 # for spec-links.sh, whose unknown mode exits 2. Every other helper's exit code is an ANSWER:
-# check-last-run.sh exits 3-6 for missing/corrupt/zero-test/stale, resolve-spec-path.sh exits 2 for
+# check-last-run.sh exits 3-7 for missing/corrupt/zero-test/stale/nothing-executed, resolve-spec-path.sh exits 2 for
 # "no compiled test", post-run-checks.sh exits 0 whatever happened. An old copy of those cannot be
 # told from a correct "no" by running it. Byte equality can, and it keeps the spec-links precedent:
 # every stamp that fails a call the template answers differs from the template, so it still falls

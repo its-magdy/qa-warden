@@ -16,9 +16,10 @@ never carry the same number**, or the second one has no way to announce itself.
 
 ## [Unreleased]
 
-**Upgrading an existing project:** the healer, the hook and doctor change with the plugin. Your
-`CLAUDE.md` is yours, so copy the new "A red test stays red until a human decides" rule from the
-template's §"Escalation rules" into it.
+**Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`.
+`/qa-warden:run`, `/qa-warden:batch-fix` and doctor use the plugin's copy until then. The healer and
+the hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
+a human decides" rule from the template's §"Escalation rules" into it.
 
 ### A product bug stays red until you decide (#51)
 
@@ -37,6 +38,15 @@ template's §"Escalation rules" into it.
 
 ### Fixed
 
+- **A run where every test was skipped is no longer reported as green (#30).** Skipped tests counted
+  toward the total, so a suite of `test.skip(!BASE_URL…)` tests with the variable unset passed with
+  nothing checked. It now has its own verdict, `nothing-executed`: every `/qa-warden:run` mode and
+  batch-fix's precheck exit 2, doctor Check 1 fails, and `/qa-warden:report` gives no go. Batch-fix's
+  recheck, which called an all-skipped batch green, exits 1 and says the patch was not checked. A run
+  with some tests skipped and the rest passing is still green.
+- **Skipped and flaky counts are visible.** The `last-run:` line prints `skipped=` and `flaky=` after
+  `total=`, the smoke summary lists both, and the report's headline no longer counts skipped, failed or flaky tests as passed.
+- `scripts/check-last-run.sh` exits 7 for `nothing-executed`; its other exit codes are unchanged.
 - **`--resync` no longer removes dependencies you added** (#41). It restored `package.json` and
   `package-lock.json` whole, and doctor reported an added dependency as drift. Both now look only at
   what the toolkit pins: the keys of the shipped `package.json` (not `name`, `version` or

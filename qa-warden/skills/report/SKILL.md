@@ -30,12 +30,15 @@ Inputs:
   # status word and `total=` instead of re-running the script.
   bash scripts/check-last-run.sh artifacts/last-run.json 900
   ```
-  It prints `last-run: <status> total=<N> startTime=… age=…s`. By status:
+  It prints `last-run: <status> total=<N> skipped=<S> flaky=<F> startTime=… age=…s`. By status:
   `fresh` → summarize it · `missing` → no last-run.json — use reports/*.json or refresh ·
   `corrupt` → WARN: the run-of-record is corrupt; do NOT summarize it · `zero-test` → WARN:
-  recorded 0 tests — do NOT report this as green · `stale` → WARN: >15min old — confirm it is the
+  recorded 0 tests — do NOT report this as green · `nothing-executed` → WARN: all N tests were
+  skipped, so nothing was checked — do NOT report this as green · `stale` → WARN: >15min old — confirm it is the
   run you intend to summarize. No such file → WARN: scripts/check-last-run.sh missing — substrate
-  predates it; re-run /qa-warden:init --resync (do NOT summarize an unverified last-run.json).
+  predates it; re-run /qa-warden:init --resync (do NOT summarize an unverified last-run.json). A line
+  with no `skipped=` comes from an older copy that calls an all-skipped run `fresh`: take the counts from
+  `jq '.stats' artifacts/last-run.json`, treat skipped = total as `nothing-executed`, and give the same resync hint.
   If the recorded count / age don't match the run you meant to summarize, either
   (a) prefer the per-command `reports/*.json` / `artifacts/flake-*.json`, or
   (b) refresh via `/qa-warden:run mode=smoke` or `QA_RUN_OF_RECORD=1 npx playwright test`
@@ -100,8 +103,10 @@ Output:
     looks like "all" — so the "all" branch below QUALIFIES its claim rather than asserting a proven
     full-suite pass:
     Only a `fresh` or `stale` status from the freshness line above means the record is readable;
-    take N from its `total=` (do NOT re-run check-last-run.sh to re-scrape it). On
-    `missing`/`corrupt`/`zero-test` there is no trustworthy count — write "SCOPE: NOT ESTABLISHED
+    take N from its `total=` minus its `skipped=` (the tests that ran), and when `skipped=` is not 0
+    add "(+S skipped)" after N — a skipped test did not pass (do NOT re-run check-last-run.sh to re-scrape it). On
+    `nothing-executed` write "SCOPE: NOTHING EXECUTED — all N tests were skipped; this run is no
+    evidence for a go." and skip the jq call. On `missing`/`corrupt`/`zero-test` there is no trustworthy count — write "SCOPE: NOT ESTABLISHED
     — no readable run-of-record (check-last-run: <status>). Do NOT state a pass/fail count from
     last-run.json; summarize from reports/*.json and name the lane they cover, or refresh first."
     and skip the jq call (a blank count on this line is how a subset reads as full-suite green).
@@ -116,11 +121,12 @@ Output:
           end ) // "all"' artifacts/last-run.json
     ```
     (jq error → filter `?`, treat as filtered.) Then write the SCOPE line, N substituted (never blank — `?` if unknown):
-    - `@smoke` / contains `smoke` → "SCOPE: smoke run-of-record — N smoke tests. This is a SUBSET; a full 'npx playwright test' was NOT measured here. Do NOT report this as full-suite green — say 'N smoke tests passed', and if a merge decision needs whole-suite proof, run 'QA_RUN_OF_RECORD=1 npx playwright test' first."
+    - `@smoke` / contains `smoke` → "SCOPE: smoke run-of-record — N smoke tests. This is a SUBSET; a full 'npx playwright test' was NOT measured here. Do NOT report this as full-suite green — say 'P of N smoke tests passed', and if a merge decision needs whole-suite proof, run 'QA_RUN_OF_RECORD=1 npx playwright test' first."
     - `all` → "SCOPE: no --grep filter — N tests (treated as full suite). CAVEAT: a config-level grep/grepInvert is invisible in the JSON report (a RegExp serializes to {}), so if this record came from a CI shard scoped inside playwright.config.ts it is NOT the whole suite — confirm the run command before reporting full-suite green."
     - anything else → "SCOPE: filtered run ('<filter>') — N tests. Qualify the go/no-go: only the matching subset ran."
-    The headline must name the lane: **"N smoke tests passed"**, not an unqualified **"N passed"** —
-    the count describes *what ran*, and a smoke subset is not evidence the other lanes are green.
+    The headline must name the lane: **"P of N smoke tests passed"**, not an unqualified **"P passed"**.
+    P is `.stats.expected` alone: N also holds the failed and the flaky, which go on the headline by
+    name when not 0. The count describes *what ran*, and a smoke subset is not evidence the other lanes are green.
   - **Everything below the SCOPE line** — totals, the failures table, passed-with-retries,
     signature grouping, audit findings, durations, the parked-defects section, and the value
     ledger — renders from
