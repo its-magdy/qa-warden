@@ -94,7 +94,7 @@ export function items(code, open) {
 
 /** The index of the value a constant <name> is given in the same file; undefined if none. */
 export function constant(code, name) {
-  const quoted = name.replace(/\$/g, '\\$&');
+  const quoted = name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
   const m = new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+${quoted}\\s*(?::[^=;]*)?=\\s*`).exec(code);
   return m ? m.index + m[0].length : undefined;
 }
