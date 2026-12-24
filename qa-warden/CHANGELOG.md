@@ -16,9 +16,11 @@ never carry the same number**, or the second one has no way to announce itself.
 
 ## [Unreleased]
 
-**Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`.
-`/qa-warden:run`, `/qa-warden:batch-fix` and doctor use the plugin's copy until then. The healer and
-the hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
+**Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`
+and add the `pretest:smoke` and `posttest:smoke` scripts to `package.json`. If you armed the nightly
+workflow, resync does not touch it: see "Your CI result can change" below. `/qa-warden:run`,
+`/qa-warden:batch-fix` and doctor use the plugin's copy of the script until then. The healer and the
+hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
 a human decides" rule from the template's §"Escalation rules" into it.
 
 ### A product bug stays red until you decide (#51)
@@ -57,6 +59,20 @@ a human decides" rule from the template's §"Escalation rules" into it.
 - A trailing comma that Prettier adds inside a wrapped `{ … }` or `[ … ]` no longer counts as a changed
   assertion.
 
+### Documentation
+
+- **The README and guides now promise only what the plugin enforces (#35).** They said the reviewer blocks
+  the merge, that no AI can quietly loosen a test, and that the verifier breaks your app. In fact the
+  reviewer reports PASS or FAIL in your Claude Code session, the assertion hook covers the healer's and
+  verifier's file edits and has documented gaps, and the verifier simulates each defect in the test
+  browser. Both READMEs now state these limits near the top or in "What it can't do". The plugin and
+  marketplace descriptions changed to match, and so did the 0.7.0 heading below.
+- **The first-test tutorial shows the main feature.** Its example spec has a `must_fail_when`, so the
+  verifier has a defect to simulate. It also states the real time and cost, about 40 minutes and $6,
+  where `/qa-warden:new-spec` said about 10 minutes.
+- `reviewing-without-code.md` no longer says a product bug is marked as a known failure: the test stays
+  red unless you park it (#51).
+
 ### Fixed
 
 - **A run where every test was skipped is no longer reported as green (#30).** Skipped tests counted
@@ -65,6 +81,32 @@ a human decides" rule from the template's §"Escalation rules" into it.
   batch-fix's precheck exit 2, doctor Check 1 fails, and `/qa-warden:report` gives no go. Batch-fix's
   recheck, which called an all-skipped batch green, exits 1 and says the patch was not checked. A run
   with some tests skipped and the rest passing is still green.
+- **A passing setup test no longer hides that (#57).** With a login setup, a run whose every other test
+  was skipped was still green, because the setup test counted as executed. It is now
+  `nothing-executed` too, and so is a run that has only setup tests. A setup test that fails still
+  makes the run red. The `last-run:` line counts them as `setup=`. A setup or teardown test is known by
+  name: the project is called `setup` or `teardown`, or the file is `*.setup.ts` or `*.teardown.ts`. If
+  your login project and its file are both named otherwise, it still counts as an ordinary test; rename
+  the file. Batch-fix is still green on a setup file when you name that file, and
+  `mode=changed` when setup is all it selected; both say that no test of the app ran.
+- **The nightly workflow and `npm run test:smoke` fail when nothing was checked (#58).** Both used
+  Playwright's exit code, which is 0 when every test was skipped. The nightly template has a step after the
+  suite that runs `scripts/check-last-run.sh` and fails the job on exit 7 (nothing executed), 5 (no
+  tests), 3 (no report) or 4 (unreadable report). It runs only when the suite passed, so a real failure
+  is reported as before, and the report and artifact steps still run. `test:smoke` gets the same check
+  from a `posttest:smoke` script, because it is the npm form of `/qa-warden:run mode=smoke`, which
+  already fails here. A `pretest:smoke` script removes the last report first, so the check never reads
+  an older run. `-- --reporter=line` (no report) and `-- --list` (every test recorded as skipped) now
+  fail; use `npx playwright test --grep @smoke` for those.
+  `npm test` and `test:regression` are unchanged.
+  - **Your CI result can change.** A nightly that passed with every test skipped goes red; that is the
+    fix. To get it: run `/qa-warden:init --resync` first, because the older `scripts/check-last-run.sh`
+    does not know about setup tests, and 0.7.0's calls a run with every test skipped fresh. Then copy
+    the step "Check that the suite executed something" and the new `if:` of "Failure breadcrumb"
+    from `.github/workflows/qa-nightly.yml.example` into your `qa-nightly.yml`. Without that copy your
+    nightly stays as it was. `npm run test:smoke` changes with the resync alone; if CI calls it, it can
+    go red too. Scripts of your own with those two names are replaced, and the old `package.json` is
+    kept as `package.json.qa-bak`.
 - **Skipped and flaky counts are visible.** The `last-run:` line prints `skipped=` and `flaky=` after
   `total=`, the smoke summary lists both, and the report's headline no longer counts skipped, failed or flaky tests as passed.
 - `scripts/check-last-run.sh` exits 7 for `nothing-executed`; its other exit codes are unchanged.
@@ -84,7 +126,7 @@ a human decides" rule from the template's §"Escalation rules" into it.
 
 ---
 
-## 0.7.0 — no quiet way around an assertion, safer init and deletes, a logo (2026-12-24)
+## 0.7.0 — stricter assertion hooks, safer init and deletes, a logo (2026-12-24)
 
 **Upgrading an existing project:** run `/qa-warden:init --resync`. It adds the missing ignore rules and
 the new guard file, then prints an `ATTENTION` list of what only you can change: the old delete

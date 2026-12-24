@@ -48,7 +48,9 @@
 #                      then run.sh's single, smoke, repeat,
 #                      changed and batch-fix precheck/recheck modes run end to end against a stub `npx` on
 #                      PATH that emits a chosen fixture with a chosen exit code (no Playwright), and
-#                      smoke once more under a stub `date` that ticks a second on every read
+#                      smoke once more under a stub `date` that ticks a second on every read. Then a run
+#                      that checked nothing: setup tests known by project or file name, the script of the
+#                      nightly template's step after the suite, and test:smoke through real npm
 #   8. test inventory  scripts/spec-links.sh `tests` / `specs` / `smoke` / `unmanifested` on a
 #      + smoke tags    fixture with `_`-prefixed scratch specs (file and directory), a metamorphic
 #                      twin, a fanned spec and all three YAML smoke-tag forms plus a prose
@@ -1487,12 +1489,12 @@ check    "a malformed anchor's line names the anchor" grep -qF "freshness anchor
   <<<"$(cd "$RP" && . "$VERDICT_SH" && run_verdict 0 "$FX/green.json" "" invalid 2>&1 && echo "$LR")"
 # shellcheck disable=SC1090  # same module as verdict() above
 check_eq "anchor-stale keeps check-last-run.sh's line shape" \
-  "last-run: stale total=3 skipped=0 flaky=0 startTime=2026-01-01T00:00:00Z" \
+  "last-run: stale total=3 skipped=0 flaky=0 setup=0 startTime=2026-01-01T00:00:00Z" \
   "$(cd "$RP" && . "$VERDICT_SH" && run_verdict 0 "$FX/green.json" "" "$FUTURE" && echo "${LR% age=*}")"
 
 # shellcheck disable=SC1090  # same module as verdict() above
 check_eq "  and does so for a nothing-executed report too" \
-  "last-run: stale total=2 skipped=2 flaky=0 startTime=2026-01-01T00:00:00Z" \
+  "last-run: stale total=2 skipped=2 flaky=0 setup=0 startTime=2026-01-01T00:00:00Z" \
   "$(cd "$RP" && . "$VERDICT_SH" && run_verdict 0 "$FX/skipped.json" "" "$FUTURE" && echo "${LR% age=*}")"
 
 echo "  -- check-last-run.sh itself: line and exit code"
@@ -1502,30 +1504,30 @@ clr() {
   line=$(cd "$RP" && "$BASH" scripts/check-last-run.sh "$1" "${2:-900}"); rc=$?
   echo "${line% startTime=*} rc=$rc"
 }
-check_eq "every test skipped: its own word and exit code" "last-run: nothing-executed total=2 skipped=2 flaky=0 rc=7" "$(clr "$FX/skipped.json")"
-check_eq "some skipped, some flaky: fresh, both counted"   "last-run: fresh total=6 skipped=2 flaky=1 rc=0" "$(clr "$FX/mixed.json")"
-check_eq "a flaky test executed: fresh"                    "last-run: fresh total=3 skipped=2 flaky=1 rc=0" "$(clr "$FX/flaky.json")"
-check_eq "a failing test executed: fresh"                  "last-run: fresh total=3 skipped=2 flaky=0 rc=0" "$(clr "$FX/redskip.json")"
+check_eq "every test skipped: its own word and exit code" "last-run: nothing-executed total=2 skipped=2 flaky=0 setup=0 rc=7" "$(clr "$FX/skipped.json")"
+check_eq "some skipped, some flaky: fresh, both counted"   "last-run: fresh total=6 skipped=2 flaky=1 setup=0 rc=0" "$(clr "$FX/mixed.json")"
+check_eq "a flaky test executed: fresh"                    "last-run: fresh total=3 skipped=2 flaky=1 setup=0 rc=0" "$(clr "$FX/flaky.json")"
+check_eq "a failing test executed: fresh"                  "last-run: fresh total=3 skipped=2 flaky=0 setup=0 rc=0" "$(clr "$FX/redskip.json")"
 cp "$FX/skipped.json" "$FX/oldskip.json"; touch -t 202001010000 "$FX/oldskip.json"
-check_eq "an old report whose every test was skipped: not merely stale" "last-run: nothing-executed total=2 skipped=2 flaky=0 rc=7" "$(clr "$FX/oldskip.json")"
-check_eq "zero tests: still exit 5"                        "last-run: zero-test total=0 skipped=0 flaky=0 rc=5" "$(clr "$FX/zero.json")"
+check_eq "an old report whose every test was skipped: not merely stale" "last-run: nothing-executed total=2 skipped=2 flaky=0 setup=0 rc=7" "$(clr "$FX/oldskip.json")"
+check_eq "zero tests: still exit 5"                        "last-run: zero-test total=0 skipped=0 flaky=0 setup=0 rc=5" "$(clr "$FX/zero.json")"
 check_eq "no .stats: still exit 4, no counts"              "last-run: corrupt total=-1 rc=4" "$(clr "$FX/statsless.json")"
 
 echo "  -- doctor Check 1 and an all-skipped run-of-record"
 mkdir -p "$RP/artifacts"
 cp "$FX/skipped.json" "$RP/artifacts/last-run.json"
 DOC1=$(cd "$RP" && env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_ROOT "$BASH" "$here/skills/doctor/scripts/doctor.sh" 2>&1)
-check    "every test skipped: a ❌" grep -qF "❌ every test in last-run.json was skipped" <<<"$DOC1"
+check    "every test skipped: a ❌" grep -qF "❌ no test in last-run.json checked the app" <<<"$DOC1"
 # A project not resynced since 0.7.0: its copy calls the same run fresh, so doctor must not ask it.
 cp "$RP/scripts/check-last-run.sh" "$RP/clr.keep"
 printf '#!/usr/bin/env bash\necho "last-run: fresh total=2 startTime=? age=1s"\nexit 0\n' > "$RP/scripts/check-last-run.sh"
 DOC1=$(cd "$RP" && env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_ROOT "$BASH" "$here/skills/doctor/scripts/doctor.sh" 2>&1)
-check    "  and with an older stamp that calls it fresh: the same ❌" grep -qF "❌ every test in last-run.json was skipped" <<<"$DOC1"
+check    "  and with an older stamp that calls it fresh: the same ❌" grep -qF "❌ no test in last-run.json checked the app" <<<"$DOC1"
 mv "$RP/clr.keep" "$RP/scripts/check-last-run.sh"
 cp "$FX/mixed.json" "$RP/artifacts/last-run.json"
 DOC1=$(cd "$RP" && env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_ROOT "$BASH" "$here/skills/doctor/scripts/doctor.sh" 2>&1)
 check    "some skipped: the counts are shown" grep -qF "last-run: fresh total=6 skipped=2 flaky=1" <<<"$DOC1"
-check_eq "some skipped: no ❌ for it" "0" "$(grep -cE 'was skipped|check-last-run.sh returned unexpected' <<<"$DOC1")"
+check_eq "some skipped: no ❌ for it" "0" "$(grep -cE 'checked the app|check-last-run.sh returned unexpected' <<<"$DOC1")"
 rm -f "$RP/artifacts/last-run.json"
 
 # runsh <exit> <fixture|""> <sink|""> <run.sh args...> — output in $ROUT, exit status in $RRC.
@@ -1631,7 +1633,7 @@ rm -f "$RP/artifacts/last-run.json"
 cp "$FX/green.json" "$RP/artifacts/last-run.json"; touch -r "$CLK/t0-1" "$RP/artifacts/last-run.json"
 clocksh 1 "" ""
 check_eq "a previous run's report one second before RUN_START (aborted run): exit 2" "2" "$RRC"
-out_has  "a report one second before RUN_START: stale, same line shape" "last-run: stale total=3 skipped=0 flaky=0 startTime="
+out_has  "a report one second before RUN_START: stale, same line shape" "last-run: stale total=3 skipped=0 flaky=0 setup=0 startTime="
 out_has  "a report one second before RUN_START: not summarized" "Do NOT summarize the stale file"
 touch -t 202001010000 "$RP/artifacts/last-run.json"
 clocksh 1 "" ""
@@ -1739,6 +1741,164 @@ check    "no filter: Playwright never ran (no whole-suite run)" test ! -e "$STUB
 runsh 0 "$FX/green.json" "" recheck mode=single
 check_eq "a 'mode=single' filter stays recheck: exit 0" "0" "$RRC"
 check    "a 'mode=single' filter is passed to Playwright as the filter" grep -qx -- 'playwright test mode=single --retries=0 --reporter=line,json' "$STUB/args"
+
+# ------------------------------------------------------------------------------------------
+echo "a run that checked nothing: setup tests, the nightly workflow, npm run test:smoke (#57, #58)"
+# report <file> <project> <spec-file> <status> [<project> <spec-file> <status>]... writes a report
+# the way Playwright's JSON reporter does: one file suite per test, the test inside a describe
+# suite, .stats counting the outcomes.
+report() {
+  local out=$1; shift
+  jq -n '
+    [$ARGS.positional as $p | range(0; $p | length; 3) | {project: $p[.], file: $p[. + 1], status: $p[. + 2]}] as $t
+    | def n($s): [$t[] | select(.status == $s)] | length;
+      {stats: {startTime: "2026-01-01T00:00:00Z", expected: n("expected"), unexpected: n("unexpected"),
+               skipped: n("skipped"), flaky: n("flaky")},
+       suites: [$t[] | {title: .file, file: .file, specs: [], suites: [{title: "d", file: .file,
+         specs: [{title: "t", file: .file, tests: [{projectName: .project, status: .status}]}]}]}]}
+  ' --args "$@" > "$out"
+}
+APP=(app shop/cart.spec.ts skipped app shop/coupon.spec.ts skipped)
+report "$FX/su-pass.json"    setup app.setup.ts expected   "${APP[@]}"
+report "$FX/su-flaky.json"   setup app.setup.ts flaky      "${APP[@]}"
+report "$FX/su-fail.json"    setup app.setup.ts unexpected "${APP[@]}"
+report "$FX/su-skip.json"    setup app.setup.ts skipped    "${APP[@]}"
+report "$FX/su-green.json"   setup app.setup.ts expected   app shop/cart.spec.ts expected app shop/coupon.spec.ts skipped
+report "$FX/su-red.json"     setup app.setup.ts expected   app shop/cart.spec.ts unexpected app shop/coupon.spec.ts skipped
+report "$FX/su-only.json"    setup app.setup.ts expected
+report "$FX/su-only-skip.json" setup app.setup.ts skipped
+report "$FX/su-teardown.json" setup app.setup.ts expected teardown app.teardown.ts expected "${APP[@]}"
+report "$FX/su-byfile.json"  login auth/app.setup.mts expected "${APP[@]}"
+report "$FX/su-byproject.json" Setup auth/login.ts expected "${APP[@]}"
+report "$FX/su-unknown.json" login auth/login.ts expected "${APP[@]}"
+report "$FX/su-lookalike.json" setup-wizard account/setup.spec.ts expected app account.setup.spec.ts expected "${APP[@]}"
+
+echo "  -- check-last-run.sh: a passing setup test is not an executed test"
+check_eq "setup passed, the rest skipped: nothing executed"  "last-run: nothing-executed total=3 skipped=2 flaky=0 setup=1 rc=7" "$(clr "$FX/su-pass.json")"
+check_eq "setup passed on a retry, the rest skipped: same"   "last-run: nothing-executed total=3 skipped=2 flaky=1 setup=1 rc=7" "$(clr "$FX/su-flaky.json")"
+check_eq "setup skipped too: same"                           "last-run: nothing-executed total=3 skipped=3 flaky=0 setup=1 rc=7" "$(clr "$FX/su-skip.json")"
+check_eq "setup and teardown passed, the rest skipped: same" "last-run: nothing-executed total=4 skipped=2 flaky=0 setup=2 rc=7" "$(clr "$FX/su-teardown.json")"
+check_eq "only setup tests in the run: same"                 "last-run: nothing-executed total=1 skipped=0 flaky=0 setup=1 rc=7" "$(clr "$FX/su-only.json")"
+check_eq "setup FAILED: a readable report, not nothing-executed" "last-run: fresh total=3 skipped=2 flaky=0 setup=1 rc=0" "$(clr "$FX/su-fail.json")"
+check_eq "setup and an app test passed: fresh"               "last-run: fresh total=3 skipped=1 flaky=0 setup=1 rc=0" "$(clr "$FX/su-green.json")"
+check_eq "a project named otherwise, file *.setup.mts: known by the file" \
+                                                             "last-run: nothing-executed total=3 skipped=2 flaky=0 setup=1 rc=7" "$(clr "$FX/su-byfile.json")"
+check_eq "a file named otherwise, project Setup: known by the project" \
+                                                             "last-run: nothing-executed total=3 skipped=2 flaky=0 setup=1 rc=7" "$(clr "$FX/su-byproject.json")"
+check_eq "neither name matches: counts as an ordinary test (the documented limit)" \
+                                                             "last-run: fresh total=3 skipped=2 flaky=0 setup=0 rc=0" "$(clr "$FX/su-unknown.json")"
+check_eq "an app test about setup is not a setup test"       "last-run: fresh total=4 skipped=2 flaky=0 setup=0 rc=0" "$(clr "$FX/su-lookalike.json")"
+
+echo "  -- run_verdict and the run.sh modes"
+check_eq "setup passed, the rest skipped → nothing-executed" "nothing-executed 3 0" "$(verdict 0 "$FX/su-pass.json")"
+check_eq "setup failed, the rest did not run → red"          "red 3 1"              "$(verdict 1 "$FX/su-fail.json")"
+check_eq "setup passed, an app test failed → red"            "red 3 1"              "$(verdict 1 "$FX/su-red.json")"
+check_eq "setup and an app test passed → green"              "green 3 0"            "$(verdict 0 "$FX/su-green.json")"
+check_eq "setup passed, the run was interrupted → incomplete" "incomplete 3 0"      "$(verdict 130 "$FX/su-pass.json")"
+runsh 0 "$FX/su-pass.json" "artifacts/last-run.json" mode=smoke
+check_eq "smoke, setup passed and the rest skipped: exit 2" "2" "$RRC"
+out_has  "  says what ran" "run(smoke): NOTHING EXECUTED — 2 test(s) were skipped and only 1 setup test(s) ran"
+runsh 1 "$FX/su-fail.json" "artifacts/last-run.json" mode=smoke
+check_eq "smoke, setup failed: exit 0, a red to summarize" "0" "$RRC"
+check_eq "  never called nothing executed" "0" "$(grep -c 'NOTHING EXECUTED' <<<"$ROUT")"
+runsh 0 "$FX/su-only.json" "artifacts/last-run.json" mode=smoke
+check_eq "smoke, only setup tests: exit 2" "2" "$RRC"
+out_has  "  says only setup ran" "NOTHING EXECUTED — only 1 setup test(s) ran"
+runsh 0 "$FX/su-pass.json" "" recheck tests/shop
+check_eq "recheck, setup passed and the batch skipped: exit 1" "1" "$RRC"
+out_has  "  says the patch was not checked" "NOT green — 2 test(s) matching 'tests/shop' were skipped and only 1 setup test(s) ran"
+# The filter picked the setup file itself: setup is what was asked about, so it can be green.
+runsh 0 "$FX/su-only.json" "" recheck tests/app.setup.ts
+check_eq "recheck of a repaired setup file: exit 0" "0" "$RRC"
+out_has  "  says no app test ran" "run(recheck): only setup tests were selected"
+: > "$RP/tests/login.ts"
+runsh 0 "$FX/su-only.json" "" recheck tests/login.ts
+check_eq "recheck of a setup file known by its project, named by its path: exit 0" "0" "$RRC"
+# `app` matches tests/app.setup.ts and tests/app/*.spec.ts: only setup running means the app tests
+# are no longer collected (a patch tagged them @quarantine, say), not that the batch is green.
+runsh 0 "$FX/su-only.json" "" recheck app
+check_eq "recheck of a wider filter that left only setup: exit 1" "1" "$RRC"
+out_has  "  says why" "NOT green — only 1 setup test(s) ran for 'app'"
+runsh 0 "$FX/su-only.json" "" precheck app
+check_eq "precheck of a wider filter that left only setup: exit 2" "2" "$RRC"
+runsh 0 "$FX/su-only.json" "" precheck tests/app.setup.ts
+check_eq "precheck of a passing setup file: exit 1, nothing to fix" "1" "$RRC"
+runsh 0 "$FX/su-only.json" "" mode=changed
+check_eq "changed, only a setup file changed: exit 0" "0" "$RRC"
+runsh 0 "$FX/su-only-skip.json" "" recheck tests/app.setup.ts
+check_eq "recheck of a setup file that skipped itself: exit 1" "1" "$RRC"
+runsh 0 "$FX/su-pass.json" "" mode=changed
+check_eq "changed, setup passed and the selected tests skipped: exit 2" "2" "$RRC"
+
+echo "  -- the nightly workflow template: the step after the suite"
+NIGHTLY="$here/templates/.github/workflows/qa-nightly.yml.example"
+# nightly_step <name-prefix> prints one step, from its `- name:` line to the next step.
+nightly_step() {
+  awk -v want="      - name: $1" '/^      - /{on = (index($0, want) == 1)} on && !/^      #/' "$NIGHTLY"
+}
+new_dir; NS="$DIR"
+nightly_step "Check that the suite executed something" | awk '/^        run: \|/{on = 1; next} on' | sed 's/^          //' > "$NS/step.sh"
+check    "the step has a script" test -s "$NS/step.sh"
+check_eq "it is the step right after the suite, which still runs Playwright bare" \
+  "Run suite|        run: QA_RUN_OF_RECORD=1 npx playwright test|Check that the suite executed something" \
+  "$(awk '/^      - /{sub(/^      - (name: )?/, ""); if (prev ~ /^Run suite/) {print "Run suite|" run "|" $0; exit} prev = $0} /^        run: QA_RUN/{run = $0}' "$NIGHTLY")"
+check_eq "it has no if:, so it runs only when the suite passed (a real failure keeps its own red)" "0" \
+  "$(nightly_step "Check that the suite executed something" | grep -c '^        if:')"
+check_eq "the report, visibility and upload steps after it run even when it fails" "3" \
+  "$(awk '/Check that the suite executed something/{on = 1} on && /^        if: \$\{\{ !cancelled\(\)/{n++} END{print n + 0}' "$NIGHTLY")"
+check_eq "the failure breadcrumb leaves this step's failure to its own error" \
+  "        if: \${{ failure() && steps.executed.outcome != 'failure' }}" \
+  "$(nightly_step "Failure breadcrumb" | grep '^        if:' | sed 's/}}.*/}}/')"
+# nightly_run <fixture|""> runs the step's own script, the way GitHub does (bash -e), in a stamp.
+nightly_run() {
+  rm -f "$RP/artifacts/last-run.json"
+  [ -z "$1" ] || cp "$1" "$RP/artifacts/last-run.json"
+  ROUT=$(cd "$RP" && "$BASH" --noprofile --norc -eo pipefail "$NS/step.sh" 2>&1); RRC=$?
+}
+nightly_run "$FX/su-pass.json"
+check_eq "nightly, setup passed and the rest skipped: exit 7" "7" "$RRC"
+out_has  "  an error annotation says why" "::error title=qa-nightly checked nothing::No test checked the app"
+nightly_run "$FX/skipped.json"
+check_eq "nightly, every test skipped: exit 7" "7" "$RRC"
+nightly_run "$FX/zero.json"
+check_eq "nightly, no tests: exit 5" "5" "$RRC"
+out_has  "  an error annotation says why" "::error title=qa-nightly checked nothing::The run recorded no tests"
+nightly_run ""
+check_eq "nightly, no report: exit 3" "3" "$RRC"
+out_has  "  an error annotation says why" "::error title=qa-nightly report unusable::"
+nightly_run "$FX/su-green.json"
+check_eq "nightly, an app test passed: exit 0" "0" "$RRC"
+check_eq "  no annotation" "0" "$(grep -c '::error' <<<"$ROUT")"
+
+echo "  -- npm run test:smoke (npm runs posttest:smoke after a test:smoke that passed)"
+new_dir; NPMP="$DIR"
+mkdir -p "$NPMP/node_modules/.bin" "$NPMP/scripts" "$NPMP/artifacts"
+cp "$here/templates/package.json" "$NPMP/"
+cp "$here/templates/scripts/check-last-run.sh" "$NPMP/scripts/"
+cat > "$NPMP/node_modules/.bin/playwright" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > pw-args
+[ -z "$STUB_JSON" ] || cp "$STUB_JSON" artifacts/last-run.json
+exit "${STUB_EXIT:-0}"
+EOF
+chmod +x "$NPMP/node_modules/.bin/playwright"
+# npmsmoke <exit> <fixture> [args...]
+npmsmoke() {
+  local ex=$1 fx=$2; shift 2
+  ROUT=$(cd "$NPMP" && STUB_EXIT=$ex STUB_JSON=$fx npm run -s test:smoke -- "$@" 2>&1); RRC=$?
+}
+npmsmoke 0 "$FX/su-pass.json"
+check_eq "setup passed and the rest skipped: exit 7" "7" "$RRC"
+out_has  "  prints the status line" "last-run: nothing-executed total=3"
+npmsmoke 0 "$FX/su-green.json" --workers=1
+check_eq "an app test passed: exit 0" "0" "$RRC"
+check_eq "  extra arguments still reach Playwright" "test --grep @smoke --workers=1" "$(cat "$NPMP/pw-args")"
+cp "$FX/su-green.json" "$NPMP/artifacts/last-run.json"
+npmsmoke 0 "" --reporter=line
+check_eq "no report written, an earlier green one on disk: exit 3, never that run's answer" "3" "$RRC"
+npmsmoke 1 "$FX/su-red.json"
+check_eq "a failing test: Playwright's own exit 1" "1" "$RRC"
+check_eq "  and the check does not run over it" "0" "$(grep -c 'last-run:' <<<"$ROUT")"
 
 # ------------------------------------------------------------------------------------------
 echo "the test inventory and the smoke-tag parser (scripts/spec-links.sh) — and every reader of them"

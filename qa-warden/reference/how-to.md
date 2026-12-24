@@ -22,7 +22,7 @@ Don't hand-edit the test. Pick by the shape of the failure:
 - **Passes on retry / flaky** → `/qa-warden:run mode=repeat <spec> [N]` — repeatability probe; quarantine if the worst per-test rate < 95%.
 - **Everything red / won't start** → check `.env` + host reachability (VPN?), then `/qa-warden:doctor` — don't heal tests when the harness is the problem.
 
-The [healer](glossary.md) never weakens what a test checks; a genuine app bug becomes a filed bug
+The [healer](glossary.md) is not allowed to weaken what a test checks; a genuine app bug becomes a filed bug
 you see. See **[reviewing-without-code.md](reviewing-without-code.md)** for reading a failure.
 
 ## Adopt this on an app that already exists (brownfield)
@@ -52,6 +52,10 @@ Once the reviewer returns a verdict (PASS or FAIL), it writes
 (Check 15) then flags any test with no marker, or whose spec or code changed since — so a
 forgotten review shows up the next time anyone runs doctor. A marker whose review FAILED is
 flagged too, with its own warning, until the test is fixed and reviewed again.
+
+**Nothing blocks the merge by itself.** Claude does not run in CI, and a marker is a plain file that
+anything can write. To make reviews mandatory, turn on branch protection and require a person's
+approval.
 
 ## Run the suite nightly in CI (~$0, no AI)
 
