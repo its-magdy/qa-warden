@@ -30,12 +30,13 @@ commit-range diff alone cannot see them. Pass `$ARGUMENTS` to narrow the review 
 a single spec/test or an explicit path:
 
 ```bash
-# Optional: normalize a bare <area>/<feature> to its spec path (same resolver as /qa-warden:gen).
-[ -n "$ARGUMENTS" ] && TARGET=$(bash scripts/resolve-spec-path.sh spec "$ARGUMENTS" 2>/dev/null || echo "$ARGUMENTS")
+# Only with an argument: a bare <area>/<feature> prints its spec path (same resolver as /qa-warden:gen).
+bash scripts/resolve-spec-path.sh spec "$ARGUMENTS"
 ```
 
-Tell the reviewer explicitly: *"Use the `reviewer` subagent to review
-`${TARGET:-the working diff}` and its imported page objects."*
+Tell the reviewer explicitly: *"Use the `reviewer` subagent to review `<target>` and its imported
+page objects."* `<target>` is the printed path, the argument itself if the call printed nothing, or
+"the working diff" with no argument.
 
 **Run the reviewer in the FOREGROUND and wait for it in this turn** (Agent tool
 `run_in_background: false`). The marker call below is pre-approved only by this skill's
@@ -130,9 +131,9 @@ reviewer reads `specs/**` on disk, not the snapshot or scan output, so
 serializing it behind two live browser scans wastes the whole audit's wall-clock):
 
 1. Take a one-shot AX-tree snapshot of the target URL **directly via
-   `npx playwright-cli`** (`goto` + `snapshot`) — do NOT delegate to the
+   `npx playwright-cli`** (`open` + `snapshot`) — do NOT delegate to the
    `exploration` subagent here. Take the snapshot **in an isolated session** —
-   `npx playwright-cli -s=audit-<timestamp> goto <url> && npx playwright-cli -s=audit-<timestamp> snapshot`
+   `npx playwright-cli -s=audit-<timestamp> open <url> && npx playwright-cli -s=audit-<timestamp> snapshot`
    (pass the same `-s=` to the storage-state/cookie subcommands when
    authenticating), and `npx playwright-cli close -s=audit-<timestamp>` after the
    final screenshot — the shared `default` session can be mutated by a concurrent
@@ -149,10 +150,8 @@ serializing it behind two live browser scans wastes the whole audit's wall-clock
    never scanned (a false-clean is worse than friction). If the target is behind
    auth (resolve via the site's `storage_state_path` in
    `specs/_context/app.context.md`, e.g. `fixtures/auth.<site>.json`): first mint/load
-   session state and inject it into the CLI context BEFORE `goto` — use the CLI's
-   storage-state/cookie subcommands (exact names come from the binary: check
-   `npx playwright-cli --help`, per the `playwright-cli` skill's no-stale-mirror
-   policy), then `goto` the URL and CONFIRM you landed on it
+   session state, then as separate calls: `npx playwright-cli -s=audit-<timestamp> open` (no URL),
+   `npx playwright-cli -s=audit-<timestamp> state-load fixtures/auth.<site>.json`, `goto` the URL, and CONFIRM you landed on it
    (assert the resolved URL is the target, not `/login`) before snapshotting. If you
    cannot confirm you're on the target page, STOP and report — do not audit the
    redirect target and call it clean.

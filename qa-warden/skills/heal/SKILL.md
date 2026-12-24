@@ -38,8 +38,8 @@ The healer must:
    1.59+) — the primary, headless/CI-safe recipe (do NOT use `npx playwright
    show-trace`; it only opens a GUI and hangs in CI). The zip is at
    `artifacts/test-results/$ARGUMENTS/trace.zip`. Full command sequence
-   (`trace open`/`actions`/`action`/`snapshot`) is in `healer.md` step 1; the old
-   `unzip -Z1` + `grep` + `unzip -p` extraction is only the **fallback** when
+   (`trace open`/`actions`/`action`/`snapshot`) is in `healer.md` step 1; the
+   `unzip -p … | jq` extraction is only the **fallback** when
    `npx playwright trace` is unavailable on the install.
 2. Read the failing `.spec.ts` and pre-failure DOM snapshot.
 3. **If invoked interactively** (started with `--mcp-config .mcp.explore.json`), replay via

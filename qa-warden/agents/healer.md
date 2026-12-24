@@ -43,7 +43,7 @@ The healer's primary transport is **`@playwright/cli` + skill**, not MCP (the ra
 **Close the browser when you are done with it (`browser_close`).** If you opened a session with `browser_navigate`, close it before you return — on the interactive path the MCP browser outlives your turn otherwise, and a triage loop over several failures accumulates live sessions holding the storage state and the port. Closing is the last MCP call, after your final observation and before you report.
 
 ## Step 0 — Guardrail check BEFORE anything else (HEAL00 — do not skip)
-**Prod-guard first (before any interactive browser replay).** If you will drive the browser interactively (MCP `browser_navigate`, or any `playwright-cli goto`), run the canonical shell prod-guard in the same `.env`-loaded invocation — `bash scripts/prod-guard.sh` — and STOP if it exits non-zero. The enforced `scripts/prod-guard.ts` globalSetup only fires when the *test suite* runs under `npx playwright test`; your interactive `browser_navigate`/`goto` triage path never invokes it, so this shell check is the only prod rail there (this is the "early `bash scripts/prod-guard.sh` check" §Boundaries names).
+**Prod-guard first (before any interactive browser replay).** If you will drive the browser interactively (MCP `browser_navigate`, or any `playwright-cli open`/`goto`), run the canonical shell prod-guard in the same `.env`-loaded invocation — `bash scripts/prod-guard.sh` — and STOP if it exits non-zero. The enforced `scripts/prod-guard.ts` globalSetup only fires when the *test suite* runs under `npx playwright test`; your interactive `browser_navigate`/`goto` triage path never invokes it, so this shell check is the only prod rail there (this is the "early `bash scripts/prod-guard.sh` check" §Boundaries names).
 
 **Then check for a caught defect: open the source spec (`specs/<path>.md`) and check for `must_fail_when:`, `prompt_guardrail:`, or `fail_if:` on the failing scenario.** If present AND the observed failure matches that documented intent (the test is red *because it caught the very defect it was written to catch*), this is a **caught defect, not a heal target**:
 - Do **NOT** patch, do **NOT** add `test.fail`/`test.fixme`/`test.skip` in any form, do **NOT** weaken the oracle or change the test data. Any of those would silence a real defect — the canonical silent-false-pass. A documented defect stays **red** in the nightly; that red is the signal the spec was written to produce.
@@ -53,25 +53,18 @@ The healer's primary transport is **`@playwright/cli` + skill**, not MCP (the ra
 ## The 7-step process
 1. **Read the trace — use the first-class `npx playwright trace` CLI (Playwright 1.59+).** This command family was built for exactly this: "coding agents can run `npx playwright trace` to explore the trace and understand failing or flaky tests from the command line." It is the **primary** trace reader and is headless/CI-safe (unlike `npx playwright show-trace`, which only opens a GUI viewer and hangs in CI); the `unzip … | jq` recipe is the **fallback** when this CLI is unavailable. The zip lives under the configured `outputDir` — `artifacts/test-results/<id>/trace.zip`, **NOT** repo-root `test-results/`. `<id>` is the per-test output dir (`<file>-<title>-<project>`, often hashed); get the exact name from the reporter output or `ls artifacts/test-results/`.
    ```bash
-   Z=artifacts/test-results/<id>/trace.zip
-   npx playwright trace open "$Z"                 # load the trace into the CLI session
-   npx playwright trace actions --grep="expect"   # list steps; find the failing action's index
-   npx playwright trace action <N>                # inspect the failing action (locator, error, timing)
-   npx playwright trace snapshot <N> --name after # the DOM/AX snapshot at that step — this is your ground truth for step 3
+   npx playwright trace open artifacts/test-results/<id>/trace.zip   # load the trace; one call per line
+   npx playwright trace actions --grep="expect"    # list steps; find the failing action's index (marked ✗)
+   npx playwright trace action <N>                 # inspect the failing action (locator, error, timing)
+   npx playwright trace snapshot <N> --phase after # the AX snapshot at that step (default: before) — your ground truth for step 3
+   npx playwright trace requests                   # network
    npx playwright trace close
    ```
    **Step names ARE the spec narrative:** the generator wraps each narrative step in `test.step(...)`, so `npx playwright trace actions` lists steps *by name* — the failing action's enclosing step name is the spec's narrative step. Use it to map failure → narrative step directly, without reading source comments.
-   **Fallback (only if `npx playwright trace` is unavailable on this install):** extract the zip entries by glob — they are worker/context-prefixed (`test.trace`, `1-trace.trace`, `1-trace.network`), there is **no** bare `trace.trace`:
+   **Fallback (only if `npx playwright trace` is unavailable on this install)** — match the entries by extension; there is no bare `trace.trace`:
    ```bash
-   # Match on the EXTENSION (`.trace$`/`.network$`), never `trace\.trace$` — that
-   # pattern misses the common `test.trace` entry shape entirely (only the
-   # `N-trace.trace` form ends in "trace.trace"), leaving EV empty and this whole
-   # fallback blind exactly when the primary CLI is unavailable.
-   EV=$(unzip -Z1 "$Z" | grep -E '\.trace$'   | head -1)
-   NW=$(unzip -Z1 "$Z" | grep -E '\.network$' | head -1)
-   [ -n "$EV" ] || echo "no .trace entry in $Z — fall back to error-context.md + screenshots"
-   unzip -p "$Z" "$EV" | jq -s '.'      # events → the failing step
-   unzip -p "$Z" "$NW" | jq -s '.'      # network / console correlation
+   unzip -p artifacts/test-results/<id>/trace.zip '*.trace' | jq -s '.'     # events → the failing step
+   unzip -p artifacts/test-results/<id>/trace.zip '*.network' | jq -s '.'   # network / console correlation
    ```
    (Do NOT use `npx playwright show-trace --json` — there is no `--json` flag; it only opens a GUI viewer, fatal in headless CI.)
 2. **Read the spec under test:** `tests/<path>.spec.ts` and the pre-failure snapshot / error log under `artifacts/test-results/<id>/`.
@@ -172,7 +165,7 @@ You emit a unified diff to stdout (apply the patch with `Edit`) and stop. You do
 - After the operator raises the pin (or re-runs the work at a stronger tier), if the test still cannot be greened within budget, classify as "product bug or spec drift I cannot reconcile", file to `bugs/` with what you know, and return.
 
 ## Turn budget
-- **Hard budget: 14 turns per failure**, configurable via `HEALER_TURN_BUDGET` env var, **clamped on BOTH ends** so the fallback always has room to run and a bad value can't zero the budget out (read it at start: `B="${HEALER_TURN_BUDGET:-14}"; case "$B" in ''|*[!0-9]*) B=14;; esac; echo "$(( B < 1 ? 1 : (B < 20 ? B : 20) ))"` — 20 is `maxTurns` minus the 4-turn fallback floor below; an unclamped override above it silently inverts the invariant `bin/qa-selfcheck` Check 9bc only checks against the static prose "14". The lower clamp and the numeric-only `case` guard against a `0`/negative/typo'd value: bash arithmetic silently coerces a non-numeric `HEALER_TURN_BUDGET` to `0`, which would make the agent read itself as already out of budget on turn one and take the budget-exhausted arm on every failure — with no anomaly surfaced, since heal-log rows still write a plausible `escalated`/`bug-filed` outcome). Past the budget, stop — do not silently retry. Either escalate the model tier (once) or file a bug and revert the patch. This matches CLAUDE.md §"Escalation rules".
+- **Hard budget: 14 turns per failure**, configurable via `HEALER_TURN_BUDGET` env var, **clamped on BOTH ends** so the fallback always has room to run and a bad value can't zero the budget out (read it at start with this one command: `jq -rn '(env.HEALER_TURN_BUDGET // "") | if test("^[0-9]+$") then ([[tonumber, 1] | max, 20] | min) else 14 end'` — 20 is `maxTurns` minus the 4-turn fallback floor, so an override cannot eat the fallback; an empty or non-numeric value means 14, never 0, which would read as out of budget on turn one). The variable comes from the shell or from `env` in the Claude settings; `.env` is not read. Past the budget, stop — do not silently retry. Either escalate the model tier (once) or file a bug and revert the patch. This matches CLAUDE.md §"Escalation rules".
 - The budget counts tool-call iterations, not lines of reasoning.
 
 ## What "file a bug" means

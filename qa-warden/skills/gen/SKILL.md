@@ -44,7 +44,7 @@ full `specs/<area>/<feature>.md` path, resolved via the canonical resolver
 (missing script → re-run `/qa-warden:init` to stamp it):
 
 ```bash
-SPEC=$(bash scripts/resolve-spec-path.sh spec "$ARGUMENTS")
+bash scripts/resolve-spec-path.sh spec "$ARGUMENTS"   # prints the spec path
 ```
 
 So `/qa-warden:gen checkout/coupon` maps to `specs/checkout/coupon.md`, while a full
@@ -53,7 +53,7 @@ spec's own YAML, so a stray inline `site=…` flag (users carry it over from
 `/qa-warden:new-spec`) is not needed here — the resolver strips any `key=val` token and
 resolves on the bare path token, so `/qa-warden:gen checkout/coupon site=app` still
 maps to `specs/checkout/coupon.md` instead of a broken `…coupon site=app.md`.
-Compile the resolved `$SPEC`.
+Compile the spec at the printed path; type that path literally in every later step.
 
 Requirements the generator must honour:
 
@@ -78,7 +78,7 @@ green, the verifier reported every declared invariant CATCHES, and the route
 manifest exists. If you ever DO need a manual run (e.g. the generator
 returned without a run log), use
 `npx playwright test tests/<area>/<feature>.spec.ts --retries=0 --reporter=line`
-— the **compiled test path**, not `$SPEC`, and `--reporter=line` is load-bearing
+— the **compiled test path**, not the spec path, and `--reporter=line` is load-bearing
 (same clobber-guard as `/qa-warden:heal` / `/qa-warden:batch-fix`; why: CLAUDE.md §Reporting
 pipeline). If the generator reports red, do **not** invoke the verifier and do not
 hand it off as "done" — the verifier refuses an unverified spec, so that round trip
@@ -135,8 +135,8 @@ promise is untouched.
 
 **Force a video on a re-run: `keep-video`.** 8d fires only on a spec's *first*
 green. To get a fresh confirmation video for an **existing** spec (e.g. after an
-edit), pass the `keep-video` token — `/qa-warden:gen checkout/coupon keep-video`. Detect it
-in `$ARGUMENTS` (`case "$ARGUMENTS" in *keep-video*) …`) and pass it through to the
+edit), pass the `keep-video` token — `/qa-warden:gen checkout/coupon keep-video`. Look for it
+in the arguments yourself (no shell `case`) and pass it through to the
 verifier, which honours it as the explicit request 8d's re-run carve-out names. If
 you need the video after the fact (the verifier already returned), run the compiled
 test yourself with the flag:

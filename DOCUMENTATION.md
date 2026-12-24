@@ -496,7 +496,7 @@ and leaves the bug open (HEAL04). `/qa-warden:doctor` Check 11b backstops both �
 
 **Anti-drift rule (verbatim): "Never change the assertion contract — only
 selectors/waits."** It is the only agent with Playwright **MCP** `browser_*` tools
-(for interactive triage). Turn budget: 14 per failure, configurable via `HEALER_TURN_BUDGET`
+(for interactive triage). Turn budget: 14 per failure, configurable via `HEALER_TURN_BUDGET` (Claude settings `env` or the shell, not `.env`)
 (clamped 1–20). Tools: `Bash, Read, Write, Edit` + Playwright MCP.
 
 ### 8.4 reviewer — the load-bearing gate
