@@ -307,6 +307,12 @@ for ref in "const f = test.fail; f(true, 'bugs/x.md');" "test.fail.call(null, tr
   run $AC deny "healer parks through a reference: $ref" "$(edit healer $D "$A1" "    $ref
 $A1")"
 done
+LAST="    await expect(page).toHaveURL(/login/);"
+AFTER="$LAST
+    test['fail'](true, 'bugs/x.md');"
+run $AC deny  "healer adds a marker after the last assertion" "$(edit healer $D "$LAST" "$LAST
+    test.fail(true, 'bugs/x.md');")"
+run $AC deny  "  …and with a Write"                   "$(rewrite healer $D "${SPEC/"$LAST"/$AFTER}")"
 run $AC deny  "verifier parks a live defect: test.fail"  "$(edit verifier $D "$A1" "$PARK")"
 run $AC deny  "healer parks a whole describe"            "$(edit healer $D "test.describe('login', () => {" "test.describe('login', () => {
   test.fixme(true, 'bugs/2026-01-01-x.md');")"

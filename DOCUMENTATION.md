@@ -479,7 +479,7 @@ when it finds an already-green test whose bug is still `open`, it **reconciles t
 | 6 | data-drift | `.healer-needs-data` sentinel |
 | 7 | env-infra | file `bugs/…-infra-….md`, revert |
 | 8 | contract-change | `.healer-needs-migrate` sentinel |
-| 9 | expected-failure | leave it red — do not patch/silence a live `must_fail_when` |
+| 9 | expected-failure | make sure the bug is on file and leave the test red — do not patch/silence a live `must_fail_when` |
 | 10 | product-bug | file `bugs/…` and leave the test red. The healer never parks it (the hook denies the marker); the main session does, once the user replies `park bugs/<slug>.md` (`reference/parking.md`) |
 
 **Anti-drift rule (verbatim): "Never change the assertion contract — only

@@ -70,7 +70,7 @@ a stronger model is required (per the pin above, that signal is for the operator
 act on — the healer cannot act on it itself). If still red after that re-run, give up,
 file a bug, and revert. Never silently retry past the budget (CLAUDE.md §Escalation rules).
 
-**When the healer filed a product bug, tell the user and leave the test red.** Report the bug file,
+**When the healer filed or updated a product bug (either bucket), tell the user and leave the test red.** Report the bug file,
 the expected and the observed value, that the test (and `@smoke`, if it carries the tag) stays red
 until the app is fixed, and which later steps go unchecked meanwhile. End with the two ways on: fix
 the app, or, to park the test until then, reply `park bugs/<slug>.md`. Do not park it in this turn:

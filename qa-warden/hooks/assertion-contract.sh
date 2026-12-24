@@ -313,12 +313,13 @@ agents/healer.md §\"Anti-drift rule\": you patch selectors and waits. Neither o
 If you believe this is a false positive, say so in your handoff rather than working around it;
 the operator can disable the layer for a session (hooks/README.md)."
   done
-  # A marker reached through a name (const f = test.fail; f(…)) or .call / .apply is not seen as one
-  # over the test below, so naming one without calling it is denied here.
+  # Counted wherever it stands. The comparison below asks what now governs each ASSERTION, so it does
+  # not see a marker after the last one (which still turns a later failing step into an expected
+  # failure), nor one reached through a name (const f = test.fail; f(…)) or .call / .apply.
   if [ "$(n_occurrences "$a_text" '^marker ')" -gt "$(n_occurrences "$b_text" '^marker ')" ]; then
-    hook_deny "QA Warden — the healer tried to park a test through a reference to its marker (PreToolUse hook).
+    hook_deny "QA Warden — the healer tried to park or skip a test (PreToolUse hook).
 
-This edit to ${abs##*/} names test.fail, test.fixme or test.skip without calling it in place.
+This edit to ${abs##*/} adds a test.fail, test.fixme or test.skip that was not there before.
 $parkrule"
   fi
 fi

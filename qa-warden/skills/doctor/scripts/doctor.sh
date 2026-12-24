@@ -1323,13 +1323,20 @@ else
   parked=$(printf '%s\n' "$TEST_FILES" | while IFS= read -r t; do
     [ -n "$t" ] || continue
     grep -qE 'fail|fixme|skip' "$t" 2>/dev/null || continue
-    LC_ALL=C awk -v mode=parked -f "$scan_awk" "$t" 2>/dev/null | LC_ALL=C tr '\004\006' ' ,' \
+    rows=$(LC_ALL=C awk -v mode=parked -f "$scan_awk" "$t" 2>/dev/null) || { printf '9\t%s\t0\t-\t-\t-\n' "$t"; continue; }
+    [ -n "$rows" ] || continue
+    printf '%s\n' "$rows" | LC_ALL=C tr '\004\006' ' ,' \
       | while IFS=$'\t' read -r sm ln mark bug title; do
           # The link may be a comment on the marker's line or the one above (reviewer Check 3).
           [ "$bug" != - ] || bug=$(sed -n "$((ln > 1 ? ln - 1 : 1)),${ln}p" "$t" | grep -oE 'bugs/[A-Za-z0-9_./-]+\.md' | tail -1)
           printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$sm" "$t" "$ln" "$mark" "${bug:--}" "$title"
         done
   done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2 -k3,3n)
+  while IFS=$'\t' read -r sm t _; do
+    [ "$sm" = 9 ] || continue
+    echo "⚠️  parked tests in $t were NOT listed — awk failed on that file; look for test.fail / fixme / skip in it by hand"; warn=$((warn+1))
+  done <<<"$parked"
+  parked=$(printf '%s\n' "$parked" | grep -v '^9')
   if [ -n "$parked" ]; then
     echo "parked tests: $(printf '%s\n' "$parked" | wc -l | tr -d ' ') ($(printf '%s\n' "$parked" | grep -c '^2') @smoke) — each one cannot fail the run while its bug is live; a human decides that"
     while IFS=$'\t' read -r sm t ln mark bug title; do

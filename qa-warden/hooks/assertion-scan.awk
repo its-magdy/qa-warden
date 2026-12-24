@@ -9,7 +9,7 @@
 #
 #   -v mode=clean    print the source with comments removed, one output line per input line
 #   -v mode=calls    print one line per network-stub or fake-clock call: `.route(`, `.clock.runFor`, and per
-#                    parking marker that is named but not called in place: `marker test.fail`
+#                    test.fail / fixme / skip, called or only named: `marker test.fail`
 #   -v mode=parked   print one line per parked test or group, for doctor Check 11d (see parked())
 #   -v mode=assert   print the records described below, tab-separated
 #        -v mask=1   replace the argument of expect(...) with `#` (the healer may re-point a locator)
@@ -112,8 +112,8 @@ function jump(w,   l, f) {
   if (w == "return") ret_u[f, ++nret[f]] = un[unitlevel()]
 }
 
-# test.fail named without being called right there: const f = test.fail, test.fail.call(…), (test.fail)(…).
-function markerref(nextc) { if (nextc != "(" && ismarker(chain)) calls[++ncalls] = "marker " chain }
+# Every test.fail / fixme / skip in the code, called in place or only named (const f = test.fail).
+function markerref() { if (ismarker(chain)) calls[++ncalls] = "marker " chain }
 
 # page.clock.runFor, page.clock["runFor"]
 function member() { if (chain ~ /\.clock\.[A-Za-z]+$/) { m = chain; sub(/^.*\.clock\./, ".clock.", m); calls[++ncalls] = m } }
@@ -138,7 +138,7 @@ function word(w, nextc,   dotted) {
     # Is this chain a statement of its own, so that nothing awaits or returns its promise?
     loose = fresh || pt == "void"
   }
-  if (dotted) { member(); markerref(nextc) }
+  if (dotted) { member(); markerref() }
   if (w == "timeout" && (nextc == ":" || nextc == "," || nextc == "}")) timeoutkey()
   if (!dotted && nextc != ":") {
     if (w == "else") { pend = "if"; pendelse = 1 }
@@ -266,7 +266,7 @@ function punct(c) {
     if (typ[sp] == "[") {
       boundary(sp); uid0 = id[sp]; pop(); emit("]")
       # test['skip'](…) is test.skip(…)
-      if (ptk == "s" && brlit != "" && idx[uid0] != "") { chain = idx[uid0] "." brlit; member(); pt = brlit; ptk = "w"; return }
+      if (ptk == "s" && brlit != "" && idx[uid0] != "") { chain = idx[uid0] "." brlit; member(); markerref(); pt = brlit; ptk = "w"; return }
     } else emit("]")
     pt = "]"; ptk = "p"; return
   }
@@ -478,8 +478,8 @@ function headof(t,   f) {
   return (t in E_L) ? text(S_L[t], S_C[t], E_L[t], E_C[t]) : ""
 }
 # Does `--grep @smoke` select this test? The tag may be on it or on a describe around it. A tag that
-# is computed ({ tag: c.tags }) cannot be read, so the answer is "maybe" when the file names @smoke in
-# code. 2 = yes, 1 = maybe, 0 = no.
+# is computed ({ tag: c.tags }) cannot be read, so the answer is "maybe": the value may come from
+# another file. 2 = yes, 1 = maybe, 0 = no.
 function insmoke(t,   h, may) {
   may = 0
   for (; t; t = par[t]) if (K[t] == "call" && (istest(C[t]) || isdesc(C[t]))) {
@@ -487,7 +487,7 @@ function insmoke(t,   h, may) {
     if (h ~ /@smoke/) return 2
     if (sub(/^.*[^A-Za-z0-9_$]tag['"]?[ \t]*:[ \t]*/, "", h)) {
       gsub(/'[^']*'|"[^"]*"/, "", h)
-      if (h ~ /^(\[[^\]]*)?[A-Za-z_$`]/ && filesmoke) may = 1
+      if (h ~ /^(\[[^\]]*)?[A-Za-z_$`]/) may = 1
     }
   }
   return may
@@ -495,7 +495,6 @@ function insmoke(t,   h, may) {
 # One line per marker that keeps a test from failing the run: <smoke: 0|1|2> <line> <marker> <bug|-> <title>.
 # test.skip counts only when it is unconditional or names a bug: test.skip(!BASE_URL, '…') is a guard.
 function parked(   k, m, a, op, all, decl, scope, u, t, j, smoke) {
-  for (k = 1; k <= NR; k++) if (L[k] ~ /@smoke/) filesmoke = 1
   for (k = 1; k <= nmk; k++) {
     m = mk[k]
     if (!(m in E_L)) continue

@@ -34,8 +34,9 @@ session, with `Edit`. The hook denies it to the healer.
    passes because of the marker. Name `@smoke` if the test carries it.
 
 **Conditional, not `test.fail(true)` (P-14).** `test.fail(true)` accepts a failure for any reason, so a
-new bug or a partial fix stays hidden. The conditional form accepts only the value you saw: anything
-else fails the run again. Use `test.fail(true, 'bugs/…')` with a
+new bug or a partial fix stays hidden. The conditional form switches on only when the value you saw is
+there: with any other value the test fails the run again. Once it is on, any failure after it in that
+test counts as the expected one, so keep it directly above the assertion it is for. Use `test.fail(true, 'bugs/…')` with a
 `// park: unconditional — <why no single value>` comment only when no single value shows the bug, and
 `test.fixme(true, 'bugs/…')` only when the test cannot run at all. Never put a marker at `describe` or
 file level or in a page object: it parks the other tests too.
