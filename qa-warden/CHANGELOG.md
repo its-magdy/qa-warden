@@ -17,7 +17,24 @@ never carry the same number**, or the second one has no way to announce itself.
 ## [Unreleased]
 
 **Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`.
-`/qa-warden:run`, `/qa-warden:batch-fix` and doctor use the plugin's copy until then.
+`/qa-warden:run`, `/qa-warden:batch-fix` and doctor use the plugin's copy until then. The healer and
+the hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
+a human decides" rule from the template's §"Escalation rules" into it.
+
+### A product bug stays red until you decide (#51)
+
+- **The healer no longer parks a test.** For a product bug the spec did not list in `must_fail_when`, it
+  filed the bug and also added a conditional `test.fail`, so the `@smoke` test passed while the app was
+  still wrong. It now files the bug and leaves the test red, and `assertion-contract.sh` denies every
+  `test.fail`, `test.fixme` and `test.skip` it tries to add. The generator follows the same rule, and the
+  verifier leaves a twin that disagrees with its parent red instead of marking it `test.fixme`.
+- **You park a test by saying so.** `/qa-warden:heal` and `/qa-warden:gen` end with the bug file and the
+  reply that parks it (`park bugs/<slug>.md`). The main session then adds the marker, conditional on the
+  wrong value it saw. New `reference/parking.md` has the rule and the form. The verifier still sets a
+  BLIND scenario aside with `test.fixme` by itself: that removes a false pass, not a failure.
+- **Doctor lists parked tests, `@smoke` first (new Check 11d).** A parked `@smoke` test is a warning, since
+  the smoke gate passes over its bug; so is one whose tag comes from a variable ("maybe @smoke"). The
+  others are listed for information.
 
 ### Fixed
 

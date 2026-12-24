@@ -479,7 +479,7 @@ Reads the trace under `artifacts/test-results/<id>/`, classifies the failure int
 bug it **copies the trace/screenshot into a durable `bugs/<slug>/` folder** and cites that —
 not the volatile `test-results/<id>/` paths, which the next green run overwrites (HEAL03) — and
 when it finds an already-green test whose bug is still `open`, it **reconciles the bug to `fixed`**
-(HEAL04). `/qa-warden:doctor` Check 11b backstops both — and **Check 11c** cross-checks every parked `test.fail`/`test.fixme` marker in `tests/` against its linked bug's `Status`, flagging a live marker on a `fixed`/`reverted` bug (a resolved defect laundered green). This is what forces marker cleanup, since the P-14 conditional park self-neutralizes silently when the app is fixed:
+(HEAL04). `/qa-warden:doctor` Check 11b backstops both — and **Check 11c** cross-checks every parked `test.fail`/`test.fixme` marker in `tests/` against its linked bug's `Status`, flagging a live marker on a `fixed`/`reverted` bug (a resolved defect laundered green). This is what forces marker cleanup, since the P-14 conditional park self-neutralizes silently when the app is fixed. **Check 11d** lists every parked test, `@smoke` first:
 
 | # | Bucket | Action |
 |---|---|---|
@@ -491,8 +491,8 @@ when it finds an already-green test whose bug is still `open`, it **reconciles t
 | 6 | data-drift | `.healer-needs-data` sentinel |
 | 7 | env-infra | file `bugs/…-infra-….md`, revert |
 | 8 | contract-change | `.healer-needs-migrate` sentinel |
-| 9 | expected-failure | leave it red — do not patch/silence a live `must_fail_when` |
-| 10 | product-bug | file `bugs/…` + park with a conditional `test.fail(<observed>===<buggy>, 'bugs/…')` (or `test.fixme(true, 'bugs/…')` if it can't execute) — P-14; keep the bug `Status: open` while the marker lives |
+| 9 | expected-failure | make sure the bug is on file and leave the test red — do not patch/silence a live `must_fail_when` |
+| 10 | product-bug | file `bugs/…` and leave the test red. The healer never parks it (the hook denies the marker); the main session does, once the user replies `park bugs/<slug>.md` (`reference/parking.md`) |
 
 **Anti-drift rule (verbatim): "Never change the assertion contract — only
 selectors/waits."** It is the only agent with Playwright **MCP** `browser_*` tools
@@ -514,7 +514,7 @@ Checks 2c/2e/7/12/14/15 are WARN-level (2c has two mechanically-decidable FAIL s
 | 2c — oracle discriminating-power | WARN (two mechanical FAIL sub-cases) | a valid but non-discriminating key (`text_visible` where intent needs `count_equals`) |
 | 2d — oracle **value fidelity** | FAIL | right key, wrong value (green-but-**wrong**) |
 | 2e — equality-invariant **precondition scope** | WARN | an equality/relational oracle asserted with no `invariant_holds_when:` domain, or pinned `data:` outside it (green-but-**over-broad**) |
-| 3 — no unlinked `test.fixme/skip/fail` | FAIL | a parked test with no `bugs/` link, **or a link to a non-`open` bug** (stale marker laundering a resolved defect); prefer the conditional `test.fail(<observed>===<buggy>)` park — WARN on an unconditional `test.fail(true)` lacking a `// park: unconditional` note (P-14) |
+| 3 — no unlinked `test.fixme/skip/fail` | FAIL | a parked test with no `bugs/` link, **or a link to a non-`open` bug** (stale marker laundering a resolved defect); names every park the diff adds, since only a human may decide one; prefer the conditional `test.fail(<observed>===<buggy>)` form — WARN on an unconditional `test.fail(true)` lacking a `// park: unconditional` note (P-14) |
 | 4 — closed oracle vocabulary | FAIL | an off-vocab key or wrong argument shape |
 | 5 — no `waitForTimeout` / `networkidle` | FAIL | banned waits (in tests **and** page objects) |
 | 6 — metamorphic twins exist + agree | FAIL | new spec with no twins, or a twin that disagrees (a fully-skipped twin run — no `BASE_URL` — is reported SKIPPED, never a vacuous PASS) |
@@ -947,6 +947,7 @@ qa-warden/
     │   └── README.md               # why the subset is what it is, + the fail-open rules
     ├── reference/
     │   ├── DESIGN.md               # the design rationale (the "why")
+    │   ├── parking.md              # who may park a red test, and how (heal · gen · doctor Check 11d)
     │   ├── sentinel-actions.md     # sentinel → action contract (heal · batch-fix · doctor Check 4)
     │   └── test-case-ideation.md   # research grounding for intake/ideate
     ├── templates/                  # the runtime substrate /qa-warden:init stamps (see §16)

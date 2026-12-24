@@ -265,6 +265,9 @@ fi
 # a net addition is denied. Comments are removed first: a spec may legitimately NAME the
 # construct in a `// covers oracle:` narration.
 if [ "$agent" = "healer" ]; then
+  parkrule="You may not park a test: no test.fail, test.fixme or test.skip, in any form, with or without a
+bugs/ link. File bugs/<slug>.md, leave the test RED and say so in your handoff. Whether to park it is
+a human's decision, and the main session adds the marker once they have made it."
   # The scanner lists the calls from the code itself, so a line break, page['route'] or `?.` does
   # not hide one and a string or a comment that names one does not count.
   n_occurrences() {
@@ -310,6 +313,15 @@ agents/healer.md §\"Anti-drift rule\": you patch selectors and waits. Neither o
 If you believe this is a false positive, say so in your handoff rather than working around it;
 the operator can disable the layer for a session (hooks/README.md)."
   done
+  # Counted wherever it stands. The comparison below asks what now governs each ASSERTION, so it does
+  # not see a marker after the last one (which still turns a later failing step into an expected
+  # failure), nor one reached through a name (const f = test.fail; f(…)) or .call / .apply.
+  if [ "$(n_occurrences "$a_text" '^marker ')" -gt "$(n_occurrences "$b_text" '^marker ')" ]; then
+    hook_deny "QA Warden — the healer tried to park or skip a test (PreToolUse hook).
+
+This edit to ${abs##*/} adds a test.fail, test.fixme or test.skip that was not there before.
+$parkrule"
+  fi
 fi
 
 [ -n "$lost" ] && hook_deny "QA Warden — the $agent tried to change an assertion (PreToolUse hook).
@@ -327,10 +339,7 @@ if [ -n "$neutral" ]; then
     park="A BLIND scenario is parked with test.fixme(true, 'bugs/<slug>.md') inside the body of that one
 test (step 8b). Any other skip, and any marker at describe or file level, is not yours to add."
   else
-    park="A product bug is parked with test.fail(<observed> === <buggyValue>, 'bugs/<slug>.md: <why>')
-inside the body of that one test, with the assertion left intact below it; a scenario that cannot
-run at all, with test.fixme(true, 'bugs/<slug>.md') in the same place. test.skip, a marker with no
-bugs/ link, an unconditional test.fail and a marker at describe or file level are not heals."
+    park=$parkrule
   fi
   hook_deny "QA Warden — the $agent tried to neutralise an assertion (PreToolUse hook).
 

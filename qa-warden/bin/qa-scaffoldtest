@@ -108,6 +108,7 @@
 #                      doctor drift nor removed by --resync, in the lockfile too; a changed pin is
 #                      restored and a Playwright change names the browser command; three resyncs with
 #                      edits in between leave every earlier backup as it was; unreadable JSON is kept
+#  19. parked tests   doctor Check 11d lists every test a marker keeps from failing, @smoke first
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEMPLATES="$here/templates"
 SCAFFOLD="$here/bin/qa-scaffold"
@@ -3396,6 +3397,74 @@ check_eq "--resync fails" "1" "$RC"
 check_eq "  and leaves package.json as it was" "$sum" "$(cksum < "$D/package.json")"
 check "  naming the reason" grep -qF 'cannot update package.json: package.json is not valid JSON' <<<"$OUT"
 check "  while the other files are restored" cmp -s "$TEMPLATES/playwright.config.ts" "$D/playwright.config.ts"
+
+echo "== 19. parked tests: doctor lists them, @smoke first (Check 11d)"
+new_dir; PK=$DIR
+stamp "$PK"
+check_eq "section 19: the stamp this fixture is built on exits 0" "0" "$RC"
+mkdir -p "$PK/tests/shop"
+printf '## Status\nopen\n\n## Summary\nThe fee is wrong\n' > "$PK/bugs/2026-01-01-fee.md"
+cat > "$PK/tests/shop/admin.spec.ts" <<'TS'
+import { test, expect } from '../../fixtures/test';
+// test.fail(true, 'bugs/2026-01-01-comment.md') is only talked about here
+test('refund', { tag: ['@regression', '@site:app'] }, async ({ page }) => {
+  // bugs/2026-01-01-fee.md
+  test.fixme();
+  await expect(page.getByRole('status')).toHaveText('Refunded');
+});
+TS
+cat > "$PK/tests/shop/checkout.spec.ts" <<'TS'
+import { test, expect } from '../../fixtures/test';
+test.describe('checkout', () => {
+  test.skip(!process.env.BASE_URL_APP, 'BASE_URL_APP not set');
+  test('service fee', { tag: ['@smoke', '@site:app'] }, async ({ page }) => {
+    const fee = await page.getByTestId('fee').textContent();
+    test.fail(
+      fee === '$13.00',
+      'bugs/2026-01-01-fee.md: fee is $13.00, not $12.00',
+    );
+    await expect(page.getByTestId('fee')).toHaveText('$12.00');
+  });
+  test('total', { tag: ['@smoke', '@site:app'] }, async ({ page }) => {
+    await expect(page.getByTestId('total')).toHaveText('$112.00');
+  });
+});
+TS
+run_doctor "$PK"
+dr_has "doctor counts the parked tests" "parked tests: 2 (1 @smoke, 0 maybe)"
+dr_has "a parked @smoke test is a warning, with its line, title and bug, also over several lines" \
+  "⚠️  parked @smoke test: tests/shop/checkout.spec.ts:6 'checkout' > 'service fee' — test.fail, bugs/2026-01-01-fee.md (open)"
+dr_has "another parked test is listed, its bug read from the comment above" \
+  "ℹ️  parked test: tests/shop/admin.spec.ts:5 'refund' — test.fixme, bugs/2026-01-01-fee.md (open)"
+check "  and the @smoke one comes first" \
+  grep -q '@smoke' <<<"$(grep -E 'parked (@smoke )?test: ' <<<"$DR_OUT" | head -1)"
+dr_lacks "a marker in a comment is not a parked test" "admin.spec.ts:2"
+dr_lacks "a skip on a missing site is not a parked test" "test.skip"
+cat > "$PK/tests/shop/loop.spec.ts" <<'TS'
+import { test } from '../../fixtures/test';
+test('one', { tag: ['@smoke', '@site:app'] }, async () => {});
+test('two', { tag: tags }, async () => { test.fixme(true, 'bugs/2026-01-01-fee.md'); });
+TS
+run_doctor "$PK"
+dr_has "a computed tag is reported as a maybe, not as @smoke" "⚠️  parked test, maybe @smoke: tests/shop/loop.spec.ts:3 'two'"
+dr_has "  and not counted as @smoke" "parked tests: 3 (1 @smoke, 1 maybe)"
+mkdir -p "$PK/fakebin"
+printf '#!/bin/sh\ncase "$*" in (*mode=parked*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$PK/fakebin/awk"
+chmod +x "$PK/fakebin/awk"
+run_doctor "$PK" PATH="$PK/fakebin:$PATH"
+dr_has "an awk that cannot run the scanner is a warning, not silence" "⚠️  parked tests were NOT listed"
+printf '#!/bin/sh\ncase "$*" in (*mode=parked*admin.spec.ts) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$PK/fakebin/awk"
+run_doctor "$PK" PATH="$PK/fakebin:$PATH"
+dr_has "an awk that fails on one file names that file" "⚠️  parked tests in tests/shop/admin.spec.ts were NOT listed"
+dr_has "  and still lists the others" "parked tests: 2 (1 @smoke, 1 maybe)"
+printf "import { tags } from './tags';\ntest('fee', { tag: tags }, async () => { test.fixme(true, 'bugs/2026-01-01-fee.md'); });\n" > "$PK/tests/shop/loop.spec.ts"
+run_doctor "$PK"
+dr_has "an imported tag is a maybe too" "⚠️  parked test, maybe @smoke: tests/shop/loop.spec.ts:2 'fee'"
+rm "$PK/tests/shop/admin.spec.ts" "$PK/tests/shop/loop.spec.ts"
+grep -v "test.fail(\|fee === \|fee is \|^    );" "$PK/tests/shop/checkout.spec.ts" > "$PK/tests/shop/c.new"
+mv "$PK/tests/shop/c.new" "$PK/tests/shop/checkout.spec.ts"
+run_doctor "$PK"
+dr_lacks "with no marker left, doctor says nothing about parking" "parked"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi

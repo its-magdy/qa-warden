@@ -8,11 +8,13 @@
 # function nobody is seen to call, an earlier `return`, a skip marker.
 #
 #   -v mode=clean    print the source with comments removed, one output line per input line
-#   -v mode=calls    print one line per network-stub or fake-clock call: `.route(`, `.clock.runFor`
+#   -v mode=calls    print one line per network-stub or fake-clock call: `.route(`, `.clock.runFor`, and per
+#                    test.fail / fixme / skip, called or only named: `marker test.fail`
+#   -v mode=parked   print one line per parked test or group, for doctor Check 11d (see parked())
 #   -v mode=assert   print the records described below, tab-separated
 #        -v mask=1   replace the argument of expect(...) with `#` (the healer may re-point a locator)
 #        -v ctx=1    also print the context counts and the per-test records
-#        -v agent=…  healer | verifier — decides which parking markers are sanctioned
+#        -v agent=…  healer | verifier — only the verifier has a parking marker of its own (step 8b)
 #
 # A RECORD is  <statement> <test> <kind> <n>.  With an empty <kind> it says the assertion is there.
 # Otherwise it says how many things of that kind stand between the assertion and failing the test
@@ -110,6 +112,9 @@ function jump(w,   l, f) {
   if (w == "return") ret_u[f, ++nret[f]] = un[unitlevel()]
 }
 
+# Every test.fail / fixme / skip in the code, called in place or only named (const f = test.fail).
+function markerref() { if (ismarker(chain)) calls[++ncalls] = "marker " chain }
+
 # page.clock.runFor, page.clock["runFor"]
 function member() { if (chain ~ /\.clock\.[A-Za-z]+$/) { m = chain; sub(/^.*\.clock\./, ".clock.", m); calls[++ncalls] = m } }
 
@@ -133,7 +138,7 @@ function word(w, nextc,   dotted) {
     # Is this chain a statement of its own, so that nothing awaits or returns its promise?
     loose = fresh || pt == "void"
   }
-  if (dotted) member()
+  if (dotted) { member(); markerref() }
   if (w == "timeout" && (nextc == ":" || nextc == "," || nextc == "}")) timeoutkey()
   if (!dotted && nextc != ":") {
     if (w == "else") { pend = "if"; pendelse = 1 }
@@ -261,7 +266,7 @@ function punct(c) {
     if (typ[sp] == "[") {
       boundary(sp); uid0 = id[sp]; pop(); emit("]")
       # test['skip'](…) is test.skip(…)
-      if (ptk == "s" && brlit != "" && idx[uid0] != "") { chain = idx[uid0] "." brlit; member(); pt = brlit; ptk = "w"; return }
+      if (ptk == "s" && brlit != "" && idx[uid0] != "") { chain = idx[uid0] "." brlit; member(); markerref(); pt = brlit; ptk = "w"; return }
     } else emit("]")
     pt = "]"; ptk = "p"; return
   }
@@ -458,12 +463,67 @@ function readmarkers(   k, m, f, a, b, op, body, ok) {
       if (isdesc(FC[f])) break
     }
     op = C[m]; sub(/\.only$/, "", op); sub(/^.*\./, "", op)
-    ok = body && b ~ /^['"`]bugs\// && ((op == "fixme" && a == "true") || (agent == "healer" && op == "fail" && a != "" && !isliteral(a)))
+    # The one marker an agent may add by itself: the verifier's, on a test whose oracle proves
+    # nothing. Parking a RED test is a human's decision, so the healer has none.
+    ok = agent == "verifier" && body && b ~ /^['"`]bugs\// && op == "fixme" && a == "true"
     if (ok) continue
     sk_s[f, ++nsk[f]] = body ? mseq[m] : 0
     sk_a[f, nsk[f]] = (a == "" || a ~ /^(true|!0|[1-9][0-9]*)$/ || a ~ /^['"`]/)
   }
 }
+
+# What test(…) or describe(…) is given before its function: the title and the { tag: … } details.
+function headof(t,   f) {
+  for (f = t + 1; f <= nuid; f++) if (K[f] == "fn" && FP[f] == t) return text(S_L[t], S_C[t], S_L[f], S_C[f])
+  return (t in E_L) ? text(S_L[t], S_C[t], E_L[t], E_C[t]) : ""
+}
+# Does `--grep @smoke` select this test? The tag may be on it or on a describe around it. A tag that
+# is computed ({ tag: c.tags }) cannot be read, so the answer is "maybe": the value may come from
+# another file. 2 = yes, 1 = maybe, 0 = no.
+function insmoke(t,   h, may) {
+  may = 0
+  for (; t; t = par[t]) if (K[t] == "call" && (istest(C[t]) || isdesc(C[t]))) {
+    h = headof(t)
+    if (h ~ /@smoke/) return 2
+    if (sub(/^.*[^A-Za-z0-9_$]tag['"]?[ \t]*:[ \t]*/, "", h)) {
+      gsub(/'[^']*'|"[^"]*"/, "", h)
+      if (h ~ /^(\[[^\]]*)?[A-Za-z_$`]/) may = 1
+    }
+  }
+  return may
+}
+# One line per marker that keeps a test from failing the run: <smoke: 0|1|2> <line> <marker> <bug|-> <title>.
+# test.skip counts only when it is unconditional or names a bug: test.skip(!BASE_URL, '…') is a guard.
+function parked(   k, m, a, op, all, decl, scope, u, t, j, smoke) {
+  for (k = 1; k <= nmk; k++) {
+    m = mk[k]
+    if (!(m in E_L)) continue
+    all = trim(text(S_L[m], S_C[m], E_L[m], E_C[m]))
+    a = (m in cm_l) ? trim(text(S_L[m], S_C[m], cm_l[m], cm_c[m])) : all
+    op = C[m]; sub(/\.only$/, "", op); sub(/^.*\./, "", op)
+    decl = isdesc(C[m]) || (a ~ /^['"`]/ && (m in hasfn))
+    if (a == "false") continue
+    if (op == "skip" && !decl && a != "" && !isliteral(a) && all !~ /['"`]bugs\//) continue
+    scope = 0
+    if (decl && (istest(C[m]) || isdesc(C[m]))) scope = m
+    else for (u = par[m]; u; u = par[u]) if (K[u] == "call" && (istest(C[u]) || isdesc(C[u]))) { scope = u; break }
+    smoke = insmoke(scope)
+    if (!scope || isdesc(C[scope])) for (j = 1; j <= nt && smoke < 2; j++) {
+      for (u = tests[j]; u && u != scope; u = par[u]) ;
+      if (u == scope && !ismarkercall(tests[j]) && (t = insmoke(tests[j])) > smoke) smoke = t
+    }
+    t = ""
+    for (u = scope; u; u = par[u]) if (K[u] == "call" && (istest(C[u]) || isdesc(C[u])) && (u in cm_l))
+      t = trim(text(S_L[u], S_C[u], cm_l[u], cm_c[u])) (t == "" ? "" : " > " t)
+    if (t == "") t = "every test in the file"
+    a = "-"
+    if (match(decl ? headof(m) : all, /bugs\/[A-Za-z0-9_.\/-]+\.md/)) a = substr(decl ? headof(m) : all, RSTART, RLENGTH)
+    gsub(/[\005\007]/, " ", t)
+    print smoke "\t" S_L[m] "\ttest." op "\t" a "\t" t
+  }
+}
+# test.fail(cond, …) in a body has the shape of a test call but declares none.
+function ismarkercall(t) { return ismarker(C[t]) && !(t in hasfn) }
 
 # A call that puts a step-8b probe in place, or takes one away.
 function isprobe(c) { return c ~ /\.(route|unroute|routeWebSocket|evaluate|evaluateAll|addInitScript)$/ }
@@ -490,6 +550,7 @@ END {
   ol = length(L[NR])
   for (l = sp; l >= 0; l--) if (isunit(l) && ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1 }
   if (mode == "clean") { for (l = 1; l <= NR; l++) print L[l]; exit }
+  if (mode == "parked") { parked(); exit }
   if (mode == "calls") { for (k = 1; k <= ncalls; k++) print calls[k]; exit }
 
   for (k = 1; k <= nthen; k++) if (thens[k] in cm_l)    # .then(ok, onRejected)
