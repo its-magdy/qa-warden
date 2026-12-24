@@ -60,4 +60,12 @@ When to re-run:
 - **Hot**: site added/removed, auth provider change, env-var change, naming-convention change.
 - **Area**: planner/reviewer reports the area file is missing or stale (past its `volatility:`-tier threshold in `staleness_tiers:`); healer classified a failure as "Stale specialist context".
 
+**Exploration is read-only; you are the one who asks.** The agent signs in, reads and fills forms, but
+does not submit, create, change, cancel, delete, send or pay, and it cannot ask the user. It returns
+those steps as "Not explored". When it does, show the user the list (what each step would create,
+and whether it can be undone) and ask which to run, with `AskUserQuestion` if you have it. Running
+`/qa-warden:explore` or another command is not a yes. For each step they approve, re-invoke the agent
+with `approved: <step>`. No answer, or nobody to ask (headless): do not run any, keep the list in the
+area file, and say in your summary what was not explored.
+
 Do not write `.spec.ts` — exploration only writes under `specs/_context/`.

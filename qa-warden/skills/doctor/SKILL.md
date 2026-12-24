@@ -218,9 +218,13 @@ does not fix anything — each finding names its repair:
   `base_url_env` exactly `BASE_URL_<ID>` (`-`→`_`). ⚠️ — set that var in `.env`.
 - **Check 11 (bug Status):** add the `## Status:` marker to the named `bugs/*.md`.
 - **Check 11b (durable evidence, WARN):** an open `bugs/*.md` that cites its trace/screenshot
-  under `artifacts/test-results/…` (volatile — wiped the next time the test runs green) or a
+  under `artifacts/test-results/…` or `artifacts/*-run/…` (volatile — wiped by the next Playwright run) or a
   path that is already gone. Copy the evidence into a durable `bugs/<slug>/` folder and cite
-  that (healer HEAL03), or resolve the bug if its test is now green (HEAL04).
+  that (healer HEAL03), or, if its test is now green, ask the user whether the
+  app is fixed: only they set `fixed` (HEAL04).
+  "bug evidence committed to git" names tracked `error-context.md` copies. Failed API calls print
+  their request headers under `Call log`: list the files with `grep -rl 'Call log' bugs`; the user untracks
+  the files, and rotates a token that was pushed: it stays in the git history.
 - **Check 11c (parked marker on a resolved bug, WARN):** a live `test.fail`/`test.fixme` marker
   whose linked `bugs/*.md` is already `Status: fixed`/`reverted` — a stale marker laundering a
   resolved defect into the green roll-up. Remove the marker, or reopen the bug if it regressed

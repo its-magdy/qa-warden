@@ -14,6 +14,7 @@ Triage ONE failing test. The id is its results directory name — list them with
 
   ls artifacts/test-results/
 
+A red /qa-warden:gen run: pass the path it printed, artifacts/gen-run/<area>-<feature>/<id>.
 Several tests red with the same root cause? Use /qa-warden:batch-fix instead.
 ```
 
@@ -30,16 +31,18 @@ runs at that tier in place of the session model and cannot raise it mid-run — 
 signals for a stronger model on second re-fail and the OPERATOR re-runs it higher;
 Playwright MCP enabled) to triage
 `artifacts/test-results/$ARGUMENTS/` (the configured `outputDir` — NOT
-repo-root `test-results/`).
+repo-root `test-results/`). If the argument already starts with `artifacts/`, that is the folder:
+hand it over as it is. If the folder does not exist (a later run
+deleted it), do not guess: recreate it with `/qa-warden:run mode=single <spec>`, then heal the id that prints. If it passes, tell the user there is nothing to heal.
 
 The healer must:
 
 1. Read the trace with the first-class **`npx playwright trace`** CLI (Playwright
    1.59+) — the primary, headless/CI-safe recipe (do NOT use `npx playwright
-   show-trace`; it only opens a GUI and hangs in CI). The zip is at
-   `artifacts/test-results/$ARGUMENTS/trace.zip`. Full command sequence
-   (`trace open`/`actions`/`action`/`snapshot`) is in `healer.md` step 1; the old
-   `unzip -Z1` + `grep` + `unzip -p` extraction is only the **fallback** when
+   show-trace`; it only opens a GUI and hangs in CI). The zip is
+   `trace.zip` in that folder. Full command sequence
+   (`trace open`/`actions`/`action`/`snapshot`) is in `healer.md` step 1; the
+   `unzip -p … | jq` extraction is only the **fallback** when
    `npx playwright trace` is unavailable on the install.
 2. Read the failing `.spec.ts` and pre-failure DOM snapshot.
 3. **If invoked interactively** (started with `--mcp-config .mcp.explore.json`), replay via
@@ -60,10 +63,10 @@ The healer must:
    **The test stays red**, whether or not the spec documents the defect (`must_fail_when:` /
    `fail_if:` / `prompt_guardrail:`). The healer adds no `test.fail`, `test.fixme` or
    `test.skip`, in any form; if one of them is in its diff, revert it.
-7. Re-run: `npx playwright test <spec> --retries=0 --reporter=line`. Green → write
+7. Re-run: `npx playwright test <spec> --retries=0 --reporter=line --trace=on --output=artifacts/heal-run`. Green → write
    the diff as a PR comment. (`--reporter=line` is load-bearing: in CI, or with an inherited
    `QA_RUN_OF_RECORD=1`, a bare re-run fires the config's gated `json` reporter and
-   overwrites `artifacts/last-run.json` — the run-of-record `/qa-warden:report` reads; see `healer.md` step 6 / reviewer.md.)
+   overwrites `artifacts/last-run.json` — the run-of-record `/qa-warden:report` reads; see `healer.md` step 6 / reviewer.md. `--output` keeps the other red tests' traces for the next `/qa-warden:heal`.)
 
 **Hard turn budget: 14.** After 14 turns on the same failure, stop and signal that
 a stronger model is required (per the pin above, that signal is for the operator to
@@ -76,6 +79,9 @@ until the app is fixed, and which later steps go unchecked meanwhile. End with t
 the app, or, to park the test until then, reply `park bugs/<slug>.md`. Do not park it in this turn:
 running `/qa-warden:heal` is not a go-ahead. When the user replies that they want it parked, follow
 `${CLAUDE_PLUGIN_ROOT}/reference/parking.md`.
+
+**When the healer reports "not reproduced"** (the test is green without a patch), ask the user whether the app
+is fixed. Only on their yes set the bug's Status to `fixed`.
 
 **Close the sentinel loop (YOU are the orchestrator the healer hands off to).**
 If the healer returns with a sentinel under `artifacts/`, perform its action and

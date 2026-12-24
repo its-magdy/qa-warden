@@ -69,7 +69,9 @@ write a basis under an unrecognized area.
      stale (past its `volatility:`-tier threshold in `staleness_tiers:`), tell the user to run
      `/qa-warden:explore mode=area site=<id> area=<area>` first, and stop.
    - Take a live snapshot of the feature's routes to pre-fill fields, states, and
-     on-screen vocabulary — open the browser first, then navigate to each resolved route:
+     on-screen vocabulary. Read-only: ask the user before any step that would submit, create,
+     change, cancel, delete, send or pay; with no answer, skip it and log an open question.
+     Open the browser first, then navigate to each resolved route:
      ```bash
      # Resolve the URL first, in its own call — it loads .env itself and prints NAME<TAB>url.
      # Your shell has no $BASE_URL_* (RD-02), and a chained `.env` load matches no allow rule.

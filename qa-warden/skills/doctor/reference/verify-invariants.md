@@ -55,7 +55,8 @@ isolate — parse the failure attribution instead (one run, no restore step to g
 wrong). An invariant that stays INCONCLUSIVE after a narrowed probe escalates
 exactly like BLIND.
 
-**Every injection run MUST pass `--retries=0 --reporter=line`** — the
+**Every injection run MUST pass `--retries=0 --reporter=line --output=artifacts/verify-run`** —
+`--output` keeps the run from deleting the failure traces in `artifacts/test-results/`; the rest is the
 run-of-record clobber-guard (why: CLAUDE.md §Reporting pipeline). These runs are
 *deliberately red*; a bare run in a run-of-record context would record an
 injected red as the suite's run-of-record. The default read-only pass writes

@@ -36,28 +36,20 @@ Upstream skill (authoritative tool reference): https://github.com/microsoft/play
 The authoritative, always-current command list is `npx playwright-cli --help` + the installed official skill (see the intro). **Do not maintain a mirror of it here.** As orientation only, the categories you compose are session management (`open`/`close`/`-s=<name>`), navigation (`goto`/`reload`), interaction (`click`/`fill`/`select`/`upload`/…), observation (`snapshot` — the a11y tree, prefer over `eval` — plus `screenshot`/`eval`/`console`), tabs, and recording (`tracing-*`/`video-*`). Exact subcommand names, flags, and availability come from the binary — check `--help`, not this paragraph. (Note: some subcommands like `network` vary by CLI version — confirm with `--help` rather than assuming.)
 
 ## Recipe — navigate + snapshot + assert
-The canonical single-step loop for healer/generator work. This recipe encodes the *shape* of the loop (open → goto → snapshot → act on the ref); the exact subcommands/flags come from `npx playwright-cli --help` on the installed version.
+The canonical single-step loop for healer/generator work. This recipe encodes the *shape* of the loop (open → snapshot → act on the ref); the exact subcommands/flags come from `npx playwright-cli --help` on the installed version.
 
-**Bind the CLI as a shell function, not a string variable.** A `PW="npx playwright-cli"; $PW …` binding is **not shell-portable**: under **zsh** (macOS's default shell) unquoted `$PW` is NOT word-split (zsh has `SH_WORD_SPLIT` *off* by default, unlike bash), so `$PW open` tries to exec one command literally named `npx playwright-cli` → `command not found`. A function word-splits correctly in both bash and zsh:
+**One plain command per Bash call:** no variables, functions, `$( )` or pipes. They miss the allow rules, and nothing carries over to the next call anyway. The browser session does: it lives in a daemon, so repeat the same literal `-s=` name.
 ```bash
-pw() { npx playwright-cli "$@"; }                     # resolves node_modules/.bin — never bare `playwright-cli`; portable across bash+zsh
-SESSION=heal-$(uuidgen | cut -c1-8)
-pw -s=$SESSION open --browser=chromium   # `open` FIRST — snapshot needs a live page
-pw -s=$SESSION goto "$BASE_URL/checkout"  # snapshot takes NO url; you must goto first
-pw -s=$SESSION snapshot > /tmp/$SESSION.snap.yaml
-# The snapshot yields elements tagged with a volatile ref, e.g.:
-#   - button "Pay" [ref=e13] [cursor=pointer]
-# `click <target>` wants that EXACT ref (or a unique CSS selector) — NOT a
-# role-descriptor. `click 'role=button[name="Pay"]'` is REJECTED by the CLI.
-REF=$(grep -oE 'button "Pay" \[ref=(e[0-9]+)\]' /tmp/$SESSION.snap.yaml | grep -oE 'e[0-9]+' | head -1)
-pw -s=$SESSION click "$REF"
-pw -s=$SESSION screenshot --path=artifacts/$SESSION.png
-pw -s=$SESSION close
+npx playwright-cli -s=heal-checkout open "https://staging.example.com/checkout"   # FIRST: goto/snapshot exit 1 until the session is open
+npx playwright-cli -s=heal-checkout snapshot        # takes no url; read the ref from the output: button "Pay" [ref=e13]
+npx playwright-cli -s=heal-checkout click e13       # that ref, a unique CSS selector, or 'role=button[name="Pay"]'
+npx playwright-cli -s=heal-checkout goto "https://staging.example.com/orders"     # later pages: a second `open` restarts the browser and drops the login
+npx playwright-cli -s=heal-checkout screenshot --filename=artifacts/heal-checkout.png
+npx playwright-cli -s=heal-checkout close
 ```
-(If you prefer a variable, quote-expand it zsh-safely — `${=PW}` forces word-splitting — but the function above is the least error-prone form.)
 **Refs (`eNN`) are volatile** — they are re-numbered on every navigation/DOM change. **Re-`snapshot` after every `goto`/`click` that changes the page** and re-read the ref; a ref cached across a nav points at nothing. To fill a field use `fill <ref> <text>` (targeted); `type <text>` types into the already-focused editable element (no target).
 
-Always pass `-s=<name>` so parallel Playwright workers do not collide on the default session. Every plugin agent drives a NAMED session (`-s=plan-<feature>`, `-s=gen-<feature>`, `-s=intake-<feature>`, `-s=audit-<ts>`, `-s=explore-<area>-<n>`) — the shared `default` session is reserved for the human. When running many sessions concurrently, also pass a distinct `--user-data-dir` per invocation (e.g. `/tmp/pw-$PW_WORKER`) to dodge [playwright-mcp #893](https://github.com/microsoft/playwright-mcp/issues/893) and orphan-process accumulation.
+Always pass `-s=<name>` so parallel Playwright workers do not collide on the default session. Every plugin agent drives a NAMED session (`-s=plan-<feature>`, `-s=gen-<feature>`, `-s=intake-<feature>`, `-s=audit-<ts>`, `-s=explore-<area>-<n>`) — the shared `default` session is reserved for the human. Sessions keep their profile in memory, so distinct names are enough to run several at once.
 
 > **The CLI ships its own authoritative tool reference** — the installed official
 > skill named in the intro above. Don't hardcode its path (it moves between
@@ -68,7 +60,7 @@ Always pass `-s=<name>` so parallel Playwright workers do not collide on the def
 ## Decision rule summary
 | Phase | Tool | Why |
 |---|---|---|
-| Planner / explorer | **CLI first** (MCP only as the planner's step-7 STOP-and-restart fallback) | needs live AX tree — `goto && snapshot` gives it |
+| Planner / explorer | **CLI first** (MCP only as the planner's step-7 STOP-and-restart fallback) | needs live AX tree — `open <url> && snapshot` gives it |
 | Generator | either (default to scaffold) | — |
 | **Healer** | **CLI** | reads trace + DOM from disk |
 | Reviewer | read-only, no browser | — |
@@ -77,10 +69,11 @@ Always pass `-s=<name>` so parallel Playwright workers do not collide on the def
 
 ## Gotchas
 - **Always `npx playwright-cli` — never bare `playwright-cli`.** The binary is a local devDependency, not on the agent shell PATH; bare invocation is `command not found (exit 127)`. This is the single most common first-run failure (see §Install & invocation).
+- **Project scripts go by relative path: `bash scripts/prod-guard.sh`, never `bash /full/path/scripts/…`.** The allow rules match only the relative form, and every Bash call starts at the project root.
 - `playwright-cli` sessions persist until `close-all` or process exit — orphan sessions leak memory; always `close` or `kill-all` at script end.
 - `snapshot` returns an a11y/ARIA tree, not full DOM. If you need DOM specifics use `eval 'document.querySelector(...).outerHTML'` sparingly.
 - **Geometry-aware AX for AI consumption (Playwright 1.60+):** when *code* (a generated test, or a healer `eval`/MCP snapshot) needs to know not just *what* an element is but *where* it sits — overlap, off-screen, covered-by — call `page.ariaSnapshot({ boxes: true })` / `locator.ariaSnapshot({ boxes: true })`. It appends each element's `[box=x,y,width,height]`, giving an agent layout without a screenshot + vision pass (which the cost rules forbid by default). Prefer this over `--caps=vision` for "is the button actually visible/clickable" questions.
-- Parallel runs without `-s=<name>` + `--user-data-dir` collide.
+- Parallel runs without `-s=<name>` collide.
 - CLI is **not** faster wall-clock than MCP on 10-step tests (MCP ~2-3× faster per test). CLI wins on token predictability and memory hygiene, not speed — see `reference/DESIGN.md` §"CLI vs MCP: why the split".
 
 ## References

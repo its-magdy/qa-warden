@@ -20,8 +20,14 @@ never carry the same number**, or the second one has no way to announce itself.
 and add the `pretest:smoke` and `posttest:smoke` scripts to `package.json`. If you armed the nightly
 workflow, resync does not touch it: see "Your CI result can change" below. `/qa-warden:run`,
 `/qa-warden:batch-fix` and doctor use the plugin's copy of the script until then. The healer and the
-hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
-a human decides" rule from the template's §"Escalation rules" into it.
+hook change with the plugin. Your `CLAUDE.md` is yours, so copy these rules from the
+template into it: "A red test stays red until a human decides" (§"Escalation rules"), **Status** and
+**Evidence** (§"Bug-report schema": an older file still tells agents to set `fixed` after a green run) and
+"Discovery is read-only in the app too" (§"Discovery rule"). Also correct two old lines: after watching
+the video delete `artifacts/review-video/`, not `artifacts/`, and `HEALER_TURN_BUDGET` does not work from `.env`.
+`--resync` also adds the new ignore rule for bug evidence to your `.gitignore`. If `/qa-warden:doctor` then
+reports "bug evidence committed to git", untrack those files and rotate any token that was pushed: ignoring
+a file does not take it out of the git history.
 
 ### A product bug stays red until you decide (#51)
 
@@ -37,6 +43,31 @@ a human decides" rule from the template's §"Escalation rules" into it.
 - **Doctor lists parked tests, `@smoke` first (new Check 11d).** A parked `@smoke` test is a warning, since
   the smoke gate passes over its bug; so is one whose tag comes from a variable ("maybe @smoke"). The
   others are listed for information.
+
+### Agent instructions that lost evidence, leaked headers or closed bugs (#54, #38, #32, #33, #34, #39)
+
+- **Bug evidence that can hold a token stays out of git.** When an API request fails at network level,
+  Playwright writes its headers into `error-context.md`, and the healer copies that file next to the bug.
+  It is now gitignored there, `/qa-warden:doctor` names copies that are already committed, and the healer is told never to quote a
+  header line in the bug file. `reports/changed.*` (from `/qa-warden:run mode=changed`) is ignored too.
+- **The healer no longer marks a bug `fixed`.** One green run is not proof. It writes `open — not reproduced on
+  <date>, needs human confirmation`, only on the bug of the test it was asked about.
+- **Healing one test keeps the evidence of the others.** Every Playwright run empties its output folder. Generator,
+  healer, verifier and reviewer runs now write to their own folder under `artifacts/`. The confirmation video is in
+  `artifacts/review-video/`; a red `/qa-warden:gen` run is healed with
+  `/qa-warden:heal artifacts/gen-run/<area>-<feature>/<id>`. Delete the video folder when you are done, not all of `artifacts/`, which holds
+  the route manifests.
+- **Exploration is read-only.** It signs in, reads and fills forms, but does not submit, create, cancel or
+  pay. It lists those steps under "Not explored" and Claude asks you before running one. With nobody to
+  ask, nothing is created.
+- **Commands in the prompts work as written** with Playwright 1.63.0 and `@playwright/cli` 0.1.17: browser
+  sessions start with `open`, `trace snapshot` takes `--phase`, `screenshot` takes `--filename`.
+- **`HEALER_TURN_BUDGET` never worked from `.env`.** Set it under `env` in `.claude/settings.local.json`.
+- **The verifier's fault probe stays in place for the whole run.** The old text said to take it out before the
+  assertion, which would make a sound check look blind.
+- **The heal-log command no longer gets denied in headless runs**, and it takes the time from the clock
+  instead of a guess. Agents call project scripts by relative path, so
+  those calls match their allow rules.
 
 ### Documentation
 

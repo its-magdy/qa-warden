@@ -1251,10 +1251,10 @@ fi
 #     the fix landed. The generator/healer author these inconsistently, so verify every bugs/*.md
 #     carries a Status marker (a `## Status` heading or a leading `Status:` line).
 # 11b. Durable-evidence reconciliation (HEAL03/HEAL04) — a filed bug OUTLIVES the run that found it,
-#      but `artifacts/test-results/<id>/` (screenshot/trace) is WIPED the next time that test runs
-#      green (preserveOutput overwrites the per-test outputDir). So an OPEN bug that cites its
-#      evidence under `artifacts/test-results/…` points reviewers at links that go dead the moment
-#      the defect is fixed — the exact orphaned-evidence trap seen in review. The healer is supposed
+#      but `artifacts/test-results/<id>/` (screenshot/trace) is WIPED by the next Playwright
+#      run of any test (it empties outputDir first). So an OPEN bug that cites its
+#      evidence under `artifacts/test-results/…` points reviewers at links that go dead on
+#      that run — the exact orphaned-evidence trap seen in review. The healer is supposed
 #      to copy evidence into a durable `bugs/<slug>/` folder and cite THAT; this is the backstop
 #      when it didn't. Also flags the "open bug but its cited path is already gone" case (dead now).
 if [ -d bugs ]; then
@@ -1278,12 +1278,18 @@ if [ -d bugs ]; then
     while read -r ev; do
       [ -z "$ev" ] && continue
       if [ ! -e "$ev" ]; then
-        echo "⚠️  dead evidence in $bf: cites '$ev' which does not exist (wiped by a later green run) — copy the trace/screenshot into bugs/$(basename "${bf%.md}")/ and cite that (HEAL03), or resolve the bug (HEAL04)"; warn=$((warn+1))
+        echo "⚠️  dead evidence in $bf: cites '$ev' which does not exist (wiped by a later run) — copy the trace/screenshot into bugs/$(basename "${bf%.md}")/ and cite that (HEAL03), or set the bug to fixed once a human confirms the fix (HEAL04)"; warn=$((warn+1))
       else
-        echo "⚠️  volatile evidence in $bf: '$ev' lives under artifacts/test-results/ — it is overwritten the next time the test runs green; copy it into a durable bugs/$(basename "${bf%.md}")/ folder and cite that (HEAL03)"; warn=$((warn+1))
+        echo "⚠️  volatile evidence in $bf: '$ev' is in a run's output folder — a later run deletes it; copy it into a durable bugs/$(basename "${bf%.md}")/ folder and cite that (HEAL03)"; warn=$((warn+1))
       fi
-    done < <(grep -oE 'artifacts/test-results/[^ )`"'"'"']+\.(png|zip|md)' "$bf" 2>/dev/null | sort -u)
+    done < <(grep -oE 'artifacts/(test-results|[a-z]+-run)/[^ )`"'"'"']+\.(png|zip|md)' "$bf" 2>/dev/null | sort -u)
   done < <(find bugs -maxdepth 1 -name '*.md' -type f 2>/dev/null)
+  # The healer's error-context.md copy can hold request headers (see templates/gitignore). Check 6b
+  # reports a missing ignore rule; a copy committed before the rule existed is only visible here.
+  tracked_ctx=$(git ls-files -- 'bugs/*/*error-context*' 2>/dev/null | tr '\n' ' ')
+  if [ -n "$tracked_ctx" ]; then
+    echo "⚠️  bug evidence committed to git: ${tracked_ctx% } — Playwright prints request headers (Authorization, seed tokens) into error-context.md when an API call fails. Look for a header line in each; run: git rm --cached <each path>, and rotate any token that was pushed"; warn=$((warn+1))
+  fi
   # A trace copied under bugs/<slug>/ is LOCAL evidence only. A Playwright trace stores the
   # browser context options (the httpCredentials password, the extraHTTPHeaders values), every
   # fill() value and the Cookie/Authorization headers in plain text. Agents name the copies

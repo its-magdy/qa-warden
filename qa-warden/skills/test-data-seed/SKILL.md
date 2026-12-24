@@ -47,7 +47,7 @@ export const test = base.extend<{}, Fixtures>({
     const email = `qa+slot${slot}-${randomUUID().slice(0, 8)}@example.test`;
     const password = randomUUID();
 
-    // API-seeded, not UI-seeded:
+    // API-seeded, not UI-seeded. `fetch`, not Playwright's `request`: see §Gotchas.
     const res = await fetch(`${process.env.API_URL}/admin/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.QA_ADMIN_TOKEN}` },
@@ -141,6 +141,7 @@ The rules above isolate *creatable* resources (a fresh user/order per worker). A
 - **Never share writeable resources across workers.** One cart, one order, one session per worker slot.
 - **Tag-delete blind spots:** cascade children the *app* created don't carry your tag; soft-delete hides rows from the cleanup query while they still hold unique keys; eventual consistency can miss just-written rows; a rate-limited API can 429 the teardown itself. Treat tag-delete as best-effort, not proof of a clean DB.
 - **Tier the accounts:** reusable per-worker IDENTITY (the account + `storageState`, seeded once and kept) vs throwaway per-test TRANSACTIONAL data (orders/uploads, created and deleted per test). Reuse identity; never reuse transactional rows.
+- **Send a secret header with `fetch`, not `request`/`APIRequestContext`.** When a call fails at network level, Playwright's error lists the request headers, so the token lands in `error-context.md`, the report and the console. A failed `fetch` names only the host.
 - **Leaks:** if teardown fails silently, tagged rows accumulate. Have the APP TEAM run a nightly `DELETE ... WHERE tag LIKE 'test-run-%' AND created_at < now()-interval '24 hours'` backstop (it needs direct DB access this toolkit deliberately disclaims), and heartbeat-monitor it — it is a backstop, not the safety net.
 - **Env variables, not hardcoded API tokens** — `QA_ADMIN_TOKEN` lives in **`.env`** (gitignored; declared in `.env.example`). `.env` is the ONLY env file anything loads: `playwright.config.ts` calls bare `dotenv.config()` and the CLAUDE.md shell loader sources `.env` alone — a token parked in `.env.test` is never loaded and every seed request goes out as `Bearer undefined`.
 
