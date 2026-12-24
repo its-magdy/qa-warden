@@ -420,7 +420,10 @@ if [ -e "$TARGET/package.json" ]; then
     attention "node is not on PATH, so package.json was not checked for the packages QA Warden needs. Install Node >=22 and re-run /qa-warden:init."
   else
     missing=$(node "$PINNED_JSON" missing "$TEMPLATES" "$TARGET"); rc=$?
-    if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 3 ]; then
+      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This project's package.json lacks packages QA Warden runs on, and they cannot be added beside what it has: %s. Make a new folder for the QA suite, e.g. qa/, open Claude Code there and run /qa-warden:init\n" "$missing" >&2
+      exit 1
+    elif [ "$rc" -ne 0 ]; then
       printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. %s\n" "${missing:-package.json could not be checked (see the error above)}. Fix it, then re-run /qa-warden:init." >&2
       exit 1
     elif [ -n "$missing" ]; then
@@ -438,8 +441,8 @@ fi
 check_own_config() {
   local config="$TARGET/playwright.config.ts" other
   if [ -e "$config" ]; then
-    # The option's value, a string or an array; ts_flat (lib/barrel.sh) drops the comments.
-    ts_flat "$config" | grep -qE 'globalSetup[[:space:]]*:[[:space:]]*(\[[^]]*|[^,]*)prod-guard' && return 0
+    # Without node the answer is unknown, and the warning is the safe one.
+    node "$PLUGIN_ROOT/lib/own-config.mjs" "$config" 2>/dev/null && return 0
     attention "playwright.config.ts is your own and does not load the production guard: 'npx playwright test' with it can run against production. Add globalSetup: './scripts/prod-guard.ts' to it (as an array beside a globalSetup you already have). QA Warden also needs the projects and reporters of the shipped config; /qa-warden:init --resync replaces yours with it and keeps a .qa-bak copy."
     return 0
   fi
@@ -504,7 +507,8 @@ fi
 # there but cannot read (another owner, a git that does not run), where `git init` would nest one too.
 outer_git() {
   local d=$TARGET
-  git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1 && return 0
+  # `true` and not the exit code: inside a bare repository git prints false and exits 0.
+  [ "$(git -C "$TARGET" rev-parse --is-inside-work-tree 2>/dev/null)" = true ] && return 0
   while [ -n "$d" ]; do
     [ -e "$d/.git" ] && return 0
     d=${d%/*}

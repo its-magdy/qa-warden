@@ -71,7 +71,7 @@ export function refuseUnsafeTargets(urls: string[] = []): void {
     throw new Error(
       `[prod-guard] REFUSING to run: QA_NON_PROD_HOSTS entry ${result.invalidHosts.join(', ')} is not a plain host name.\n` +
         'Write exact hosts separated by commas (pre-prod.acme.com,non-prod.acme.com): ' +
-        'no wildcard, scheme, port or path.',
+        'no spaces, wildcard, scheme, port or path.',
     );
   }
 

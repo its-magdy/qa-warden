@@ -1151,9 +1151,10 @@ fail=$((fail+umw_bad))
 #       suite can re-pin them — so once a project shards, the ONLY shard-safe answer is the one
 #       Check 13 still lists first, folding the contention into ONE file's serial `describe`.
 if [ -n "$TEST_FILES" ]; then
-  # Unquoted on purpose: one argument per test file, as the loops over $TEST_FILES do.
-  # shellcheck disable=SC2086
-  if ! lock_all=$(node "$(dirname "${BASH_SOURCE[0]}")/../../../lib/test-locks.mjs" $TEST_FILES 2>/dev/null); then
+  lock_all=$(printf '%s\n' "$TEST_FILES" | node "$(dirname "${BASH_SOURCE[0]}")/../../../lib/test-locks.mjs" 2>/dev/null); lock_rc=$?
+  if [ "$lock_rc" -eq 3 ]; then
+    echo "⚠️  some test files could not be read — a lock in them is not counted below"; warn=$((warn+1))
+  elif [ "$lock_rc" -ne 0 ]; then
     echo "⚠️  the test locks could not be read (is node on PATH?) — lock pairing and sharding are UNVERIFIED"; warn=$((warn+1))
   fi
   lock_sites=$(printf '%s\n' "$lock_all" | awk -F'\t' '$2 == "details" { print $1 "\t" $3 }')

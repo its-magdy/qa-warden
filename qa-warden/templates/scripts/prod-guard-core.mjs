@@ -135,12 +135,14 @@ export function nonProdHosts(list) {
   const hosts = new Set();
   /** @type {number[]} */
   const invalid = [];
-  const entries = (list ?? '').split(/[\s,]+/).filter(Boolean);
+  // Split on commas only: `a, b` is an invalid entry here because it is one for the shell layer, which
+  // sources .env and would run `b` as a command.
+  const entries = (list ?? '').split(',').filter(Boolean);
   entries.forEach((entry, i) => {
     // The same parser the screened URLs go through, so case and IDN forms compare equal. It accepts
     // more than a host (`*.acme.com`, `a@b`, `host/path`), so the entry's own shape is tested first.
     let host = '';
-    if (!/[/\\@:?#*%]/.test(entry)) {
+    if (!/[/\\@:?#*%\s]/.test(entry)) {
       try {
         host = new URL(`http://${entry}`).hostname;
       } catch {

@@ -3488,6 +3488,9 @@ stamp "$D/qa"
 check "a parent .git that git cannot read: still no nested repository" test ! -e "$D/qa/.git"
 new_dir; D=$DIR; stamp "$D"
 check "outside any repository one is created" test -d "$D/.git"
+new_dir; D=$DIR; git -C "$D" init -q --bare; mkdir "$D/qa"
+stamp "$D/qa"
+check_eq "a folder in a bare repository is in no work tree: init finishes" "0 yes" "$RC $([ -f "$D/qa/.env" ] && echo yes)"
 
 echo "  -- init: arguments it does not know"
 new_dir; D=$DIR
@@ -3522,6 +3525,13 @@ stamp "$D"
 check_eq "a package.json that is not JSON stops init too" "1" "$RC"
 check "  naming the reason" grep -qF "package.json is not valid JSON" <<<"$OUT"
 
+for theirs in '{"devDependencies":{"playwright":"^1.40.0"}}' '{"dependencies":{"zod":"^4.1.0"}}' '{"overrides":{"playwright-core":"1.50.0"}}'; do
+  printf '%s\n' "$theirs" > "$D/package.json"
+  stamp "$D"
+  check_eq "versions ours cannot sit beside ($theirs): stopped, with the folder as the only way" "1 1 0" \
+    "$RC $(grep -c 'cannot be added beside what it has' <<<"$OUT") $(grep -c 'npm pkg set' <<<"$OUT")"
+done
+
 echo "  -- init: a Playwright config of the project's own"
 own_config() { grep -cF "playwright.config.ts is your own and does not load the production guard" <<<"$OUT"; }
 new_dir; D=$DIR
@@ -3530,6 +3540,15 @@ sum=$(cksum < "$D/playwright.config.ts")
 stamp "$D"
 check_eq "a config without the guard is named, on the spot and after the done banner" "2" "$(own_config)"
 check_eq "  and never edited" "$sum" "$(cksum < "$D/playwright.config.ts")"
+for body in "{ timeout: 3 /* globalSetup: './scripts/prod-guard.ts' */ }" "{ globalSetup: './mine.ts' // was './scripts/prod-guard.ts'
+  }" "{ globalSetup: './e2e/prod-guard-disabled.ts' }" "{ metadata: { note: \"globalSetup: './scripts/prod-guard.ts'\" } }"; do
+  printf 'export default %s;\n' "$body" > "$D/playwright.config.ts"
+  stamp "$D"
+  check_eq "nor is a mention of it the guard: ${body%%$'\n'*}" "2" "$(own_config)"
+done
+printf "const globalSetup = './scripts/prod-guard.ts';\nexport default defineConfig({ testMatch: '**/*.x.ts', globalSetup });\n" > "$D/playwright.config.ts"
+stamp "$D"
+check_eq "a config that names it through a constant loads it" "0" "$(own_config)"
 for setup in "'./scripts/prod-guard.ts'" "[
     './mine.ts',
     './scripts/prod-guard.ts',
@@ -3576,6 +3595,7 @@ REFUSED   | other       | even beside a target that needs no list            | Q
 REFUSED   | other       | a suffix                                           | QA_NON_PROD_HOSTS=.acme.com BASE_URL_APP=https://staging.acme.dev
 REFUSED   | other       | a whole URL                                        | QA_NON_PROD_HOSTS=https://pre-prod.acme.com BASE_URL_APP=https://pre-prod.acme.com
 REFUSED   | other       | a port                                             | QA_NON_PROD_HOSTS=pre-prod.acme.com:443 BASE_URL_APP=https://pre-prod.acme.com
+REFUSED   | other       | another separator                                  | QA_NON_PROD_HOSTS=pre-prod.acme.com;non-prod.acme.com BASE_URL_APP=https://pre-prod.acme.com
 REFUSED   | other       | QA_ALLOW_PROD=1 does not excuse a broken list      | QA_ALLOW_PROD=1 QA_NON_PROD_HOSTS=*.acme.com BASE_URL_APP=https://staging.acme.dev
 PASS      | -           | an empty list is no list                           | QA_NON_PROD_HOSTS= BASE_URL_APP=https://staging.acme.dev
 REFUSED   | placeholder | a list does not excuse a placeholder               | QA_NON_PROD_HOSTS=staging.example.com BASE_URL_APP=https://staging.example.com
@@ -3672,19 +3692,34 @@ test('opens (the door)', { tag: ['@regression', '@site:app'], lock: 'paired' }, 
 test('second', shared, async () => {});
 test('third', { annotation: { type: 'issue', lock: 'nested-data' } }, async () => {});
 TS
+# A path with a space, quotes inside a regex inside a template, and tests under other names.
+cat > "$D/tests/shop/my flow.spec.ts" <<'TS'
+import { mergeTests } from '@playwright/test';
+import { adminTest } from '../../fixtures/test';
+const both = mergeTests(a, b);
+const base = { lock: 'spread' };
+test('one', async ({ page }) => {
+  await page.locator(`text=${name.replace(/"/g, '\\"').replace(/'/g, "\\'")}`).click();
+  if (ok) /`/.test(name);
+});
+test('two', { lock: 'paired' }, async () => {});
+both('m', { lock: 'merged' }, async () => {});
+test('s', { ...base }, async () => {});
+adminTest('a', { lock: 'admin' }, async () => {});
+TS
 cat > "$D/tests/shop/pair.spec.ts" <<'TS'
 import { test } from '../../fixtures/test';
 test.describe('pair', { lock: ["paired", 'alone'] }, () => {});
 TS
 run_doctor "$D"
 check_eq "only the real singletons are reported, each with its file" \
-  "'alone' tests/shop/pair.spec.ts 'kept-in-a-const' tests/shop/door.spec.ts " \
-  "$(sed -n "s/^❌ lock \('[^']*'\) is declared at exactly ONE site (\([^)]*\)).*/\1 \2/p" <<<"$DR_OUT" | tr '\n' ' ')"
+  "'admin' tests/shop/my flow.spec.ts 'alone' tests/shop/pair.spec.ts 'kept-in-a-const' tests/shop/door.spec.ts 'merged' tests/shop/my flow.spec.ts 'spread' tests/shop/my flow.spec.ts " \
+  "$(sed -n "s/^❌ lock \('[^']*'\) is declared at exactly ONE site (\([^)]*\)).*/\1 \2/p" <<<"$DR_OUT" | LC_ALL=C sort | tr '\n' ' ')"
 printf 'jobs:\n  t:\n    steps:\n      - run: npx playwright test --shard=1/2\n' > "$D/.github/workflows/ci.yml"
 run_doctor "$D"
 dr_has "a sharded run with locks is still reported" "shards the run"
 printf "test('data only', async () => { add({ lock: 'front-door' }); });\n" > "$D/tests/shop/door.spec.ts"
-rm "$D/tests/shop/pair.spec.ts"
+rm "$D/tests/shop/pair.spec.ts" "$D/tests/shop/my flow.spec.ts"
 run_doctor "$D"
 dr_lacks "  and with test data only, it is not" "shards the run"
 dr_lacks "  nor is any lock" "❌ lock"

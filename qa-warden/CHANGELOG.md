@@ -63,7 +63,7 @@ a human decides" rule from the template's §"Escalation rules" into it.
   Inside another git repository it creates no nested one, which broke the outer repository's
   `git add -A`. A `package.json` without `@playwright/test`, `@playwright/cli` or `dotenv` stops init
   before it writes anything, with two ways forward: a folder of its own, or one command that adds the
-  pinned versions. A Playwright config of your own that does not load the production guard is named, and
+  pinned versions (only the folder when your own versions rule that out). A Playwright config of your own that does not load the production guard is named, and
   so is a `playwright.config.js` that the new `.ts` hides. An argument it does not know, such as
   `--re-sync`, is refused (exit 2) instead of running a plain init.
 - **The shipped `package-lock.json` is now exactly what `npm install` writes** (#31), so an install does
@@ -76,7 +76,7 @@ a human decides" rule from the template's §"Escalation rules" into it.
   "rc" in `src`. Its lock check looks only at a test's details, so test data such as
   `{ lock: 'front-door' }` is no longer reported as a singleton lock.
 - **A staging host such as `pre-prod.acme.com` can be allowed by name** (#45). List it in
-  `QA_NON_PROD_HOSTS` in `.env`: exact hosts, separated by commas, no wildcards. Every other host is
+  `QA_NON_PROD_HOSTS` in `.env`: exact hosts, separated by commas, no spaces or wildcards. Every other host is
   still checked, and an entry that is not a plain host name refuses the run. Until now the only way past
   the production guard was `QA_ALLOW_PROD=1`, which turns the check off for every URL.
 - Doctor no longer reports lockfile drift after a plain `npm install`, because it compares locked
