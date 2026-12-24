@@ -92,6 +92,12 @@ couples_with:
 - <site:area action> → <other-site:area observable result>   <!-- cross-site; or: none -->
 - invariant: "<verified intra-site side effect / equality>"   <!-- e.g. "placing an order decrements product stock by qty"; or: none -->
 
+## Not explored
+<!-- Steps discovery held back because they submit, create, change, cancel, delete, send or pay.
+One line each; `none` if nothing was held back. A user can approve one, by name. -->
+
+- <step> — would <create/change what>; cleanup: <how, or: none known>
+
 ## Notes
 <!-- Auth quirks (MFA, IP block) seen during discovery; anything a future author needs.
 Keep terse. If discovery was incomplete, say so at the top with a one-line banner. -->

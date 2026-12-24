@@ -199,9 +199,9 @@ export default defineConfig({
     // FIRST-RUN REVIEW MODE: QA_KEEP_VIDEO=1 flips this to 'on', keeping the .webm
     // even when a test PASSES — so after authoring a spec a QA can watch the video
     // to confirm the test actually drives the flow the way they intended (not just
-    // "green"), then delete artifacts/ once satisfied. Kept OFF by default so the
+    // "green"), then delete artifacts/review-video/ once satisfied. Kept OFF by default so the
     // nightly/CI gate stays cheap and doesn't accumulate green-run videos:
-    //   QA_KEEP_VIDEO=1 npx playwright test tests/checkout/coupon.spec.ts
+    //   QA_KEEP_VIDEO=1 npx playwright test tests/checkout/coupon.spec.ts --output=artifacts/review-video/checkout-coupon
     video: process.env.QA_KEEP_VIDEO === '1' ? 'on' : 'retain-on-failure',
     // Freeze CSS animations/transitions so time-based motion can't flake a visual
     // diff or an auto-waiting assertion (F-013). Harmless for non-visual specs; the
