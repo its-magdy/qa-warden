@@ -98,26 +98,6 @@ covers "$abs" "$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null
 #
 # On a Write the "before" is the file already on disk — a full-file overwrite of an existing spec
 # is exactly how an assertion disappears without an Edit ever being issued.
-#
-# whole_text <before|after> — prints that version of the file, or fails when old_string is absent.
-# The tool reads CRLF as LF and matches a straight quote against a curly one, so this does too.
-# One call per version: splitting both out of one string with ${x%%...} takes bash 3.2 seconds on
-# a 100 KB file, and a hook that hits its timeout lets the edit through.
-whole_text() {
-  { printf '%s\n' "$input"; jq -Rs . < "$abs"; } | jq -ers --arg want "$1" '
-    def lf: split("\r\n") | join("\n");
-    def straight: gsub("[\u2018\u2019]"; "\u0027") | gsub("[\u201c\u201d]"; "\"");
-    .[0].tool_input as $t | (.[1] | lf) as $f
-    | (($t.old_string // "") | lf) as $o | (($t.new_string // "") | lf) as $n
-    | ( if ($f | split($o) | length) > 1 then [$f, $o, $n]
-        elif ($f | straight | split($o | straight) | length) > 1
-          then [($f | straight), ($o | straight), ($n | straight)]
-        else empty end )
-    | . as [$f, $o, $n] | ($f | split($o)) as $p
-    | if $want == "before" then $f
-      elif $t.replace_all == true then ($p | join($n))
-      else $p[0] + $n + ($p[1:] | join($o)) end' 2>/dev/null
-}
 frag_before=''; frag_after=''; before=''; after=''
 if [ "$tool" = "Write" ]; then
   [ -f "$abs" ] || exit 0
@@ -129,7 +109,7 @@ else
   frag_after=$(printf '%s' "$input"  | jq -r '.tool_input.new_string // empty' 2>/dev/null)
   [ -n "$frag_before" ] || exit 0
   if [ -f "$abs" ]; then
-    { before=$(whole_text before) && after=$(whole_text after); } || { before=''; after=''; }
+    { before=$(hook_whole_text "$input" "$abs" before) && after=$(hook_whole_text "$input" "$abs" after); } || { before=''; after=''; }
   fi
 fi
 
@@ -141,7 +121,8 @@ fi
 # "the same assertion":
 #
 #   healer    the argument of expect(...) is masked, so the LOCATOR is not part of the identity.
-#             Re-pointing a locator is the healer's job.
+#             Re-pointing a locator is the healer's job. An expect…() helper also takes the
+#             expected value, so of its arguments only the locators are masked.
 #   verifier  nothing is masked. The verifier may not touch any part of an expect, the callback of
 #             expect(...).toPass() and expect.poll(...) included, except to put a probe in or out.
 #
@@ -160,7 +141,6 @@ scan() {
     | LC_ALL=C sort -t "$TAB" -k1,1 -k2,2 -k3,3 -k4,4n
 }
 clean() { LC_ALL=C awk -v mode=clean -f "$SCAN"; }
-readable() { tr '\004\005\006\007' ' \t, '; }     # the scanner's stand-ins inside string literals
 
 # compare <before> <after> <mask> <ctx> — prints `L <statement>` for an assertion that is gone and
 # `N <statement> <kind>` for one that something new now stands in front of.
@@ -213,7 +193,7 @@ if [ "${abs%.oracle.ts}" != "$abs" ]; then
   if [ -n "$before" ]; then b=$before; a=$after; else b=$frag_before; a=$frag_after; fi
   b=$(printf '%s\n' "$b" | oracle_lines) || exit 0
   a=$(printf '%s\n' "$a" | oracle_lines) || exit 0
-  lost=$(LC_ALL=C comm -23 <(printf '%s\n' "$b") <(printf '%s\n' "$a") | readable)
+  lost=$(LC_ALL=C comm -23 <(printf '%s\n' "$b") <(printf '%s\n' "$a") | hook_readable)
   rule="${abs##*/} is the spec's oracle module (agents/generator.md F-33): it pins the expected
 values the spec's assertions import. Changing or removing one changes what every test that
 imports it proves, without touching a single expect(...) line. That is the canonical
@@ -246,7 +226,7 @@ if [ "${abs%.oracle.ts}" = "$abs" ]; then
   mask=0; [ "$agent" = "healer" ] && mask=1
   if [ -n "$before" ]; then diff=$(compare "$before" "$after" "$mask" 1) || exit 0
   else diff=$(compare "$frag_before" "$frag_after" "$mask" 0) || exit 0; fi
-  lost=$(printf '%s\n' "$diff" | awk -F "$TAB" '$1 == "L" { print $2 }' | readable)
+  lost=$(printf '%s\n' "$diff" | awk -F "$TAB" '$1 == "L" { print $2 }' | hook_readable)
   neutral=$(printf '%s\n' "$diff" | awk -F "$TAB" '
     BEGIN {
       why["cond"]     = "now runs only on a condition (if / else / loop / switch / catch)"
@@ -256,7 +236,7 @@ if [ "${abs%.oracle.ts}" = "$abs" ]; then
       why["skip"]     = "its test is now skipped or parked in a form your rules do not sanction"
       why["always"]   = "its test is now skipped or parked unconditionally"
     }
-    $1 == "N" { print $2 "\n    -> " why[$3] }' | readable)
+    $1 == "N" { print $2 "\n    -> " why[$3] }' | hook_readable)
 fi
 
 # --- healer-only: no NEWLY INTRODUCED network stub or fake clock ----------------------

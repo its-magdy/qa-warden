@@ -11,8 +11,10 @@
 #   -v mode=calls    print one line per network-stub or fake-clock call: `.route(`, `.clock.runFor`, and per
 #                    test.fail / fixme / skip, called or only named: `marker test.fail`
 #   -v mode=parked   print one line per parked test or group, for doctor Check 11d (see parked())
+#   -v mode=lint     print one line per construct spec-lint.sh bans (see lint())
 #   -v mode=assert   print the records described below, tab-separated
-#        -v mask=1   replace the argument of expect(...) with `#` (the healer may re-point a locator)
+#        -v mask=1   replace the argument of expect(...) with `#` (the healer may re-point a locator);
+#                    of an expect…() helper, only its locators (see firstarg())
 #        -v ctx=1    also print the context counts and the per-test records
 #        -v agent=…  healer | verifier — only the verifier has a parking marker of its own (step 8b)
 #
@@ -123,6 +125,7 @@ function member() { if (chain ~ /\.clock\.[A-Za-z]+$/) { m = chain; sub(/^.*\.cl
 function timeoutkey(   up, c, u) {
   if (typ[sp] != "{" || K[id[sp]] != "obj" || !(pt == "{" || pt == ",") || typ[sp - 1] != "(") return
   up = id[sp - 1]; c = C[up]
+  if (up in helper) { u = un[unitlevel()]; tmo[sp] = ++nuid; addrange(u, "t", nuid); return }
   if (c !~ /(^|\.)expect(\.(soft|poll))?\(\)(\.not)?\.(toBe(Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|toContain(Class|Text)|toHave(Accessible(Description|ErrorMessage|Name)|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Value|Values)|toMatchAriaSnapshot|toPass)$/ && c !~ /(^|\.)expect\.poll$/) return
   if (c ~ /toHaveJSProperty$/ && ncm[up] < 2) return
   u = un[unitlevel()]; tmo[sp] = ++nuid; addrange(u, "t", nuid)
@@ -133,6 +136,7 @@ function word(w, nextc,   dotted) {
   dotted = (pt == ".")
   if (dotted) chain = chain "." w
   else {
+    chl = NR; chc = ol + 1                                     # where this chain starts
     if (pt == "as" && lastw == "test") custom[w] = 1            # import { test as scenario }
     chain = (w in custom) ? "test" : w
     # Is this chain a statement of its own, so that nothing awaits or returns its promise?
@@ -156,6 +160,18 @@ function word(w, nextc,   dotted) {
   pt = w; ptk = w ~ /^[0-9]/ ? "n" : "w"
 }
 
+# Inside an expect…() helper call the healer may still re-point a locator, whichever argument it is:
+# page.getByRole('row').filter({…}).nth(2) is one range, from the start of the chain to its last
+# locator method. What follows it (.textContent()) and everything else is compared.
+function locatorchain(uid, head,   l, r) {
+  for (l = sp - 1; l > 0 && !(id[l] in helper); l--) if (typ[l] == "{" && K[id[l]] != "obj") return
+  if (l <= 0) return
+  if (head ~ /\(\)\.(getBy[A-Z][A-Za-z]*|locator|frameLocator|contentFrame|first|last|nth|filter|and|or|describe)$/ && (lastcall in lr)) { lr[uid] = lr[lastcall]; return }
+  # Arrays have a filter too; a locator's takes an options object.
+  if (head !~ /\.(getBy[A-Z][A-Za-z]*|locator|frameLocator|first|last|nth)$/ && !(head ~ /\.filter$/ && substr(line, i + 1) ~ /^[ \t]*\{/)) return
+  r = ++nuid; addrange(helper[id[l]], "m", r); S_L[r] = chl; S_C[r] = chc; lr[uid] = r
+}
+
 function openparen(   u, uid, isexp, head) {
   begin("p", "(")
   head = (ptk == "w" || (ptk == "p" && pt == ")")) ? chain : ""
@@ -173,7 +189,8 @@ function openparen(   u, uid, isexp, head) {
     if (head ~ /\.(route|routeFromHAR|routeWebSocket)$/) { m = head; sub(/^.*\./, ".", m); calls[++ncalls] = m "(" }
     # const scenario = test.extend({…}): scenario is a test function from here on.
     if (eqname != "" && (head ~ /(^|\.)mergeTests$/ || (head ~ /\.extend$/ && istest(substr(head, 1, length(head) - 7))))) custom[eqname] = 1
-    emit("("); uid = push("(", "call"); C[uid] = head
+    if (head == "") { chl = NR; chc = ol + 1 }
+    emit("("); uid = push("(", "call"); C[uid] = head; cs_l[uid] = chl; cs_c[uid] = chc
     # f(…).then(…).catch(…): each call knows the one before it in the chain.
     if (head ~ /\(\)/) before[uid] = lastcall
     if (head ~ /\(\)\.catch$/) for (u = uid; u in before; u = before[u]) swallow[before[u]] = 1
@@ -181,8 +198,12 @@ function openparen(   u, uid, isexp, head) {
     if (loose && head ~ /(^|\.)(step|all)$/) floating[uid] = 1
     if (isexp) expects[uid] = 1
     S_L[uid] = NR; S_C[uid] = ol + 1
-    if (isexp && mask && head !~ /expect\.(not\.)?(any|anything|stringContaining|stringMatching|objectContaining|arrayContaining|arrayOf|closeTo)$/)
+    # Playwright's own expect takes the actual value and a message; a helper also takes the expected one.
+    if (isexp && mask && head !~ /(^|\.)expect(\.|$)/) { helper[uid] = u; addrange(u, "h", uid) }
+    else if (isexp && mask && head !~ /expect\.(not\.)?(any|anything|stringContaining|stringMatching|objectContaining|arrayContaining|arrayOf|closeTo)$/)
       addrange(u, "m", uid)
+    if (mask) locatorchain(uid, head)
+    if (mode == "lint") lintcall(uid, head)
     if (ismarker(head)) mk[++nmk] = uid
     if (istest(head)) tests[++nt] = uid
   }
@@ -194,7 +215,10 @@ function closeparen(   uid) {
   if (typ[sp] == "(") {
     uid = id[sp]; pop()
     if (K[uid] == "hdr") { pend = H[uid]; pendelse = 0 }
-    else { chain = C[uid] "()"; mseq[uid] = ++seq; lastcall = uid }
+    else {
+      chain = C[uid] "()"; mseq[uid] = ++seq; lastcall = uid; chl = cs_l[uid]; chc = cs_c[uid]
+      if (uid in lr) { E_L[lr[uid]] = NR; E_C[lr[uid]] = ol + 2 }
+    }
   }
   emit(")"); pt = ")"; ptk = "p"
 }
@@ -256,7 +280,8 @@ function punct(c) {
   if (c == "{") { openbrace(); return }
   if (c == "}") { closebrace(); return }
   if (c == "[") {
-    begin("p", "["); emit("["); uid0 = push("[", "arr"); idx[uid0] = chain
+    begin("p", "["); if (chain == "" && pt != "]") { chl = NR; chc = ol + 1 }
+    emit("["); uid0 = push("[", "arr"); idx[uid0] = chain; cs_l[uid0] = chl; cs_c[uid0] = chc
     pt = "["; ptk = "p"; chain = ""; return
   }
   if (c == "]") {
@@ -264,7 +289,7 @@ function punct(c) {
     while (typ[sp] == "1") { boundary(sp); pop() }
     chain = ""
     if (typ[sp] == "[") {
-      boundary(sp); uid0 = id[sp]; pop(); emit("]")
+      boundary(sp); uid0 = id[sp]; pop(); emit("]"); chl = cs_l[uid0]; chc = cs_c[uid0]
       # test['skip'](…) is test.skip(…)
       if (ptk == "s" && brlit != "" && idx[uid0] != "") { chain = idx[uid0] "." brlit; member(); markerref(); pt = brlit; ptk = "w"; return }
     } else emit("]")
@@ -284,9 +309,74 @@ function punct(c) {
   }
   begin("p", c); emit(c)
   if (c == "*" && pt == "function") { sgen[sp] = 1; return }
-  if (c == "=") eqname = (ptk == "w") ? pt : ""
+  if (c == "=") { eqname = (ptk == "w") ? pt : ""; if (eqname != "") nset[eqname]++ }
   pt = c; ptk = "p"
   if (c != ".") chain = ""
+}
+
+# --- mode=lint --------------------------------------------------------------------------
+# `// reviewer-skip-check-9: bugs/<slug>.md` (agents/reviewer.md, "Escape hatch"). It covers the
+# statement it stands on, or the one right below when the comment has the line to itself.
+function waiver(t,   n, p) {
+  if (mode != "lint") return
+  while (match(t, /reviewer-skip-check-[0-9]+:[ \t]*bugs\/[A-Za-z0-9_.\/-]+\.md/)) {
+    n = substr(t, RSTART + 20, RLENGTH - 20); t = substr(t, RSTART + RLENGTH)
+    p = n; sub(/:.*$/, "", n); sub(/^[0-9]+:[ \t]*/, "", p)
+    if (p !~ /\.\./) W[n, NR] = p
+  }
+}
+function carrywaiver(code, src,   k, n) {
+  for (k = 1; k <= 4; k++) {
+    n = lintcheck[k]
+    if (code !~ /[^ \t]/) {
+      if ((n, NR) in W) above[n] = W[n, NR]
+      else if (src !~ /[^ \t]/) above[n] = ""
+    } else { if (above[n] != "" && !((n, NR) in W)) W[n, NR] = above[n]; above[n] = "" }
+  }
+}
+function flag(check, key, l, u) { nv++; v_c[nv] = check; v_k[nv] = quoted(key); v_l[nv] = l; v_u[nv] = u }
+# Elements no getBy… factory can reach, named by tag alone or with its own attributes.
+function bareelement(s) { return s ~ /^(iframe|canvas|meta)([.#][A-Za-z0-9_-]+|\[[^]]*\])*$/ }
+# Calls whose string is text to show or to compare, not an instruction to Playwright.
+function takestext(c) { return istest(c) || isdesc(c) || c ~ /(^|\.)(step|getBy[A-Z][A-Za-z]*|to[A-Z][A-Za-z]*)$/ }
+function lintstring(s,   l, c, u) {
+  u = un[unitlevel()]
+  for (l = sp; l > 0 && typ[l] == "{" && K[id[l]] == "obj"; l--) ;
+  c = typ[l] == "(" ? C[id[l]] : ""
+  if (typ[sp] == "(" && c ~ /\.locator$/ && !ncm[id[sp]]) { if (!bareelement(s)) flag(9, ".locator(" s ")", NR, u) }
+  else if (s ~ /^(.*>>[ \t]*)?xpath=/ && !takestext(c)) flag(9, s, NR, u)
+  if (s == "networkidle" && ((pt == ":" && lastw == "waitUntil") || !takestext(c))) flag(5, s, NR, u)
+  if (pt == "=" && eqname != "") strval[eqname] = s
+}
+function lintcall(uid, head) {
+  if (head ~ /\.(waitForTimeout|routeFromHAR|locator)$/ || head ~ /(^|\.)page\.\$\$?$/ || (head ~ /\.only$/ && (istest(head) || isdesc(head))) || head ~ /(^|\.)expect\(\)(\.not)?\.(toBe|toEqual|toStrictEqual)[A-Za-z]*$/) {
+    lcall[++nlc] = uid; l_u[nlc] = un[unitlevel()]
+  }
+}
+# One line per banned construct: <reviewer check> <what it is> <bugs/ file of its waiver|-> <line>.
+# The second field leaves out the code around it, so spec-lint.sh can tell an old one from a new one.
+function lint(   k, m, c, a, w, u) {
+  for (k = 1; k <= nlc; k++) {
+    m = lcall[k]; c = C[m]; u = l_u[k]; sub(/^.*\./, "", c)
+    a = (m in E_L) ? trim(text(S_L[m], S_C[m], E_L[m], E_C[m])) : ""
+    if (c == "waitForTimeout") flag(5, c "(" a ")", S_L[m], u)
+    else if (c == "routeFromHAR") flag(11, c "(" a ")", S_L[m], u)
+    else if (c == "only") flag(11, C[m], S_L[m], u)
+    else if (c ~ /^\$/) flag(9, "page." c "(" a ")", S_L[m], u)
+    else if (c == "locator") {                              # const ROW = '.row'; page.locator(ROW)
+      if ((a in strval) && nset[a] == 1 && !bareelement(strval[a])) flag(9, ".locator(" strval[a] ")", S_L[m], u)
+    } else if ((m in before) && (before[m] in E_L)) {
+      w = before[m]; w = trim(text(S_L[w], S_C[w], E_L[w], E_C[w]))
+      if (w ~ /^(true|false|-?[0-9]+)$/) flag(1, "expect(" w ")." c "(" a ")", S_L[m], u)
+    }
+  }
+  for (k = 1; k <= nv; k++) {
+    c = v_c[k]; u = v_u[k]; w = "-"
+    if ((c, v_l[k]) in W) w = W[c, v_l[k]]
+    else if ((c, u_sl[u]) in W) w = W[c, u_sl[u]]
+    else if ((c, u_el[u]) in W) w = W[c, u_el[u]]
+    print c "\t" v_k[k] "\t" w "\t" trim(L[v_l[k]])
+  }
 }
 
 function regexok() {
@@ -312,6 +402,7 @@ BEGIN {
   for (i = 1; i <= n; i++) opword[ws[i]] = 1
   n = split("instanceof in of as satisfies else catch finally", ws, " ")
   for (i = 1; i <= n; i++) contword[ws[i]] = 1
+  split("1 5 9 11", lintcheck, " ")                         # the reviewer checks spec-lint.sh denies on
   SQ = sprintf("%c", 39); BT = sprintf("%c", 96); DQ = "\""
   sp = 0; id[0] = 0; typ[0] = "{"; K[0] = "base"; ust[0] = 0; st = 0; pt = ""; ptk = "p"; pend = ""
 }
@@ -334,8 +425,8 @@ BEGIN {
     }
     if (c == " " || c == "\t") { emit(c); i++; continue }
     d = substr(line, i, 2)
-    if (d == "//") break
-    if (d == "/*") { st = 4; i += 2; continue }
+    if (d == "//") { waiver(substr(line, i)); break }
+    if (d == "/*") { waiver(substr(line, i)); st = 4; i += 2; continue }
     if (c ~ /[A-Za-z0-9_$]/) {
       rest = substr(line, i); match(rest, /^[A-Za-z0-9_$]+/)
       w = substr(rest, 1, RLENGTH); i += RLENGTH
@@ -352,10 +443,15 @@ BEGIN {
       # { 'timeout': 5000 } is the same option as { timeout: 5000 }.
       begin("s", c)
       if (substr(line, i + 1, j - i - 1) == "timeout" && substr(line, j + 1) ~ /^[ \t]*:/) timeoutkey()
+      if (mode == "lint") lintstring(substr(line, i + 1, j - i - 1))
       brlit = (pt == "[") ? substr(line, i + 1, j - i - 1) : ""
       emit(quoted(substr(line, i, j - i + 1))); i = j + 1; pt = "str"; ptk = "s"; continue
     }
-    if (c == BT) { begin("p", c); emit(c); push(BT, "tpl"); st = 3; i++; continue }
+    if (c == BT) {
+      begin("p", c)
+      if (mode == "lint") { rest = substr(line, i + 1); p = index(rest, BT); lintstring(p ? substr(rest, 1, p - 1) : rest) }
+      emit(c); push(BT, "tpl"); st = 3; i++; continue
+    }
     if (c == "/" && regexok()) {
       p = regexlen(substr(line, i))
       if (p) { begin("s", c); emit(quoted(substr(line, i, p))); i += p; pt = "re"; ptk = "s"; chain = ""; continue }
@@ -367,6 +463,7 @@ BEGIN {
   }
   if (st == 3) out = out "\007"                      # a line break inside a template is part of it
   L[NR] = out
+  if (mode == "lint") carrywaiver(out, line)
 }
 
 # --- reading the results -------------------------------------------------------------
@@ -403,25 +500,58 @@ function constreturns(uid,   f, k, n, r, t) {
   return sub(/^(async )?\([^)]*\) ?=> ?/, "", t) && isliteral(t)
 }
 
-function statement(u,   k, uid, l, c, s, el, ec, a) {
-  l = u_sl[u]; c = u_sc[u]; s = ""
-  for (k = 1; k <= nr[u]; k++) {
+function isbefore(l1, c1, l2, c2) { return l1 < l2 || (l1 == l2 && c1 < c2) }
+# The names a spec imports from its oracle module: import { TOTAL } from './cart.oracle'.
+function oraclenames(   u, t, n, w, j) {
+  for (u = 1; u <= nun; u++) if (!u_in[u] && substr(L[u_sl[u]], u_sc[u], 6) == "import") {
+    t = trim(text(u_sl[u], u_sc[u], u_el[u], u_ec[u]))
+    if (!sub(/from ?['"][^'"]*oracle(\.[a-z]+)?['"].*$/, "", t)) continue
+    n = split(t, w, /[^A-Za-z0-9_$]+/)
+    for (j = 2; j <= n; j++) if (w[j] != "" && w[j] != "type" && w[j] != "as") oname[w[j]] = 1
+  }
+}
+# The first argument of an expect…() helper, its locators already `#`. Usually it is the locator, also
+# when it is only a name (checkout.total), so it is masked. But checkout.expectTotal(154) takes the
+# expected value there, so what cannot be a locator is kept and compared: a literal, a template, an
+# object, arithmetic, a name from the oracle module or one that calls itself expected….
+function firstarg(a,   t, n, w, j) {
+  a = trim(a); t = a; gsub(/[{} \002,]/, "", t)
+  if (t == "" || t == "#") return "#"
+  if (a ~ /^[-'"`\/{0-9]/) return a
+  t = a; gsub(/\\./, "", t); gsub(/'[^']*'|"[^"]*"|`[^`$]*`/, "0", t); gsub(/#/, "loc", t)
+  if (isliteral(t)) return a
+  n = split(t, w, /[^A-Za-z0-9_$]+/)
+  for (j = 1; j <= n; j++) if ((w[j] in oname) || w[j] ~ /^(expected|EXPECTED)|[oO]racle|ORACLE/) return a
+  while (gsub(/\([^()]*\)|\[[^][]*\]/, "", t)) ;
+  return t ~ /[-+*\/%]/ ? a : "#"
+}
+# The text of unit u from (l, c) to (zl, zc) with its ranges, from the k-th on, replaced.
+function render(u, k, l, c, zl, zc,   uid, s, el, ec, a) {
+  s = ""
+  for (; k <= nr[u]; k++) {
     uid = r_u[u, k]
-    if (S_L[uid] < l || (S_L[uid] == l && S_C[uid] < c)) continue          # inside a range already cut
+    if (isbefore(S_L[uid], S_C[uid], l, c)) continue                       # inside a range already cut
+    if (!isbefore(S_L[uid], S_C[uid], zl, zc)) continue
     s = s text(l, c, S_L[uid], S_C[uid])
     if (uid in E_L) { el = E_L[uid]; ec = E_C[uid] } else { el = u_el[u]; ec = u_ec[u] }
     if (r_k[u, k] == "b") s = s "~"                     # a nested { block }: its assertions have records of their own
     else if (r_k[u, k] == "t") s = s "\002"
-    else {
+    else if (r_k[u, k] == "h") {
+      if (uid in cm_l) { el = cm_l[uid]; ec = cm_c[uid] }
+      s = s firstarg(render(u, k + 1, S_L[uid], S_C[uid], el, ec))
+    } else {
       # expect('A').toHaveText('A') can never fail: a literal argument is not a re-pointed locator.
       a = (uid in E_L) ? trim(text(S_L[uid], S_C[uid], el, ec)) : ""
-      # Only for expect itself: loginPage.expectClosed() has no actual to replace.
       s = s ((uid in E_L) && C[uid] ~ /(^|\.)expect(\.(soft|poll))?$/ && isliteral(a) ? "#literal" : "#")
       if (C[uid] ~ /expect\.poll$/ && (a = constreturns(uid))) s = s "returns " a " literal"
     }
     l = el; c = ec
   }
-  s = s text(l, c, u_el[u], u_ec[u])
+  return s text(l, c, zl, zc)
+}
+
+function statement(u,   s) {
+  s = render(u, 1, u_sl[u], u_sc[u], u_el[u], u_ec[u])
   # A dropped `timeout` option leaves nothing behind: not a comma, not an empty { }.
   gsub(/\002[ \t]*,[ \t]*/, "\002", s); gsub(/,[ \t]*\002/, "\002", s)
   gsub(/,[ \t]*\{[ \t]*\002[ \t]*\}/, "", s); gsub(/\([ \t]*\{[ \t]*\002[ \t]*\}[ \t]*,?[ \t]*\)/, "()", s)
@@ -551,6 +681,7 @@ END {
   for (l = sp; l >= 0; l--) if (isunit(l) && ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1 }
   if (mode == "clean") { for (l = 1; l <= NR; l++) print L[l]; exit }
   if (mode == "parked") { parked(); exit }
+  if (mode == "lint") { lint(); exit }
   if (mode == "calls") { for (k = 1; k <= ncalls; k++) print calls[k]; exit }
 
   for (k = 1; k <= nthen; k++) if (thens[k] in cm_l)    # .then(ok, onRejected)
@@ -560,6 +691,7 @@ END {
     if (t == "" || t ~ /^(await )?[A-Za-z_$.()]+\.(route|unroute|routeWebSocket|evaluate|evaluateAll|addInitScript)\(/) continue
     rid[u] = u_in[u]; rseq[u] = 0; order[++nrec] = u
   }
+  if (mask) oraclenames()
   if (ctx) {
     readmarkers()
     nt2 = 0
