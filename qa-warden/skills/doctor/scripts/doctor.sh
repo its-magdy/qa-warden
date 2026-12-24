@@ -1278,7 +1278,7 @@ if [ -d bugs ]; then
     while read -r ev; do
       [ -z "$ev" ] && continue
       if [ ! -e "$ev" ]; then
-        echo "⚠️  dead evidence in $bf: cites '$ev' which does not exist (wiped by a later green run) — copy the trace/screenshot into bugs/$(basename "${bf%.md}")/ and cite that (HEAL03), or resolve the bug (HEAL04)"; warn=$((warn+1))
+        echo "⚠️  dead evidence in $bf: cites '$ev' which does not exist (wiped by a later green run) — copy the trace/screenshot into bugs/$(basename "${bf%.md}")/ and cite that (HEAL03), or set the bug to fixed once a human confirms the fix (HEAL04)"; warn=$((warn+1))
       else
         echo "⚠️  volatile evidence in $bf: '$ev' lives under artifacts/test-results/ — it is overwritten the next time the test runs green; copy it into a durable bugs/$(basename "${bf%.md}")/ folder and cite that (HEAL03)"; warn=$((warn+1))
       fi

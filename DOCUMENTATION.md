@@ -478,8 +478,8 @@ Reads the trace under `artifacts/test-results/<id>/`, classifies the failure int
 **one of 10 buckets**, and patches minimally *or* files a bug and reverts. When it files a
 bug it **copies the trace/screenshot into a durable `bugs/<slug>/` folder** and cites that —
 not the volatile `test-results/<id>/` paths, which the next green run overwrites (HEAL03) — and
-when it finds an already-green test whose bug is still `open`, it **reconciles the bug to `fixed`**
-(HEAL04). `/qa-warden:doctor` Check 11b backstops both — and **Check 11c** cross-checks every parked `test.fail`/`test.fixme` marker in `tests/` against its linked bug's `Status`, flagging a live marker on a `fixed`/`reverted` bug (a resolved defect laundered green). This is what forces marker cleanup, since the P-14 conditional park self-neutralizes silently when the app is fixed. **Check 11d** lists every parked test, `@smoke` first:
+when it finds an already-green test whose bug is still `open`, it **notes "not reproduced, needs human confirmation"**
+and leaves the bug open (HEAL04). `/qa-warden:doctor` Check 11b backstops both — and **Check 11c** cross-checks every parked `test.fail`/`test.fixme` marker in `tests/` against its linked bug's `Status`, flagging a live marker on a `fixed`/`reverted` bug (a resolved defect laundered green). This is what forces marker cleanup, since the P-14 conditional park self-neutralizes silently when the app is fixed. **Check 11d** lists every parked test, `@smoke` first:
 
 | # | Bucket | Action |
 |---|---|---|

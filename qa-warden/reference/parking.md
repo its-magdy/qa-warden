@@ -46,7 +46,7 @@ file level or in a page object: it parks the other tests too.
 
 ## Taking it out
 
-When the bug is fixed, remove the marker and set the bug's Status to `fixed`. A conditional marker goes
+When the user confirms the bug is fixed, remove the marker and set the bug's Status to `fixed`. A conditional marker goes
 quiet by itself once the app is right, so nothing goes red to remind you: `/qa-warden:doctor` lists every
 parked test (Check 11d, `@smoke` first) and warns when its bug is already resolved (Check 11c).
 

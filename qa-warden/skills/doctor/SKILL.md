@@ -220,7 +220,8 @@ does not fix anything — each finding names its repair:
 - **Check 11b (durable evidence, WARN):** an open `bugs/*.md` that cites its trace/screenshot
   under `artifacts/test-results/…` (volatile — wiped the next time the test runs green) or a
   path that is already gone. Copy the evidence into a durable `bugs/<slug>/` folder and cite
-  that (healer HEAL03), or resolve the bug if its test is now green (HEAL04).
+  that (healer HEAL03), or, if its test is now green, ask the user whether the
+  app is fixed: only they set `fixed` (HEAL04).
   "bug evidence committed to git" names tracked `error-context.md` copies. Look for request headers
   without printing their values (`grep -rliE 'authorization:|cookie:|token:' bugs`); the user untracks
   the files, and rotates a token that was pushed: it stays in the git history.
