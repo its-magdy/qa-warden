@@ -60,7 +60,7 @@ Neither can make an unrelated correct edit unblockable over something that was a
 file: both compare the whole file before the edit with the whole file after it, so only a difference
 counts. For `spec-lint.sh` that means a banned construct is denied when it occurs more often after
 the write than before it. An old CSS locator on the edited line passes; a second copy of it, a new
-selector in its place or a longer sleep does not.
+selector in its place or a sleep of another length does not.
 
 ### What `spec-lint.sh` lets through
 
@@ -72,7 +72,9 @@ selector in its place or a longer sleep does not.
   `agents/reviewer.md` names no such exception, so expect the reviewer to ask for a waiver.
 - **`page.locator(x)`**, unless `x` is a name this file only ever sets to raw CSS (`const ROW = '.row'`,
   a class field, an object key). The hook cannot tell a Locator from a selector defined elsewhere.
-- **A file with a line over 20,000 characters.** It is not scanned: macOS awk would need too long.
+  Neither can it follow `locator(SELECTORS[0])`, `locator(css('.x'))` or a concatenation of names.
+- **A file with a line over 20,000 characters**, or several nearly as long. It is not scanned: macOS awk
+  would need too long.
 - **Text that only names a banned word**: a test title, `getByText('networkidle')`, an expected string.
 
 ### Why the whole file
@@ -237,5 +239,6 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   a false deny costs a handoff sentence while a false allow costs the moat. For the same reason the
   healer is denied when it re-points a helper's second or later argument that is a plain name or a
   string (`expectSame(cart.total, cart.due)`, `expectAmount(page, 'total', 154)`), or widens a timeout
-  passed as a bare number: only a call such as `page.getByTestId(…)` shows a locator, and only
+  passed as a bare number, or re-points a page-object locator inside a one-line callback there
+  (`() => report.export.click()`): only a call such as `page.getByTestId(…)` shows a locator, and only
   `{ timeout: … }` shows a timeout.

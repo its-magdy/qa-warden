@@ -95,7 +95,14 @@ test('b', async () => { const sel = '.b'; await page.locator(sel).click(); });"
 lint allow "a Locator parameter named like a text"        "test('a', async ({ page }) => { const row = 'Tea'; await page.getByText(row).click(); });
 const inner = (page: Page, row: Locator) => page.getByRole('table').locator(row);"
 lint allow "a Locator parameter named like a selector"    "const row = '.x'; const inner = (page: Page, row: Locator) => page.getByRole('table').locator(row);"
-lint allow "a one-line 30 KB fixture is not scanned"      "export const F = '$(printf '%030000d' 0)';"
+lint allow "a one-line 30 KB fixture is not scanned"      "export const F = '$(printf '%030000d' 0)';
+await page.waitForTimeout(500);"
+lint deny  "…a line of 10 KB is"                          "export const F = '$(printf '%010000d' 0)';
+await page.waitForTimeout(500);"
+lint deny  "…with a quoted object key"                    "const S = { 'row': '.row' };
+await page.locator(S.row).click();"
+lint deny  "…with a cast"                                 "const ROW = '.row';
+await page.locator(ROW as string).click();"
 lint deny  "raw CSS in one arm of a ternary"             "await page.locator(wide ? '.a' : row).click();"
 lint deny  "raw CSS off a semantic factory"              "await page.getByRole('row').locator('.price').click();"
 lint deny  "raw CSS, wrapped by Prettier"                "await page.getByRole('row').locator(
@@ -129,7 +136,8 @@ run $SL deny  "an old CSS locator re-pointed to new CSS" "$(main $L ".legacy" ".
 run $SL deny  "a sleep made longer"                      "$(main $L "500" "5000")"
 run $SL deny  "a Write that adds one to the old ones"    "$(write $L "$LEGACY
 test.only('y', async () => {});")"
-run $SL deny  "replace_all writes a second one"          "$(main $L "getByRole('status')" "locator('.s')" | jq -c '.tool_input.replace_all=true')"
+printf '%s\n' "page.locator('.s'); page.getByText('a'); page.getByText('a');" > "$P/tests/auth/all2.spec.ts"
+run $SL deny  "replace_all writes a second one"          "$(main tests/auth/all2.spec.ts "page.getByText('a')" "page.locator('.s')" | jq -c '.tool_input.replace_all=true')"
 printf '%s\n' "// await page.waitForTimeout(500);" > "$P/tests/auth/off.spec.ts"
 run $SL deny  "uncommenting a sleep"                     "$(main tests/auth/off.spec.ts "// await" "await")"
 
@@ -150,6 +158,11 @@ $CSS"
 lint deny  "it covers one statement, not the next one"   "$W9
 $CSS
 await page.locator('.y').click();"
+NS="await page.locator('.x').click()"
+printf '%s\n' "await page.getByText('a').click()" "$W9" "$NS" "await page.getByText('b').click()" "$NS $W9" > "$P/tests/auth/nosemi9.spec.ts"
+run $SL deny  "no semicolons: not the statement above it"  "$(main tests/auth/nosemi9.spec.ts "getByText('a')" "locator('.new')")"
+run $SL deny  "  …nor above a waiver at the line's end"    "$(main tests/auth/nosemi9.spec.ts "getByText('b')" "locator('.new')")"
+run $SL allow "  …and it still covers its own"             "$(main tests/auth/nosemi9.spec.ts "getByText('a')" "getByText('c')")"
 lint deny  "a blank line in between"                     "$W9
 
 $CSS"
@@ -622,6 +635,7 @@ run $AC allow "helper: Prettier wraps it"                          "$(edit heale
 disk tests/auth/wrap.spec.ts "import * as O from './cart.oracle';
 async function expectAmount(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); }
 class Cart { async expectTotal(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); } }
+const helpers = { async expectSum(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); } };
 test('x', async ({ page }) => {
   await expectRow(cart.row, { name: 'Tea', qty: 2 });
   await expectBetween(cart.sum, [54.4, 54.5]);
@@ -658,6 +672,7 @@ run $AC allow "helper: the same, beside the expected value"        "$(edit heale
 run $AC deny  "helper: another oracle value inside String()"       "$(edit healer $WR "String(O.SUM)" "String(O.OTHER)")"
 run $AC deny  "helper: its callback returns a constant"            "$(edit healer $WR "return cart.total.textContent();" "return '5';")"
 run $AC allow "helper: its definition takes a timeout"             "$(edit healer $WR "function expectAmount(loc: Locator, amount: number)" "function expectAmount(loc: Locator, amount: number, timeout = 15_000)")"
+run $AC allow "helper: so does an object method's"                 "$(edit healer $WR "expectSum(loc: Locator, amount: number)" "expectSum(loc: Locator, amount: number, timeout = 15_000)")"
 run $AC allow "helper: so does a method's"                         "$(edit healer $WR "expectTotal(loc: Locator, amount: number)" "expectTotal(loc: Locator, amount: number, timeout = 15_000)")"
 run $AC deny  "verifier: a helper's locator is not its to change"  "$(edit verifier $AM "(totalDue, oracle.totalDue)" "(page.getByTestId('total-due'), oracle.totalDue)")"
 one poll "  await expect.poll(async () => {

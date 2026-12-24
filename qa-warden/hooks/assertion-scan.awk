@@ -54,7 +54,7 @@ function pop() { if (!sp) return; E_L[id[sp]] = NR; E_C[id[sp]] = ol + 1; sp-- }
 function isunit(l) { return l == 0 || typ[l] == "1" || typ[l] == "[" || (typ[l] == "{" && K[id[l]] != "obj") }
 function unitlevel(   l) { l = sp; while (!isunit(l)) l--; return l }
 function boundary(l) {
-  if (ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1 }
+  if (ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1; u_tl[un[l]] = tl }
   ust[l] = 0; sfn[l] = 0; sgen[l] = 0; scl[l] = 0
 }
 # Statement over: close the unit, and every braceless `if (x) stmt` body that ends with it.
@@ -93,7 +93,8 @@ function begin(k, t,   l) {
   l = unitlevel(); fresh = !ust[l]
   if (!ust[l]) { ust[l] = 1; un[l] = ++nun; u_in[nun] = id[l]; u_sl[nun] = NR; u_sc[nun] = ol + 1 }
 }
-function emit(s) { out = out s; ol += length(s) }
+# tl: the line of the last token. Without semicolons a statement only ends where the next one starts.
+function emit(s) { out = out s; ol += length(s); if (s != " " && s != "\t") tl = NR }
 
 function istest(c)  { return c ~ /(^|\.)([A-Za-z_$]*[tT]est|it|setup)(\.(only|skip|fixme|fail|slow))*$/ }
 function isdesc(c)  { return c ~ /(^|\.)describe(\.(only|skip|fixme|serial|parallel))*$/ }
@@ -136,7 +137,8 @@ function word(w, nextc,   dotted) {
   dotted = (pt == ".")
   if (dotted) chain = chain "." w
   else {
-    indef = (pt == "function")                                 # function expectTotal(…) {…}
+    # A definition, not a call: function expectTotal(…) {…}, or a method of a class, object or type.
+    indef = pt == "function" || (typ[sp] == "{" && ((K[id[sp]] == "class" && pt != "=") || (K[id[sp]] == "obj" && (pt == "{" || pt == "," || pt == ";" || pt == "async"))))
     chl = NR; chc = ol + 1                                     # where this chain starts
     if (pt == "as" && lastw == "test") custom[w] = 1            # import { test as scenario }
     chain = (w in custom) ? "test" : w
@@ -201,7 +203,7 @@ function openparen(   u, uid, isexp, head) {
     if (isexp) expects[uid] = 1
     S_L[uid] = NR; S_C[uid] = ol + 1
     # Playwright's own expect takes the actual value and a message; a helper also takes the expected one.
-    if (isexp && mask && head !~ /(^|\.)expect(\.|$)/ && !indef && !(typ[sp - 1] == "{" && K[id[sp - 1]] == "class" && eqname == "")) { helper[uid] = u; addrange(u, "h", uid) }
+    if (isexp && mask && head !~ /(^|\.)expect(\.|$)/ && !indef) { helper[uid] = u; addrange(u, "h", uid) }
     else if (isexp && mask && head !~ /expect\.(not\.)?(any|anything|stringContaining|stringMatching|objectContaining|arrayContaining|arrayOf|closeTo)$/)
       addrange(u, "m", uid)
     if (mask) locatorchain(uid, head)
@@ -311,7 +313,7 @@ function punct(c) {
   }
   begin("p", c); emit(c)
   if (c == "*" && pt == "function") { sgen[sp] = 1; return }
-  if (c == ":") colname = (ptk == "w") ? pt : ""
+  if (c == ":") colname = (ptk == "w") ? pt : (ptk == "s") ? laststr : ""
   # const TOTAL: string = … names TOTAL, not string.
   if (c == "=") { eqname = (ptk != "w") ? "" : (pt == "string" && colname != "") ? colname : pt; if (eqname != "") nset[eqname]++ }
   pt = c; ptk = "p"
@@ -381,6 +383,7 @@ function lint(   k, m, c, a, w, u) {
     else if (c ~ /^\$/) flag(9, "page." c "(" a ")", S_L[m], u)
     else if (c == "locator") {
       if (m in cm_l) a = trim(text(S_L[m], S_C[m], cm_l[m], cm_c[m]))
+      sub(/ as (string|const)$/, "", a); sub(/!$/, "", a)
       if (a ~ /^[A-Za-z0-9_$.]+$/) {
         sub(/^.*\./, "", a)
         if (ncss[a] && ncss[a] == nset[a]) flag(9, ".locator(" a ")", S_L[m], u)
@@ -394,7 +397,7 @@ function lint(   k, m, c, a, w, u) {
     c = v_c[k]; u = v_u[k]; w = "-"
     if ((c, v_l[k]) in W) w = W[c, v_l[k]]
     else if ((c, u_sl[u]) in W) w = W[c, u_sl[u]]
-    else if ((c, u_el[u]) in W) w = W[c, u_el[u]]
+    else if ((c, u_tl[u]) in W) w = W[c, u_tl[u]]
     print c "\t" v_k[k] "\t" w "\t" trim(L[v_l[k]])
   }
 }
@@ -466,7 +469,7 @@ BEGIN {
       # { 'timeout': 5000 } is the same option as { timeout: 5000 }.
       begin("s", c)
       if (substr(line, i + 1, j - i - 1) == "timeout" && substr(line, j + 1) ~ /^[ \t]*:/) timeoutkey()
-      if (mode == "lint") lintstring(substr(line, i + 1, j - i - 1))
+      if (mode == "lint") { laststr = substr(line, i + 1, j - i - 1); lintstring(laststr) }
       brlit = (pt == "[") ? substr(line, i + 1, j - i - 1) : ""
       emit(quoted(substr(line, i, j - i + 1))); i = j + 1; pt = "str"; ptk = "s"; continue
     }
@@ -714,7 +717,7 @@ function put(s, kind, n, k) {
 
 END {
   ol = length(L[NR])
-  for (l = sp; l >= 0; l--) if (isunit(l) && ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1 }
+  for (l = sp; l >= 0; l--) if (isunit(l) && ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1; u_tl[un[l]] = tl }
   if (mode == "clean") { for (l = 1; l <= NR; l++) print L[l]; exit }
   if (mode == "parked") { parked(); exit }
   if (mode == "lint") { lint(); exit }
