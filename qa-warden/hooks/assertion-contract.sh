@@ -35,175 +35,168 @@
 # step stays allowed.
 #
 # The test in both cases is SUBSET, not equality: every assertion present BEFORE the edit
-# must still be present after it. Additions pass (the reviewer's orphan-assert arm of
+# must still be present after it, and still in force - not wrapped in a try/catch or an if, not
+# behind a new early return, not commented out, not in a test the edit skips. Additions pass (the reviewer's orphan-assert arm of
 # Check 2 handles those, and denying an addition would block the healer's sanctioned
 # barrier asserts). Removals and rewrites are the weakening direction, and that is what
-# gets denied. What "the same assertion" means differs per agent — see the normaliser below.
+# gets denied. What "the same assertion" means differs per agent — see "what is compared" below.
 
 set -uo pipefail
 . "$(dirname "$0")/hook-lib.sh" || exit 0
 
 hook_escape_hatch
-hook_require_jq
-
 input=$(cat) || exit 0
 [ -n "$input" ] || exit 0
 
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
-case "$tool" in Edit|Write) : ;; *) exit 0 ;; esac
-
-# Who is writing. `agent_type` is optional in the payload — when it is absent (the main
-# thread, or a harness that stopped sending it) this hook does NOT fire. That is a real
-# limitation, stated in hooks/README.md: this layer is defence in depth for two known
-# agents, never the backstop. Strip any plugin namespace so `qa-warden:healer` and `healer` both
-# match, and lowercase so a display-name variant does not slip past.
-agent=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null | tr '[:upper:]' '[:lower:]')
-agent=${agent##*:}; agent=${agent##*/}
-case "$agent" in healer|verifier) : ;; *) exit 0 ;; esac
-
-fp=$(printf '%s' "$input"  | jq -r '.tool_input.file_path // empty' 2>/dev/null)
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
-abs=$(hook_abs_path "$fp" "$cwd") || exit 0
-
+# covers <abs path> <agent_type> — is this a file and an agent this hook has a rule for? One test,
+# used below and by hook_require_jq, so a missing jq warns about exactly the edits it left unchecked.
+#
+# Who is writing: `agent_type` is optional in the payload — when it is absent (the main thread, or a
+# harness that stopped sending it) this hook does NOT fire. That is a real limitation, stated in
+# hooks/README.md: this layer is defence in depth for two known agents, never the backstop. Strip
+# any plugin namespace so `qa-warden:healer` and `healer` both match, and lowercase so a
+# display-name variant does not slip past.
+#
 # Two file kinds carry the contract. The spec holds the expect(...) calls; the generator's
 # `tests/<area>/<feature>.oracle.ts` (generator.md F-33) holds the expected VALUES those calls
 # import: an expected total, an exact error string. Guarding only the spec left the cheapest
 # weakening open: retype `EXPECTED_TOTAL` in the oracle module and every expect that imports it
 # goes green with no assertion line touched.
-case "$abs" in *.spec.ts|*.oracle.ts) : ;; *) exit 0 ;; esac
-case "$abs" in */tests/*) : ;; *) exit 0 ;; esac
-hook_qa_root "$abs" >/dev/null || exit 0
+covers() {
+  local abs="$1"
+  agent=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  agent=${agent##*:}; agent=${agent##*/}
+  case "$agent" in healer|verifier) : ;; *) return 1 ;; esac
+  case "$abs" in *.spec.ts|*.oracle.ts) : ;; *) return 1 ;; esac
+  case "$abs" in */tests/*) : ;; *) return 1 ;; esac
+  # The verifier AUTHORS the metamorphic twins (its step 8a), so its own twin files are its to
+  # write freely. The healer still heals locators inside them, and the subset rule below is
+  # correct for that, so only the verifier is exempted here.
+  case "$abs" in *.metamorphic.spec.ts) [ "$agent" = "verifier" ] && return 1 ;; esac
+  hook_qa_root "$abs" >/dev/null
+}
+hook_require_jq "$input" assertion-contract covers
 
-# The verifier AUTHORS the metamorphic twins (its step 8a), so its own twin files are its
-# to write freely. The healer still heals locators inside them, and the subset rule below
-# is correct for that, so only the verifier is exempted here.
-case "$abs" in
-  *.metamorphic.spec.ts) [ "$agent" = "verifier" ] && exit 0 ;;
-esac
+tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
+case "$tool" in Edit|Write) : ;; *) exit 0 ;; esac
 
-# BEFORE and AFTER text. On a Write the "before" is the file already on disk — a full-file
-# overwrite of an existing spec is exactly how an assertion disappears without an Edit ever
-# being issued, so it is covered rather than waved through.
+fp=$(printf '%s' "$input"  | jq -r '.tool_input.file_path // empty' 2>/dev/null)
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+abs=$(hook_abs_path "$fp" "$cwd") || exit 0
+covers "$abs" "$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null)" || exit 0
+
+# BEFORE and AFTER text of the WHOLE FILE. An Edit carries only old_string and new_string, and
+# those can be a fragment with no `expect(` in it: `Invalid credentials` -> `Something else`
+# rewrites an assertion that neither string shows. So the replacement is applied here the way the
+# Edit tool applies it (first match, or every match with replace_all; the tool itself refuses an
+# ambiguous old_string) and the two versions of the file are compared, as for a Write.
+#
+# Only when the file does not contain old_string are the two strings compared with each other, as
+# this hook used to do for every Edit. The tool will refuse such an edit, but if a harness ever
+# matched it more loosely than this does, the old check still stands. It is not run as well as the
+# whole-file one: old_string may stop mid-statement, and half a statement reads as a rewrite.
+#
+# On a Write the "before" is the file already on disk — a full-file overwrite of an existing spec
+# is exactly how an assertion disappears without an Edit ever being issued.
+#
+# whole_text <before|after> — prints that version of the file, or fails when old_string is absent.
+# The tool reads CRLF as LF and matches a straight quote against a curly one, so this does too.
+# One call per version: splitting both out of one string with ${x%%...} takes bash 3.2 seconds on
+# a 100 KB file, and a hook that hits its timeout lets the edit through.
+whole_text() {
+  { printf '%s\n' "$input"; jq -Rs . < "$abs"; } | jq -ers --arg want "$1" '
+    def lf: split("\r\n") | join("\n");
+    def straight: gsub("[\u2018\u2019]"; "\u0027") | gsub("[\u201c\u201d]"; "\"");
+    .[0].tool_input as $t | (.[1] | lf) as $f
+    | (($t.old_string // "") | lf) as $o | (($t.new_string // "") | lf) as $n
+    | ( if ($f | split($o) | length) > 1 then [$f, $o, $n]
+        elif ($f | straight | split($o | straight) | length) > 1
+          then [($f | straight), ($o | straight), ($n | straight)]
+        else empty end )
+    | . as [$f, $o, $n] | ($f | split($o)) as $p
+    | if $want == "before" then $f
+      elif $t.replace_all == true then ($p | join($n))
+      else $p[0] + $n + ($p[1:] | join($o)) end' 2>/dev/null
+}
+frag_before=''; frag_after=''; before=''; after=''
 if [ "$tool" = "Write" ]; then
   [ -f "$abs" ] || exit 0
   before=$(cat "$abs" 2>/dev/null) || exit 0
   after=$(printf '%s' "$input" | jq -r '.tool_input.content // empty' 2>/dev/null)
+  [ -n "$before" ] || exit 0
 else
-  before=$(printf '%s' "$input" | jq -r '.tool_input.old_string // empty' 2>/dev/null)
-  after=$(printf '%s' "$input"  | jq -r '.tool_input.new_string // empty' 2>/dev/null)
+  frag_before=$(printf '%s' "$input" | jq -r '.tool_input.old_string // empty' 2>/dev/null)
+  frag_after=$(printf '%s' "$input"  | jq -r '.tool_input.new_string // empty' 2>/dev/null)
+  [ -n "$frag_before" ] || exit 0
+  if [ -f "$abs" ]; then
+    { before=$(whole_text before) && after=$(whole_text after); } || { before=''; after=''; }
+  fi
 fi
-[ -n "$before" ] || exit 0
 
-# --- the normaliser ------------------------------------------------------------------
+# --- what is compared ----------------------------------------------------------------
 #
-# Both agents are judged on the same question — "is every assertion that existed before
-# this edit still there after it?" — and differ only in what counts as "the same
-# assertion". One awk pass produces both readings.
+# assertion-scan.awk tokenises the source and prints one record per assertion; its header explains
+# the format. Both agents are judged on the same question — "is every assertion that existed
+# before this edit still there, and still in force, after it?" — and differ only in what counts as
+# "the same assertion":
 #
-#   MASK=1 (healer)   the argument of expect(...) is replaced with `#`, so the LOCATOR is
-#                     not part of the identity. Re-pointing a locator is the healer's job.
-#   MASK=0 (verifier) nothing is masked. The verifier may not touch any part of an
-#                     expect, locator and asserted value included.
+#   healer    the argument of expect(...) is masked, so the LOCATOR is not part of the identity.
+#             Re-pointing a locator is the healer's job.
+#   verifier  nothing is masked. The verifier may not touch any part of an expect, the callback of
+#             expect(...).toPass() and expect.poll(...) included, except to put a probe in or out.
 #
-# In both readings the `timeout` KEY of an options object is stripped before comparing,
-# because widening a matcher's own timeout is the sanctioned alternative to inserting a
-# sleep (healer.md step 5) and must not read as a rewrite. ONLY that key: every other
-# option changes what the assertion proves - `toBeVisible({ visible: false })` inverts it,
-# `ignoreCase`, `useInnerText`, `maxDiffPixelRatio`, `threshold` and `mask` loosen it, and a
-# locator's `{ name: 'Save' }` IS the locator. An earlier version dropped the whole `{...}`
-# and let all of those through.
+# In both readings the `timeout` option of a web-first matcher is dropped before comparing, because
+# widening it is the sanctioned alternative to a sleep (healer.md step 5), and nothing else is:
+# { visible: false } inverts, ignoreCase and maxDiffPixelRatio loosen, { name } IS the locator.
+# What survives is: which matcher is called, with what asserted literal and options — the surface
+# healer.md §"Never change the assertion contract" forbids.
 #
-# What survives masking is therefore: which matcher is called, in what order, with what
-# asserted literal and options. That is exactly the surface healer.md §"Never change the
-# assertion contract" forbids — matcher swaps and .not flips (its bullet 2) AND changed
-# strings, ranges and regexes (its bullet 1). The matcher-only version of this hook caught
-# the first and missed the second, which is the more common weakening: the app's wording
-# drifts, and the cheapest green is to retype the expected string. That is the
-# changed-text bucket — escalate to the planner, never patch.
-#
-# The unit compared is a STATEMENT, not a line. Prettier wraps a long assertion so the
-# expected value sits on its own line (`toHaveText(\n  'Order placed',\n)`) or the matcher
-# starts one (`\n  .toHaveText(...)`); read line by line, that value was never compared and
-# could be retyped freely. `statements` starts a join only on a line holding `expect(` and
-# continues it while a paren opened AT OR AFTER that expect is still open, or the next line
-# continues a `.` chain; parens are counted outside quotes and `//` comments only. Starting
-# at the expect is load-bearing: a join that followed `test('x', async () => {` would swallow
-# the whole test body, and one added line would re-chunk it and false-deny a legitimate heal. A runaway join
-# (an unclosed paren the counter misreads) is cut at 30 lines, so it degrades to dropping
-# lines, never to a hang.
-#
-# A statement whose parens still do not balance under maskexpects is DROPPED from both sides
-# rather than compared unmasked, which would false-deny a legitimate locator heal. Fail-open,
-# as everywhere here.
-statements() {
-  awk '
-    BEGIN { SQ = sprintf("%c", 39); BT = sprintf("%c", 96); DQ = "\"" }
-    function delta(s,   i, ch, q, d) {
-      d = 0; q = ""
-      for (i = 1; i <= length(s); i++) {
-        ch = substr(s, i, 1)
-        if (q != "") { if (ch == "\\") i++; else if (ch == q) q = ""; continue }
-        if (ch == SQ || ch == DQ || ch == BT) { q = ch; continue }
-        if (ch == "/" && substr(s, i + 1, 1) == "/") break
-        if (ch == "(") d++; else if (ch == ")") d--
-      }
-      return d
-    }
-    function flush() { print buf; buf = ""; n = 0; depth = 0 }
-    {
-      if (buf != "") {
-        if (depth > 0 || $0 ~ /^[ \t]*\./) {
-          buf = buf " " $0; n++; depth += delta($0)
-          if (n >= 30) flush()
-          next
-        }
-        flush()
-      }
-      if (match($0, /expect[.a-zA-Z]*\(/) > 0) { buf = $0; n = 1; depth = delta(substr($0, RSTART)); next }
-      print
-    }
-    END { if (buf != "") flush() }'
+# The unit compared is a STATEMENT, not a line, so a Prettier-wrapped value is still seen.
+SCAN="$(dirname "$0")/assertion-scan.awk"
+TAB=$(printf '\t')
+# scan <mask> <ctx> — fail-open: an awk that errors makes the caller exit 0.
+scan() {
+  LC_ALL=C awk -v mode=assert -v mask="$1" -v ctx="$2" -v agent="$agent" -f "$SCAN" \
+    | LC_ALL=C sort -t "$TAB" -k1,1 -k2,2 -k3,3 -k4,4n
 }
+clean() { LC_ALL=C awk -v mode=clean -f "$SCAN"; }
+readable() { tr '\004\005\006\007' ' \t, '; }     # the scanner's stand-ins inside string literals
 
-assertions() {
-  local mask="$1"
-  statements | awk -v mask="$mask" '
-    BEGIN { SQ = sprintf("%c", 39); BT = sprintf("%c", 96); DQ = "\"" }
-    function maskexpects(s,   out, head, rest, depth, n, ch, ok, q) {
-      out = ""
-      while (match(s, /expect[.a-zA-Z]*\(/) > 0) {
-        head = substr(s, RSTART, RLENGTH)
-        out  = out substr(s, 1, RSTART - 1) head
-        rest = substr(s, RSTART + RLENGTH)
-        depth = 1; n = 0; ok = 0; q = ""
-        while (n < length(rest)) {
-          n++; ch = substr(rest, n, 1)
-          if (q != "") { if (ch == "\\") n++; else if (ch == q) q = ""; continue }
-          if (ch == SQ || ch == DQ || ch == BT) q = ch
-          else if (ch == "(") depth++
-          else if (ch == ")") { depth--; if (depth == 0) { ok = 1; break } }
+# compare <before> <after> <mask> <ctx> — prints `L <statement>` for an assertion that is gone and
+# `N <statement> <kind>` for one that something new now stands in front of.
+#
+# The same statement can occur several times, so its counts are compared in order: the k-th
+# smallest before with the k-th smallest after. That is the same as asking whether every old
+# occurrence can be paired with one that is no worse off; extra occurrences never hurt. The scanner
+# prints a count only when it is not 0, so the missing ones are the zeros at the front.
+compare() {
+  local b a
+  b=$(printf '%s\n' "$1" | scan "$3" "$4") || return 1
+  a=$(printf '%s\n' "$2" | scan "$3" "$4") || return 1
+  LC_ALL=C awk -F "$TAB" '
+    FNR == 1 { side++ }
+    NF < 4 { next }
+    { k = $1 FS $2 FS $3 }
+    side == 1 { if ($3 == "" && !(k in nb)) order[++n] = k; nb[k]++; B[k, nb[k]] = $4 }
+    side == 2 { if ($3 != "" && !(k in na)) kinds[$1 FS $2] = kinds[$1 FS $2] FS $3; na[k]++; A[k, na[k]] = $4 }
+    END {
+      c = FS FS "count"; same = (B[c, 1] == A[c, 1])
+      for (i = 1; i <= n; i++) {
+        k = order[i]; split(k, f, FS)
+        if (f[1] == "") continue
+        # Per test: by position when the edit keeps the number of tests (a rename is then harmless),
+        # else by title, for the titles that are still there.
+        if (f[2] ~ /^#/ && !same) continue
+        if (f[2] ~ /^=/) { t = FS f[2] FS "title"; if (same || na[t] < nb[t]) continue }
+        if (na[k] < nb[k]) { print "L" FS f[1]; continue }
+        m = split(kinds[f[1] FS f[2]], w, FS)          # w[1] is empty; the rest are kinds the edit left
+        for (q = 2; q <= m; q++) {
+          c = f[1] FS f[2] FS w[q]; zb = nb[k] - nb[c]; za = na[k] - na[c]
+          for (j = za + 1; j <= nb[k]; j++)
+            if (A[c, j - za] + 0 > (j > zb ? B[c, j - zb] + 0 : 0)) { print "N" FS f[1] FS w[q]; break }
         }
-        if (!ok) return ""            # unbalanced — drop the statement
-        out = out "#)"
-        s = substr(rest, n + 1)
       }
-      return out s
-    }
-    /expect[.a-zA-Z]*\(/ {
-      line = $0
-      if (mask == 1) { line = maskexpects(line); if (line == "") next }
-      gsub(/,[ \t]*timeout[ \t]*:[ \t]*[^,})]+/, "", line)          # { a: 1, timeout: 5 } -> { a: 1 }
-      gsub(/\{[ \t]*timeout[ \t]*:[ \t]*[^,})]+,?[ \t]*/, "{", line)  # { timeout: 5, a: 1 } / { timeout: 5 }
-      gsub(/,[ \t]*\{[ \t]*\}/, "", line)                           # now-empty trailing options object
-      gsub(/\([ \t]*\{[ \t]*\}[ \t]*\)/, "()", line)                # now-empty sole options object
-      gsub(/[ \t]+/, " ", line)
-      gsub(/^ | $/, "", line)
-      gsub(/\( /, "(", line); gsub(/ \)/, ")", line)                # Prettier wrap whitespace
-      gsub(/\{ /, "{", line); gsub(/ \}/, "}", line)
-      gsub(/, ?\)/, ")", line)                                      # Prettier trailing comma
-      gsub(/\) \./, ").", line)                                     # chained .matcher on its own line
-      if (line != "") print line
-    }' | LC_ALL=C sort
+    }' <(printf '%s\n' "$b") <(printf '%s\n' "$a") | awk '!seen[$0]++'
 }
 
 # The oracle module has no expect(...) to normalise: every line of it IS contract. So the reading
@@ -212,15 +205,15 @@ assertions() {
 # rewritten. Neither agent's job ever changes one - the healer re-points locators, which live in
 # the spec and the page objects, and the verifier imports these constants, never retypes them.
 oracle_lines() {
-  awk '{ s = $0; sub(/^[ \t]+/, "", s)
-         if (s ~ /^(\/\/|\*|\/\*)/) next
-         if (match(s, /[^:]\/\/.*$/)) s = substr(s, 1, RSTART)
-         gsub(/[ \t]+$/, "", s); gsub(/[ \t]+/, " ", s)
-         if (s != "") print s }' | LC_ALL=C sort
+  clean | awk '{ gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, ""); if ($0 != "") print }' | LC_ALL=C sort
 }
 
+lost=''; neutral=''
 if [ "${abs%.oracle.ts}" != "$abs" ]; then
-  lost=$(LC_ALL=C comm -23 <(printf '%s\n' "$before" | oracle_lines) <(printf '%s\n' "$after" | oracle_lines))
+  if [ -n "$before" ]; then b=$before; a=$after; else b=$frag_before; a=$frag_after; fi
+  b=$(printf '%s\n' "$b" | oracle_lines) || exit 0
+  a=$(printf '%s\n' "$a" | oracle_lines) || exit 0
+  lost=$(LC_ALL=C comm -23 <(printf '%s\n' "$b") <(printf '%s\n' "$a") | readable)
   rule="${abs##*/} is the spec's oracle module (agents/generator.md F-33): it pins the expected
 values the spec's assertions import. Changing or removing one changes what every test that
 imports it proves, without touching a single expect(...) line. That is the canonical
@@ -230,7 +223,6 @@ If the expected value is now wrong, this is a contract-change or a product bug, 
 classify it, file bugs/<slug>.md, leave the test red, and kick the oracle back to the planner.
 Adding a new export (a constant a twin needs) stays allowed."
 elif [ "$agent" = "verifier" ]; then
-  lost=$(LC_ALL=C comm -23 <(printf '%s\n' "$before" | assertions 0) <(printf '%s\n' "$after" | assertions 0))
   rule="Hard rule 1 in agents/verifier.md — you may NOT edit any expect(...), locator, matcher or
 asserted value in the parent spec. You did not choose them, and the whole reason you exist as an
 agent separate from the generator is that you have no authorship to defend.
@@ -240,7 +232,6 @@ Hand it back instead:
   - a decorative or under-specified oracle              -> the PLANNER
 Record the invariant as BLIND and withhold the route manifest. Do not make the probe land."
 else
-  lost=$(LC_ALL=C comm -23 <(printf '%s\n' "$before" | assertions 1) <(printf '%s\n' "$after" | assertions 1))
   rule="agents/healer.md §\"Never change the assertion contract\" — you patch selectors and waits.
 Changing WHICH matcher is called (toHaveText -> toContainText, anything -> toBeVisible), flipping a
 .not, retyping an expected string, number or regex, or dropping an assertion weakens what the
@@ -251,14 +242,35 @@ assertion itself is now wrong, this is a contract-change or a product bug: class
 bugs/<slug>.md, revert, and kick the oracle back to the planner."
 fi
 
+if [ "${abs%.oracle.ts}" = "$abs" ]; then
+  mask=0; [ "$agent" = "healer" ] && mask=1
+  if [ -n "$before" ]; then diff=$(compare "$before" "$after" "$mask" 1) || exit 0
+  else diff=$(compare "$frag_before" "$frag_after" "$mask" 0) || exit 0; fi
+  lost=$(printf '%s\n' "$diff" | awk -F "$TAB" '$1 == "L" { print $2 }' | readable)
+  neutral=$(printf '%s\n' "$diff" | awk -F "$TAB" '
+    BEGIN {
+      why["cond"]     = "now runs only on a condition (if / else / loop / switch / catch)"
+      why["swallow"]  = "its failure is now swallowed (a catch, allSettled / race / any, or a step nothing awaits)"
+      why["uncalled"] = "now sits in a function that no test, hook or test.step runs"
+      why["exit"]     = "a new return / break / continue can now leave before it"
+      why["skip"]     = "its test is now skipped or parked in a form your rules do not sanction"
+      why["always"]   = "its test is now skipped or parked unconditionally"
+    }
+    $1 == "N" { print $2 "\n    -> " why[$3] }' | readable)
+fi
+
 # --- healer-only: no NEWLY INTRODUCED network stub or fake clock ----------------------
 # Counted, not merely grepped: the comparison is "more occurrences after than before", so an
 # edit inside a scenario that already carries a declared `fault:` step is untouched, and only
-# a net addition is denied. Comments are stripped first for the same reason spec-lint strips
-# them - a spec may legitimately NAME the construct in a `// covers oracle:` narration.
+# a net addition is denied. Comments are removed first: a spec may legitimately NAME the
+# construct in a `// covers oracle:` narration.
 if [ "$agent" = "healer" ]; then
-  # hook_strip_js_comments (hook-lib.sh) is the same stripper spec-lint uses.
-  n_occurrences() { printf '%s\n' "$1" | hook_strip_js_comments | grep -cE "$2" || true; }
+  # The scanner lists the calls from the code itself, so a line break, page['route'] or `?.` does
+  # not hide one and a string or a comment that names one does not count.
+  n_occurrences() {
+    printf '%s\n' "$1" | LC_ALL=C awk -v mode=calls -f "$SCAN" | grep -cE "$2" || true
+  }
+  if [ -n "$before" ]; then b_text=$before; a_text=$after; else b_text=$frag_before; a_text=$frag_after; fi
 
   # Keyed on the METHOD, not the receiver: page.route, context.route, page.context().route and
   # browserContext.route are one stub, and routeFromHAR / routeWebSocket are the same move by
@@ -278,7 +290,7 @@ if [ "$agent" = "healer" ]; then
       probe_what='a fake-clock call (clock.*)'
     fi
     re=$probe_re; what=$probe_what
-    b=$(n_occurrences "$before" "$re"); a=$(n_occurrences "$after" "$re")
+    b=$(n_occurrences "$b_text" "$re"); a=$(n_occurrences "$a_text" "$re")
     [ "${a:-0}" -gt "${b:-0}" ] || continue
     hook_deny "QA Warden - the healer tried to INTRODUCE $what (PreToolUse hook).
 
@@ -309,5 +321,30 @@ $rule
 
 If you believe this is a false positive, say so in your handoff rather than working around it;
 the operator can disable the layer for a session (hooks/README.md)."
+
+if [ -n "$neutral" ]; then
+  if [ "$agent" = "verifier" ]; then
+    park="A BLIND scenario is parked with test.fixme(true, 'bugs/<slug>.md') inside the body of that one
+test (step 8b). Any other skip, and any marker at describe or file level, is not yours to add."
+  else
+    park="A product bug is parked with test.fail(<observed> === <buggyValue>, 'bugs/<slug>.md: <why>')
+inside the body of that one test, with the assertion left intact below it; a scenario that cannot
+run at all, with test.fixme(true, 'bugs/<slug>.md') in the same place. test.skip, a marker with no
+bugs/ link, an unconditional test.fail and a marker at describe or file level are not heals."
+  fi
+  hook_deny "QA Warden — the $agent tried to neutralise an assertion (PreToolUse hook).
+
+The assertion text is unchanged, but after this edit to ${abs##*/} it can no longer fail the test
+the way it could before:
+$(printf '%s' "$neutral" | sed 's/^/    /' | head -8)
+
+A test that stays green because its assertion no longer runs is the canonical silent-false-pass.
+Keep every existing assertion unconditional. An optional step (a banner to dismiss) may be wrapped,
+as long as no assertion is inside the wrapper.
+$park
+
+If you believe this is a false positive, say so in your handoff rather than working around it;
+the operator can disable the layer for a session (hooks/README.md)."
+fi
 
 exit 0

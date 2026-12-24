@@ -121,7 +121,7 @@ If a user pasted this repo's URL and asked you to set it up or walk them through
 ### What the plugin changes in your session
 
 - **Two `PreToolUse` hooks run on every `Edit` and `Write`:**
-  - `assertion-contract.sh` stops the healer and the verifier from removing or rewriting an assertion in `tests/**/*.spec.ts` or an expected value in `tests/**/*.oracle.ts`.
+  - `assertion-contract.sh` stops the healer and the verifier from removing, rewriting or neutralising (a `try/catch`, an `if`, an early `return`, a skip) an assertion in `tests/**/*.spec.ts` or an expected value in `tests/**/*.oracle.ts`.
   - `spec-lint.sh` blocks lexical reviewer FAILs (such as `waitForTimeout`, raw CSS/XPath or `.only`) in writes to `tests/**/*.ts` and `page-objects/**/*.ts`.
   - Details: [`qa-warden/hooks/README.md`](qa-warden/hooks/README.md).
 - **Permission rules are merged into `.claude/settings.json`, not overwritten.** Your own rules and other keys stay. Where your file already sets a key the template also sets (such as your own `extraKnownMarketplaces` entries), your value wins. Without `jq`, init writes the rules to `.claude/settings.qa-suggested.json` for you to merge by hand.
@@ -416,7 +416,7 @@ Agents, skills, hooks and `reference/` update automatically with the plugin. Eve
 
 ```bash
 qa-warden/bin/qa-selfcheck                    # 15 consistency checks over the plugin's own source
-qa-warden/bin/qa-hooktest                     # 62 real payloads through the two PreToolUse hooks
+qa-warden/bin/qa-hooktest                     # 189 real payloads through the two PreToolUse hooks
 qa-warden/bin/qa-scaffoldtest                 # qa-scaffold stamp, settings merge, --resync and doctor in temp dirs, one prod-guard URL table through both guards (needs node), run.sh's run verdicts, the symlink-containment table, and doctor vs qa-selfcheck on a scratch copy of the plugin
 claude plugin validate --strict ./qa-warden   # mandatory after any frontmatter edit
 ```
@@ -425,13 +425,13 @@ Expected tail:
 
 ```
 qa-selfcheck: ✅ plugin is self-consistent — all 15 checks passed
-qa-hooktest: ✅ all 62 cases passed
-qa-scaffoldtest: ✅ all 933 cases passed
+qa-hooktest: ✅ all 189 cases passed
+qa-scaffoldtest: ✅ all 1070 cases passed
 ```
 
 CI runs `qa-scaffoldtest` and `qa-hooktest` a second time on Linux with `mawk` first on `PATH`, the
 third awk dialect (BSD awk on macOS and gawk on the Linux runner cover the other two). That run sets
-`QA_EXPECT_AWK=mawk`, which adds one case, so its tail reads 934 rather than 933.
+`QA_EXPECT_AWK=mawk`, which adds one case, so its tail reads 1071 rather than 1070.
 
 When you change `qa-warden/agents/reviewer.md`, also run the behavioural evals. They make real model calls (on 2026-09-30, about $0.4 and 2 minutes per case; all five cost $1.97), so run them per change, not per commit. Details: [`qa-warden/evals/README.md`](qa-warden/evals/README.md).
 

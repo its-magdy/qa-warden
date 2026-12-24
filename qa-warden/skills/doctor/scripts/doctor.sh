@@ -58,10 +58,19 @@ fail=0; warn=0
 #    A jq that is on PATH but cannot run (an x86-only binary on an arm64 Mac: "Bad CPU type") passes
 #    `command -v` and then makes check-last-run.sh read every run as "corrupt total=-1", which names
 #    the wrong problem. Run it once so that case gets its own line.
+#    The two write-time hooks need jq as well, and look for one on their own: every jq on PATH, then
+#    /usr/bin/jq (hook_find_jq in hooks/hook-lib.sh, sourced here so this reports what they really
+#    do). With none that runs they allow every edit, so say that the gate is off, not only that
+#    last-run.json is unreadable.
+if hooks_jq=$( . "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/hook-lib.sh" 2>/dev/null && hook_find_jq ); then
+  hooks_state="the write-time hooks still work: they use $hooks_jq"
+else
+  hooks_state="the write-time hooks are OFF: the healer's and verifier's edits to assertions are not checked, and neither are the lint rules on tests/ and page-objects/"
+fi
 if ! command -v jq >/dev/null; then
-  echo "❌ jq not installed — cannot validate last-run.json"; fail=$((fail+1))
+  echo "❌ jq not installed — cannot validate last-run.json; $hooks_state"; fail=$((fail+1))
 elif ! jq -n 1 >/dev/null 2>&1; then
-  echo "❌ jq at $(command -v jq) is installed but does not run (wrong CPU architecture?) — every last-run.json reads as corrupt until a working jq is first on PATH"; fail=$((fail+1))
+  echo "❌ jq at $(command -v jq) is installed but does not run (wrong CPU architecture?) — every last-run.json reads as corrupt until a working jq is first on PATH; $hooks_state"; fail=$((fail+1))
 fi
 
 # 0b. ripgrep (rg) is an undeclared but plugin-wide dependency — /qa-warden:retire's consumer-checks

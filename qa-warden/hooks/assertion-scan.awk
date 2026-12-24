@@ -1,0 +1,542 @@
+# assertion-scan.awk — reads one TypeScript test file (or a fragment) on stdin and prints what
+# assertion-contract.sh compares. Not a hook itself; run by that script, once for the text before
+# an edit and once for the text after it.
+#
+# It tokenises the source (comments, strings, template literals and regexes are recognised, so a
+# keyword or a paren inside one never counts) and keeps the stack of open brackets, so for every
+# assertion it knows WHICH STATEMENT it is and WHAT GOVERNS IT: an `if`, a `try` with a `catch`, a
+# function nobody is seen to call, an earlier `return`, a skip marker.
+#
+#   -v mode=clean    print the source with comments removed, one output line per input line
+#   -v mode=calls    print one line per network-stub or fake-clock call: `.route(`, `.clock.runFor`
+#   -v mode=assert   print the records described below, tab-separated
+#        -v mask=1   replace the argument of expect(...) with `#` (the healer may re-point a locator)
+#        -v ctx=1    also print the context counts and the per-test records
+#        -v agent=…  healer | verifier — decides which parking markers are sanctioned
+#
+# A RECORD is  <statement> <test> <kind> <n>.  With an empty <kind> it says the assertion is there.
+# Otherwise it says how many things of that kind stand between the assertion and failing the test
+# (no record means none):
+#   cond     if / else / for / while / do / switch, or a catch block, around it
+#   swallow  a try with a catch around it, a .catch() on a call around it, Promise.allSettled / race /
+#            any, or a test.step / Promise.all that nothing awaits
+#   uncalled functions around it that are not passed straight to test(), test.step(), a hook, …
+#   exit     a return before it (same function), a break / continue before it (same loop)
+#   skip     test.skip / fixme / fail markers over it that the agent's own rules do not sanction
+#   always   the same, when that marker is unconditional
+# An edit may lower a count and may add assertions; assertion-contract.sh denies a missing record and
+# a raised count.
+#
+# <test> is empty (the whole file), `#<n>` (the n-th test in the file) or `=<describe> > <title>`,
+# so an assertion cannot leave one test and turn up in another. The caller uses the numbers when
+# the edit keeps the number of tests, else the titles that are still there; two extra record kinds,
+# `count` and `title`, tell it which.
+#
+# Blanks and commas inside a string are printed as \004 \005 \006, so tidying the code between
+# tokens never touches a literal. The caller turns them back for display.
+#
+# POSIX awk only: it runs under BSD awk (macOS), gawk and mawk. Run it with LC_ALL=C.
+
+function push(t, k) {
+  sp++; nuid++
+  typ[sp] = t; id[sp] = nuid; K[nuid] = k; par[nuid] = id[sp - 1]
+  ust[sp] = 0; sfn[sp] = 0; sgen[sp] = 0; scl[sp] = 0; tmo[sp] = 0
+  return nuid
+}
+function pop() { if (!sp) return; E_L[id[sp]] = NR; E_C[id[sp]] = ol + 1; sp-- }
+
+# A "unit" is one statement (or one element of an array literal). These levels hold units; a call's
+# parens, an object literal and a template belong to the statement around them.
+function isunit(l) { return l == 0 || typ[l] == "1" || typ[l] == "[" || (typ[l] == "{" && K[id[l]] != "obj") }
+function unitlevel(   l) { l = sp; while (!isunit(l)) l--; return l }
+function boundary(l) {
+  if (ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1 }
+  ust[l] = 0; sfn[l] = 0; sgen[l] = 0; scl[l] = 0
+}
+# Statement over: close the unit, and every braceless `if (x) stmt` body that ends with it.
+function endstmt() {
+  while (typ[sp] == "1") { boundary(sp); pop() }
+  if (isunit(sp)) boundary(sp)
+}
+# The text of a string, template or regex, with its blanks and commas out of reach of the tidying.
+function quoted(t) { gsub(/ /, "\004", t); gsub(/\t/, "\005", t); gsub(/,/, "\006", t); return t }
+function endtimeout() { if (tmo[sp]) { E_L[tmo[sp]] = NR; E_C[tmo[sp]] = ol + 1; tmo[sp] = 0 } }
+function addrange(u, kind, uid) { nr[u]++; r_k[u, nr[u]] = kind; r_u[u, nr[u]] = uid; S_L[uid] = NR; S_C[uid] = ol + 1 }
+
+# Automatic semicolon insertion, near enough: a new line starts a new statement when the previous
+# token can end one and this token cannot continue one.
+function endsexpr() {
+  if (ptk == "s" || ptk == "n") return 1
+  if (ptk == "w") return !(pt in opword)
+  return pt == ")" || pt == "]" || pt == "}"
+}
+function startsnew(k, t) {
+  if (k == "w") return !(t in contword)
+  return k == "s" || k == "n" || t == "!" || t == "~" || t == "@"
+}
+# Called before every token that can begin or continue a statement (not for closers, `;`, `,`).
+function begin(k, t,   l) {
+  if (nl && pend == "" && isunit(sp) && typ[sp] != "[" && ust[sp] && endsexpr() && startsnew(k, t)) endstmt()
+  nl = 0
+  if (aftertry && t != "catch" && t != "finally") aftertry = 0
+  if (afterdo && t != "while" && t != "(") afterdo = 0
+  if (pend != "" && !(k == "p" && t == "{")) {
+    if (pendelse && t == "if") { pend = "" }
+    else if (pend == "if" || pend == "loop") { push("1", pend); pend = "" }
+    else pend = ""
+    pendelse = 0
+  }
+  l = unitlevel(); fresh = !ust[l]
+  if (!ust[l]) { ust[l] = 1; un[l] = ++nun; u_in[nun] = id[l]; u_sl[nun] = NR; u_sc[nun] = ol + 1 }
+}
+function emit(s) { out = out s; ol += length(s) }
+
+function istest(c)  { return c ~ /(^|\.)([A-Za-z_$]*[tT]est|it|setup)(\.(only|skip|fixme|fail|slow))*$/ }
+function isdesc(c)  { return c ~ /(^|\.)describe(\.(only|skip|fixme|serial|parallel))*$/ }
+function ishook(c)  { return c ~ /(^|\.)(beforeEach|beforeAll|afterEach|afterAll)$/ }
+function ismarker(c) {
+  return c ~ /(^|\.)([A-Za-z_$]*[tT]est|it|setup|describe|step|[A-Za-z_$]*[iI]nfo|info\(\))(\.(only|serial|parallel))*\.(skip|fixme|fail)(\.only)?$/
+}
+
+function jump(w,   l, f) {
+  # return leaves the function; break / continue leaves the nearest loop or switch.
+  f = 0
+  for (l = sp; l > 0; l--) {
+    if (K[id[l]] == "finally") swallow[TF[id[l]]] = 1
+    if (K[id[l]] == "fn") { f = id[l]; break }
+    if (w != "return" && (K[id[l]] == "loop" || (K[id[l]] == "switch" && w == "break"))) { f = id[l]; break }
+  }
+  ev_s[f, ++nev[f]] = ++seq
+  if (w == "return") ret_u[f, ++nret[f]] = un[unitlevel()]
+}
+
+# page.clock.runFor, page.clock["runFor"]
+function member() { if (chain ~ /\.clock\.[A-Za-z]+$/) { m = chain; sub(/^.*\.clock\./, ".clock.", m); calls[++ncalls] = m } }
+
+# `timeout` as a key of the options object of a web-first matcher: a range that statement() drops.
+# Not in toEqual({ timeout: 5000 }) or the value given to toHaveJSProperty: that is the expectation.
+function timeoutkey(   up, c, u) {
+  if (typ[sp] != "{" || K[id[sp]] != "obj" || !(pt == "{" || pt == ",") || typ[sp - 1] != "(") return
+  up = id[sp - 1]; c = C[up]
+  if (c !~ /(^|\.)expect(\.(soft|poll))?\(\)(\.not)?\.(toBe(Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|toContain(Class|Text)|toHave(Accessible(Description|ErrorMessage|Name)|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Value|Values)|toMatchAriaSnapshot|toPass)$/ && c !~ /(^|\.)expect\.poll$/) return
+  if (c ~ /toHaveJSProperty$/ && ncm[up] < 2) return
+  u = un[unitlevel()]; tmo[sp] = ++nuid; addrange(u, "t", nuid)
+}
+
+function word(w, nextc,   dotted) {
+  begin(w ~ /^[0-9]/ ? "n" : "w", w)
+  dotted = (pt == ".")
+  if (dotted) chain = chain "." w
+  else {
+    if (pt == "as" && lastw == "test") custom[w] = 1            # import { test as scenario }
+    chain = (w in custom) ? "test" : w
+    # Is this chain a statement of its own, so that nothing awaits or returns its promise?
+    loose = fresh || pt == "void"
+  }
+  if (dotted) member()
+  if (w == "timeout" && (nextc == ":" || nextc == "," || nextc == "}")) timeoutkey()
+  if (!dotted && nextc != ":") {
+    if (w == "else") { pend = "if"; pendelse = 1 }
+    else if (w == "do") { pend = "loop"; penddo = 1 }
+    else if (w == "try") pend = "try"
+    else if (w == "catch" && aftertry) { swallow[aftertry] = 1; ctry = aftertry; pend = "catch" }
+    else if (w == "finally" && aftertry) { hasfin[aftertry] = 1; ctry = aftertry; pend = "finally" }
+    else if (w == "return" || w == "break" || w == "continue") jump(w)
+    else if (w == "function") { sfn[sp] = 1; if (typ[sp] == "(" && (id[sp] in cm_l)) hasfn[id[sp]] = 1 }
+    else if (w == "class" || w == "interface" || w == "enum" || w == "namespace") scl[sp] = 1
+  }
+  emit(w)
+  if (w == "await" && pt == "for") return     # for await (…)
+  if (w != "as") lastw = w
+  pt = w; ptk = w ~ /^[0-9]/ ? "n" : "w"
+}
+
+function openparen(   u, uid, isexp, head) {
+  begin("p", "(")
+  head = (ptk == "w" || (ptk == "p" && pt == ")")) ? chain : ""
+  if (ptk == "w" && pt == chain && (pt == "if" || pt == "for" || pt == "while" || pt == "switch" || pt == "catch")) {
+    emit("("); uid = push("(", "hdr")
+    H[uid] = (pt == "for" || pt == "while") ? "loop" : pt
+    if (pt == "while" && afterdo) H[uid] = ""
+    afterdo = 0
+  } else {
+    isexp = (ptk == "w" && head ~ /expect[A-Za-z0-9_.$]*$/)
+    if (isexp) {
+      u = un[unitlevel()]
+      if (!(u in rid)) { rid[u] = id[sp]; rseq[u] = ++seq; order[++nrec] = u }
+    }
+    if (head ~ /\.(route|routeFromHAR|routeWebSocket)$/) { m = head; sub(/^.*\./, ".", m); calls[++ncalls] = m "(" }
+    # const scenario = test.extend({…}): scenario is a test function from here on.
+    if (eqname != "" && (head ~ /(^|\.)mergeTests$/ || (head ~ /\.extend$/ && istest(substr(head, 1, length(head) - 7))))) custom[eqname] = 1
+    emit("("); uid = push("(", "call"); C[uid] = head
+    # f(…).then(…).catch(…): each call knows the one before it in the chain.
+    if (head ~ /\(\)/) before[uid] = lastcall
+    if (head ~ /\(\)\.catch$/) for (u = uid; u in before; u = before[u]) swallow[before[u]] = 1
+    if (head ~ /\(\)\.then$/) thens[++nthen] = uid
+    if (loose && head ~ /(^|\.)(step|all)$/) floating[uid] = 1
+    if (isexp) expects[uid] = 1
+    S_L[uid] = NR; S_C[uid] = ol + 1
+    if (isexp && mask && head !~ /expect\.(not\.)?(any|anything|stringContaining|stringMatching|objectContaining|arrayContaining|arrayOf|closeTo)$/)
+      addrange(u, "m", uid)
+    if (ismarker(head)) mk[++nmk] = uid
+    if (istest(head)) tests[++nt] = uid
+  }
+  pt = "("; ptk = "p"; chain = ""
+}
+function closeparen(   uid) {
+  nl = 0; chain = ""
+  while (typ[sp] == "1") { boundary(sp); pop() }
+  if (typ[sp] == "(") {
+    uid = id[sp]; pop()
+    if (K[uid] == "hdr") { pend = H[uid]; pendelse = 0 }
+    else { chain = C[uid] "()"; mseq[uid] = ++seq; lastcall = uid }
+  }
+  emit(")"); pt = ")"; ptk = "p"
+}
+
+function openbrace(   k, uid, u, up, callp) {
+  begin("p", "{")
+  up = id[sp]; callp = 0; k = ""; istype = 0
+  if (pend != "") { k = pend; pend = ""; pendelse = 0 }
+  # function f(): { path: string } {…}: the first brace is the return type.
+  else if (sfn[sp] && (pt == ":" || pt == "<" || pt == "|" || pt == "&" || pt == ",")) istype = 1
+  else if (pt == "=>" || sfn[sp]) { k = "fn"; if (typ[sp] == "(" && K[up] == "call") callp = up }
+  else if (scl[sp]) k = "class"
+  else if (sp && K[up] == "class" && pt != "=" && pt != ":") k = "fn"
+  else if (sp && K[up] == "obj" && pt == ")") k = "fn"
+  else if (typ[sp] == "{" && K[up] == "switch" && pt == ":") k = "block"
+  else if (pt == ")" || (isunit(sp) && typ[sp] != "[" && (pt == "" || pt == ";" || pt == "{" || pt == "}"))) k = "block"
+  else k = "obj"
+  if (istype) k = "obj"
+  gen = (k == "fn" && sgen[sp])
+  u = un[unitlevel()]
+  emit("{")
+  isstmt = sfn[sp] && typ[sp] != "("
+  if (!istype) { sfn[sp] = 0; sgen[sp] = 0 }
+  uid = push("{", k)
+  if (gen) isgen[uid] = 1
+  if (k == "fn") { FP[uid] = callp; FC[uid] = callp ? C[callp] : ""; fstmt[uid] = isstmt }
+  if (k == "loop" && penddo) isdo[uid] = 1
+  penddo = 0
+  if (k == "catch" || k == "finally") TF[uid] = ctry
+  if (k != "obj") addrange(u, "b", uid)
+  pt = "{"; ptk = "p"; chain = ""
+}
+function closebrace(   uid, k, l) {
+  nl = 0; chain = ""
+  while (typ[sp] == "1") { boundary(sp); pop() }
+  if (typ[sp] == "$") { pop(); emit("}"); st = 3; return }
+  if (!sp || typ[sp] != "{") {
+    for (l = sp; l > 0 && typ[l] != "{"; l--) ;
+    # A closer with no opener: normal in a fragment, which can start mid-block. Popping the base
+    # level here would leave no unit level to find.
+    if (l == 0) { endstmt(); emit("}"); pt = "}"; ptk = "p"; return }
+    while (sp > l) { if (isunit(sp)) boundary(sp); pop() }
+  }
+  uid = id[sp]; k = K[uid]
+  endtimeout()
+  if (k != "obj") boundary(sp)
+  pop(); emit("}")
+  if (k == "try") aftertry = uid
+  else if (k == "catch") aftertry = TF[uid]
+  if (uid in isdo) afterdo = 1
+  if (k == "if" || k == "loop" || k == "switch" || k == "try" || k == "catch" || k == "finally" || k == "block" || k == "class" || (k == "fn" && fstmt[uid]))
+    endstmt()
+  pt = "}"; ptk = "p"
+}
+
+function punct(c) {
+  if (c == "(") { openparen(); return }
+  if (c == ")") { closeparen(); return }
+  if (c == "{") { openbrace(); return }
+  if (c == "}") { closebrace(); return }
+  if (c == "[") {
+    begin("p", "["); emit("["); uid0 = push("[", "arr"); idx[uid0] = chain
+    pt = "["; ptk = "p"; chain = ""; return
+  }
+  if (c == "]") {
+    nl = 0
+    while (typ[sp] == "1") { boundary(sp); pop() }
+    chain = ""
+    if (typ[sp] == "[") {
+      boundary(sp); uid0 = id[sp]; pop(); emit("]")
+      # test['skip'](…) is test.skip(…)
+      if (ptk == "s" && brlit != "" && idx[uid0] != "") { chain = idx[uid0] "." brlit; member(); pt = brlit; ptk = "w"; return }
+    } else emit("]")
+    pt = "]"; ptk = "p"; return
+  }
+  if (c == ";") {
+    nl = 0; pend = ""; pendelse = 0
+    endstmt(); eqname = ""; emit(";"); pt = ";"; ptk = "p"; chain = ""; return
+  }
+  if (c == ",") {
+    nl = 0
+    if (typ[sp] == "(") ncm[id[sp]]++
+    endtimeout()
+    if (typ[sp] == "[") boundary(sp)
+    else if (typ[sp] == "(" && !(id[sp] in cm_l)) { cm_l[id[sp]] = NR; cm_c[id[sp]] = ol + 1 }
+    emit(","); pt = ","; ptk = "p"; chain = ""; return
+  }
+  begin("p", c); emit(c)
+  if (c == "*" && pt == "function") { sgen[sp] = 1; return }
+  if (c == "=") eqname = (ptk == "w") ? pt : ""
+  pt = c; ptk = "p"
+  if (c != ".") chain = ""
+}
+
+function regexok() {
+  if (ptk == "w") return (pt in opword)
+  if (ptk == "s" || ptk == "n") return 0
+  return !(pt == ")" || pt == "]" || pt == "}")
+}
+# Length of the regex literal at the start of s (flags excluded), or 0 when it is a division.
+function regexlen(s,   i, c, cls) {
+  cls = 0
+  for (i = 2; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\\") i++
+    else if (c == "[") cls = 1
+    else if (c == "]") cls = 0
+    else if (c == "/" && !cls) return i
+  }
+  return 0
+}
+
+BEGIN {
+  n = split("await return typeof new delete void in of instanceof else do case throw yield async as extends satisfies const let var", ws, " ")
+  for (i = 1; i <= n; i++) opword[ws[i]] = 1
+  n = split("instanceof in of as satisfies else catch finally", ws, " ")
+  for (i = 1; i <= n; i++) contword[ws[i]] = 1
+  SQ = sprintf("%c", 39); BT = sprintf("%c", 96); DQ = "\""
+  sp = 0; id[0] = 0; typ[0] = "{"; K[0] = "base"; ust[0] = 0; st = 0; pt = ""; ptk = "p"; pend = ""
+}
+
+{
+  line = $0; sub(/\r$/, "", line)
+  n = length(line); i = 1; out = ""; ol = 0; nl = 1
+  while (i <= n) {
+    c = substr(line, i, 1)
+    if (st == 4) {                                   # block comment
+      p = index(substr(line, i), "*/")
+      if (!p) break
+      i += p + 1; st = 0; emit(" "); continue
+    }
+    if (st == 3) {                                   # template literal text
+      if (c == "\\") { emit(quoted(substr(line, i, 2))); i += 2; continue }
+      if (c == BT) { pop(); emit(c); i++; st = 0; pt = "str"; ptk = "s"; brlit = ""; chain = ""; continue }
+      if (c == "$" && substr(line, i + 1, 1) == "{") { emit("${"); push("$", "tpl"); st = 0; pt = "("; ptk = "p"; i += 2; continue }
+      emit(quoted(c)); i++; continue
+    }
+    if (c == " " || c == "\t") { emit(c); i++; continue }
+    d = substr(line, i, 2)
+    if (d == "//") break
+    if (d == "/*") { st = 4; i += 2; continue }
+    if (c ~ /[A-Za-z0-9_$]/) {
+      rest = substr(line, i); match(rest, /^[A-Za-z0-9_$]+/)
+      w = substr(rest, 1, RLENGTH); i += RLENGTH
+      rest = substr(rest, RLENGTH + 1); sub(/^[ \t]+/, "", rest)
+      word(w, substr(rest, 1, 1)); continue
+    }
+    if (c == SQ || c == DQ) {
+      for (j = i + 1; j <= n; j++) {
+        e = substr(line, j, 1)
+        if (e == "\\") j++
+        else if (e == c) break
+      }
+      if (j > n) j = n
+      # { 'timeout': 5000 } is the same option as { timeout: 5000 }.
+      begin("s", c)
+      if (substr(line, i + 1, j - i - 1) == "timeout" && substr(line, j + 1) ~ /^[ \t]*:/) timeoutkey()
+      brlit = (pt == "[") ? substr(line, i + 1, j - i - 1) : ""
+      emit(quoted(substr(line, i, j - i + 1))); i = j + 1; pt = "str"; ptk = "s"; continue
+    }
+    if (c == BT) { begin("p", c); emit(c); push(BT, "tpl"); st = 3; i++; continue }
+    if (c == "/" && regexok()) {
+      p = regexlen(substr(line, i))
+      if (p) { begin("s", c); emit(quoted(substr(line, i, p))); i += p; pt = "re"; ptk = "s"; chain = ""; continue }
+    }
+    if (d == "=>") { if (typ[sp] == "(" && (id[sp] in cm_l)) hasfn[id[sp]] = 1; begin("p", d); emit(d); i += 2; pt = d; ptk = "p"; chain = ""; continue }
+    if (d == "?." && substr(line, i + 2, 1) !~ /[0-9]/) { emit(d); i += 2; nl = 0; if (substr(line, i, 1) != "(") { pt = "."; ptk = "p" } continue }
+    if (substr(line, i, 3) == "...") { begin("p", ","); emit("..."); i += 3; pt = ","; ptk = "p"; chain = ""; continue }
+    punct(c); i++
+  }
+  if (st == 3) out = out "\007"                      # a line break inside a template is part of it
+  L[NR] = out
+}
+
+# --- reading the results -------------------------------------------------------------
+function text(l1, c1, l2, c2,   s, l) {
+  if (l1 > l2 || (l1 == l2 && c1 >= c2)) return ""
+  if (l1 == l2) return substr(L[l1], c1, c2 - c1)
+  s = substr(L[l1], c1)
+  for (l = l1 + 1; l < l2; l++) s = s " " L[l]
+  return s " " substr(L[l2], 1, c2 - 1)
+}
+function trim(s) { gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+# Nothing but literals: no name is left once strings, numbers, keys and type words are taken out.
+function isliteral(s) {
+  gsub(/\\./, "", s)
+  gsub(/'[^']*'|"[^"]*"|`[^`$]*`/, "0", s)
+  gsub(/[A-Za-z_$][A-Za-z0-9_$]*[ ]*:/, "", s)
+  gsub(/0[xXoObB][0-9a-fA-F_]+n?|[0-9][0-9_.]*([eE][-+]?[0-9]+)?n?/, "", s)
+  s = " " s " "; gsub(/[^A-Za-z0-9_$]/, "  ", s)
+  gsub(/ (true|false|null|undefined|NaN|Infinity|as|satisfies|const|string|number|boolean|any|unknown|never|void|typeof|new|String|Number|Boolean) /, " ", s)
+  return s !~ /[A-Za-z_$]/
+}
+# How many constants does the callback of expect.poll(…) return?
+function constreturns(uid,   f, k, n, r, t) {
+  n = 0
+  for (f = uid + 1; f <= nuid; f++) if (K[f] == "fn" && FP[f] == uid) {
+    for (k = 1; k <= nret[f]; k++) {
+      r = ret_u[f, k]; t = trim(text(u_sl[r], u_sc[r], u_el[r], u_ec[r]))
+      if (sub(/^.*return /, "", t) && isliteral(t)) n++
+    }
+    return n
+  }
+  t = trim(text(S_L[uid], S_C[uid], E_L[uid], E_C[uid]))
+  if (uid in cm_l) t = trim(text(S_L[uid], S_C[uid], cm_l[uid], cm_c[uid]))
+  return sub(/^(async )?\([^)]*\) ?=> ?/, "", t) && isliteral(t)
+}
+
+function statement(u,   k, uid, l, c, s, el, ec, a) {
+  l = u_sl[u]; c = u_sc[u]; s = ""
+  for (k = 1; k <= nr[u]; k++) {
+    uid = r_u[u, k]
+    if (S_L[uid] < l || (S_L[uid] == l && S_C[uid] < c)) continue          # inside a range already cut
+    s = s text(l, c, S_L[uid], S_C[uid])
+    if (uid in E_L) { el = E_L[uid]; ec = E_C[uid] } else { el = u_el[u]; ec = u_ec[u] }
+    if (r_k[u, k] == "b") s = s "~"                     # a nested { block }: its assertions have records of their own
+    else if (r_k[u, k] == "t") s = s "\002"
+    else {
+      # expect('A').toHaveText('A') can never fail: a literal argument is not a re-pointed locator.
+      a = (uid in E_L) ? trim(text(S_L[uid], S_C[uid], el, ec)) : ""
+      # Only for expect itself: loginPage.expectClosed() has no actual to replace.
+      s = s ((uid in E_L) && C[uid] ~ /(^|\.)expect(\.(soft|poll))?$/ && isliteral(a) ? "#literal" : "#")
+      if (C[uid] ~ /expect\.poll$/ && (a = constreturns(uid))) s = s "returns " a " literal"
+    }
+    l = el; c = ec
+  }
+  s = s text(l, c, u_el[u], u_ec[u])
+  # A dropped `timeout` option leaves nothing behind: not a comma, not an empty { }.
+  gsub(/\002[ \t]*,[ \t]*/, "\002", s); gsub(/,[ \t]*\002/, "\002", s)
+  gsub(/,[ \t]*\{[ \t]*\002[ \t]*\}/, "", s); gsub(/\([ \t]*\{[ \t]*\002[ \t]*\}[ \t]*,?[ \t]*\)/, "()", s)
+  gsub(/\002/, "", s)
+  s = trim(s)
+  # What Prettier adds or removes when it re-wraps a line.
+  gsub(/\( /, "(", s); gsub(/ \)/, ")", s); gsub(/\{ /, "{", s); gsub(/ \}/, "}", s)
+  gsub(/, ?\)/, ")", s); gsub(/\) \./, ").", s)
+  return s
+}
+
+# Is this function run by whoever it is handed to?
+function runs(f,   c, p) {
+  c = FC[f]
+  if (f in isgen) return 0                              # the runner gets a generator object back
+  if (istest(c) || isdesc(c) || ishook(c) || c ~ /(^|\.)step$/ || c ~ /(^|\.)expect\.poll$/) return 1
+  if (c ~ /(^|\.)expect(\.soft)?$/) {                 # expect(async () => {…}).toPass()
+    p = FP[f]
+    return (p in E_L) && text(E_L[p], E_C[p], E_L[p] + 2, 1) ~ /^\)[ \t]*\.toPass[ \t]*\(/
+  }
+  return 0
+}
+
+function readmarkers(   k, m, f, a, b, op, body, ok) {
+  for (k = 1; k <= nmk; k++) {
+    m = mk[k]
+    if (!(m in E_L)) continue
+    if (m in cm_l) {
+      a = trim(text(S_L[m], S_C[m], cm_l[m], cm_c[m])); b = trim(text(cm_l[m], cm_c[m] + 1, E_L[m], E_C[m]))
+    } else { a = trim(text(S_L[m], S_C[m], E_L[m], E_C[m])); b = "" }
+    # test.skip('title', fn) declares a test and governs what is inside it. test.skip('reason') is a
+    # marker: at run time any truthy first argument skips.
+    if (a ~ /^['"`]/ && (m in hasfn)) continue
+    # Which tests does it govern? In a test body, that test from here on. In a describe, a hook or
+    # at file level, every test of the group.
+    body = 0
+    for (f = par[m]; f; f = par[f]) if (K[f] == "fn") {
+      if (istest(FC[f])) { body = 1; break }
+      if (isdesc(FC[f])) break
+    }
+    op = C[m]; sub(/\.only$/, "", op); sub(/^.*\./, "", op)
+    ok = body && b ~ /^['"`]bugs\// && ((op == "fixme" && a == "true") || (agent == "healer" && op == "fail" && a != "" && !isliteral(a)))
+    if (ok) continue
+    sk_s[f, ++nsk[f]] = body ? mseq[m] : 0
+    sk_a[f, nsk[f]] = (a == "" || a ~ /^(true|!0|[1-9][0-9]*)$/ || a ~ /^['"`]/)
+  }
+}
+
+# A call that puts a step-8b probe in place, or takes one away.
+function isprobe(c) { return c ~ /\.(route|unroute|routeWebSocket|evaluate|evaluateAll|addInitScript)$/ }
+# The verifier may not touch any part of an expect, and the body of expect(async () => {…}).toPass()
+# or expect.poll(…) is part of it. Its statements get a record each, the probe's own excepted.
+function incallback(u,   a, hit) {
+  if (u in rid) return 0
+  hit = 0
+  for (a = u_in[u]; a; a = par[a]) {
+    if (K[a] != "call") continue
+    if (isprobe(C[a])) return 0
+    if (a in expects) hit = 1
+  }
+  return hit
+}
+
+function put(s, kind, n, k) {
+  if (kind != "" && !n) return
+  print s "\t\t" kind "\t" n
+  if (r_n[k]) { print s "\t#" r_n[k] "\t" kind "\t" n; print s "\t=" r_t[k] "\t" kind "\t" n }
+}
+
+END {
+  ol = length(L[NR])
+  for (l = sp; l >= 0; l--) if (isunit(l) && ust[l]) { u_el[un[l]] = NR; u_ec[un[l]] = ol + 1 }
+  if (mode == "clean") { for (l = 1; l <= NR; l++) print L[l]; exit }
+  if (mode == "calls") { for (k = 1; k <= ncalls; k++) print calls[k]; exit }
+
+  for (k = 1; k <= nthen; k++) if (thens[k] in cm_l)    # .then(ok, onRejected)
+    for (u = thens[k]; u in before; u = before[u]) swallow[before[u]] = 1
+  if (!mask) for (u = 1; u <= nun; u++) if (incallback(u)) {
+    t = trim(text(u_sl[u], u_sc[u], u_el[u], u_ec[u]))
+    if (t == "" || t ~ /^(await )?[A-Za-z_$.()]+\.(route|unroute|routeWebSocket|evaluate|evaluateAll|addInitScript)\(/) continue
+    rid[u] = u_in[u]; rseq[u] = 0; order[++nrec] = u
+  }
+  if (ctx) {
+    readmarkers()
+    nt2 = 0
+    for (k = 1; k <= nt; k++) {
+      t = tests[k]
+      if (!(t in cm_l)) continue                       # test() with one argument declares nothing
+      a = trim(text(S_L[t], S_C[t], cm_l[t], cm_c[t]))
+      for (u = par[t]; u; u = par[u]) if (K[u] == "call" && isdesc(C[u]) && (u in cm_l))
+        a = trim(text(S_L[u], S_C[u], cm_l[u], cm_c[u])) " > " a
+      title[t] = a; number[t] = ++nt2
+      print "\t=" a "\ttitle\t0"
+    }
+    print "\t\tcount\t" nt2
+  }
+  for (k = 1; k <= nrec; k++) {
+    u = order[k]; s = statement(u)
+    if (s == "") continue
+    if (!ctx) { put(s, "", 0, k); continue }
+    cond = swal = unc = ex = skp = alw = 0
+    a = rid[u]
+    while (1) {
+      if (a) {
+        kd = K[a]
+        if (kd == "if" || kd == "loop" || kd == "switch" || kd == "catch") cond++
+        else if (kd == "try" && ((a in swallow) || !(a in hasfin))) swal++   # no catch and no finally: half an edit
+        else if (kd == "fn" && !runs(a)) unc++
+        else if (kd == "call") {
+          if ((a in swallow) || (a in floating) || C[a] ~ /(^|\.)(allSettled|race|any)$/) swal++
+          if (C[a] ~ /\.(skip|fixme|fail)$/) { skp++; alw++ }
+          if (!r_n[k] && (a in title)) { r_t[k] = title[a]; r_n[k] = number[a] }
+        }
+      }
+      for (j = 1; j <= nev[a]; j++) if (ev_s[a, j] < rseq[u]) ex++
+      for (j = 1; j <= nsk[a]; j++) if (sk_s[a, j] < rseq[u]) { skp++; alw += sk_a[a, j] }
+      if (!a) break
+      a = par[a]
+    }
+    put(s, "", 0, k); put(s, "cond", cond, k); put(s, "swallow", swal, k); put(s, "uncalled", unc, k)
+    put(s, "exit", ex, k); put(s, "skip", skp, k); put(s, "always", alw, k)
+  }
+}

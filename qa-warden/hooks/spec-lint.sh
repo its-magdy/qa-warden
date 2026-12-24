@@ -20,10 +20,16 @@ set -uo pipefail
 . "$(dirname "$0")/hook-lib.sh" || exit 0
 
 hook_escape_hatch
-hook_require_jq
-
 input=$(cat) || exit 0
 [ -n "$input" ] || exit 0
+
+# covers <abs path> — TypeScript sources only. `.d.ts` is a declaration file: no test code, no
+# locators. hook_require_jq asks it too, so a missing jq warns only about edits left unchecked.
+covers() {
+  case "$1" in *.d.ts) return 1 ;; *.ts) : ;; *) return 1 ;; esac
+  hook_qa_root "$1" >/dev/null
+}
+hook_require_jq "$input" spec-lint covers
 
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 case "$tool" in Edit|Write) : ;; *) exit 0 ;; esac
@@ -32,9 +38,7 @@ fp=$(printf '%s' "$input"  | jq -r '.tool_input.file_path // empty' 2>/dev/null)
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 abs=$(hook_abs_path "$fp" "$cwd") || exit 0
 
-# TypeScript sources only. `.d.ts` is a declaration file — no test code, no locators.
-case "$abs" in *.d.ts) exit 0 ;; *.ts) : ;; *) exit 0 ;; esac
-hook_qa_root "$abs" >/dev/null || exit 0
+covers "$abs" || exit 0
 
 # Scan only what is being ADDED. On an Edit that is `new_string`, never the whole file:
 # denying on a pre-existing violation elsewhere in the file would make an unrelated,

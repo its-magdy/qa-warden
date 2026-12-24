@@ -48,6 +48,33 @@ permission in `.claude/settings.json` and one import in `fixtures/test.ts`. Doct
   `@playwright/test` (Check 8c lists them), a production URL written out in a
   spec, and another config's own `globalSetup` or `webServer`.
 
+### Assertion hooks
+
+- **A short edit can no longer rewrite an assertion.** `assertion-contract.sh` compared an Edit's
+  `old_string` with its `new_string`, so a healer edit whose `old_string` was only the expected
+  text (`Invalid credentials`) or the matcher's name passed. The hook now applies the replacement
+  to the file and compares the whole file before and after, as it already did for a Write.
+- **The healer and the verifier can no longer neutralise an assertion and leave its text in place.**
+  A `try/catch`, an `if` or a loop around it, a new early `return` before it, a block comment, a
+  function nothing runs, a dropped `await` or a `.catch()` on the `test.step` around it, or a
+  `test.skip` is now denied. So is moving it to another test, or making its actual value a constant. The markers their instructions sanction
+  still pass, inside the body of the test they park: `test.fixme(true, 'bugs/…')` for both,
+  `test.fail(<condition>, 'bugs/…')` for the healer. The same marker at `describe` or file level is
+  denied, because it parks the sibling tests too. `hooks/README.md` lists every form, and the ones
+  this layer still cannot see.
+- **A `jq` that is installed but cannot run no longer turns the hooks off without a word.** The
+  usual case is an x86-only `jq` on an Apple Silicon Mac. The hooks now try every `jq` on `PATH` and
+  then `/usr/bin/jq`. If none works the write still goes through, as before, and Claude Code shows
+  a warning that the edit was not checked. `/qa-warden:doctor` says whether the hooks are off.
+- **Expected values are compared exactly.** The hook ignored a `timeout` key anywhere in an assertion,
+  `toEqual({ timeout: 5000 })` included, and treated `'A  B'` and `'A B'` as the same string, also in
+  oracle modules. It now drops only the `timeout` option of a web-first matcher, and tidies only the
+  blanks between tokens.
+- **The healer's stub and clock check reads the code.** `page['route'](…)`, `page.clock?.runFor(…)` and
+  a call split over two lines now count; a string that contains `.route()` no longer does.
+- Fewer false denials: a matcher `timeout` added by an edit whose `old_string` stops mid-call, a quoted
+  `'timeout'` key, and a computed timeout now pass.
+
 ### README
 
 - **The "Try it on a demo app" walkthrough is gone.** It pointed the suite at Playwright's public

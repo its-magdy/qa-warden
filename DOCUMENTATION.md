@@ -928,7 +928,9 @@ qa-warden/
     │                               #     axe-a11y · visual-regression · test-case-contract
     ├── hooks/
     │   ├── hooks.json              # registers both PreToolUse gates on Edit|Write
-    │   ├── assertion-contract.sh   # denies the healer/verifier any assertion rewrite
+    │   ├── assertion-contract.sh   # denies the healer/verifier any assertion rewrite, or disarming one
+    │   ├── assertion-scan.awk      # the tokenizer that hook compares files with
+    │   ├── hook-lib.sh             # what both hooks share (project test, working jq, deny output)
     │   ├── spec-lint.sh            # denies reviewer Checks 1/5/9/11 at write time
     │   └── README.md               # why the subset is what it is, + the fail-open rules
     ├── reference/
