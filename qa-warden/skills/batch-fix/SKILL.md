@@ -53,7 +53,8 @@ Workflow:
      reads as "matched nothing" (F-39).
    - **`2` — anything else** (`incomplete`: the run did not finish — Playwright exited non-zero with
      0 failures recorded (a timeout or worker crash), or exited with anything but 0 or 1
-     (interrupted, killed), whatever it recorded; `missing`/`corrupt`: it never started —
+     (interrupted, killed), whatever it recorded; `nothing-executed`: every matched test was skipped, so
+     there is no failing set to read; `missing`/`corrupt`: it never started —
      globalSetup/prod-guard/config; a missing filter): relay the printed reason and stop. This is NOT "nothing to fix" and NOT
      "nothing matched" — do NOT proceed to step 2.
 
@@ -96,9 +97,10 @@ Workflow:
    bash "${CLAUDE_SKILL_DIR}/../run/scripts/run.sh" recheck $ARGUMENTS
    ```
    It refuses an empty filter (exit 2, so it never runs the whole suite) and runs the filter with
-   `--retries=0 --reporter=line`, which leaves `artifacts/last-run.json` (the run-of-record) untouched.
-   **Exit `0`** = the batch is green. **Exit `1`** = not green: still red, OR the run crashed or
-   matched nothing. The line reporter cannot tell these apart, so read its printed output to
+   `--retries=0 --reporter=line,json` (JSON to `artifacts/batch-fix-recheck.json`), which leaves `artifacts/last-run.json` (the run-of-record) untouched.
+   **Exit `0`** = the batch is green; report any `skipped=` count it prints. **Exit `1`** = not green:
+   every test was skipped (it says so: the patch was not checked), still red, OR the run crashed or
+   matched nothing. The line reporter cannot tell the last three apart, so read its printed output to
    count how many went green and how many are still red.
 6. Report: how many went green, how many still red, bugs filed for any that
    don't respond to the pattern (those are likely independent product bugs), **and the

@@ -26,17 +26,17 @@
 #
 # Exit codes (the four /qa-warden:run modes): 0 = completed cleanly, caller reads the named JSON
 # and summarizes. 2 = do NOT report a pass — the printed reason names why
-# (missing/stale/corrupt/zero-test JSON, a non-zero Playwright exit masked by a
-# 0-failure JSON — F-04 — a run interrupted or killed before it finished, or a
-# resolver/validation failure).
+# (missing/stale/corrupt/zero-test JSON, a run whose every test was skipped, a non-zero
+# Playwright exit masked by a 0-failure JSON — F-04 — a run interrupted or killed before it
+# finished, or a resolver/validation failure).
 # precheck: 0 = ≥1 test failing, batch-fix proceeds · 1 = nothing to fix, or the filter matched
 # nothing — batch-fix stops · 2 = no usable result, batch-fix stops and relays the reason.
 # recheck: 0 = green · 1 = not green (still red, crashed or matched nothing — indistinguishable
-# from the line reporter) · 2 = no filter given.
+# from the line reporter — or every test was skipped, which it names) · 2 = no filter given.
 #
 # Every mode reads its run through ONE verdict (run-verdict.sh, beside this file): the exit code
-# AND the JSON become one word — green / red / incomplete / missing / corrupt / zero-test / stale /
-# unchecked — and each mode only words its own message per word.
+# AND the JSON become one word — green / red / incomplete / nothing-executed / missing / corrupt /
+# zero-test / stale / unchecked — and each mode only words its own message per word.
 #
 # NOTE: prod-guard is invoked by the SKILL body (not here) so the STOP-on-non-zero
 # rail stays on the same line qa-selfcheck Check 9bd expects — do not move it into this
@@ -93,6 +93,14 @@ incomplete_exit() {
   exit 2
 }
 
+# The `nothing-executed` message, shared by every mode but recheck. $1 = mode label.
+nothing_executed_exit() {
+  echo "run($1): NOTHING EXECUTED — all $TOTAL test(s) were skipped, so nothing was checked. This is NOT a pass."
+  echo "Check what skips them: a test.skip(!BASE_URL…) guard with that variable unset in .env, or parked"
+  echo "test.skip / test.fixme tests. Then re-run."
+  exit 2
+}
+
 case "$MODE" in
   single)
     # ---- single: CI-shaped one-shot run of ONE spec (formerly /qa-warden:headless) ----
@@ -119,6 +127,7 @@ case "$MODE" in
       missing)    echo "run(single): no JSON — startup error (prod-guard/config), not a green run. See reports/headless-$name.log."; exit 2 ;;
       corrupt)    echo "run(single): unparseable JSON — do NOT report a pass. See reports/headless-$name.log."; exit 2 ;;
       zero-test)  echo "run(single): resolved no tests — a resolution error, not a pass."; exit 2 ;;
+      nothing-executed) nothing_executed_exit single ;;
       incomplete) incomplete_exit single "reports/headless-$name.log" ;;
       *)          echo "run(single): $VERDICT report — NOT a pass."; exit 2 ;;
     esac
@@ -158,6 +167,8 @@ case "$MODE" in
         echo "run(smoke) resolved NO tests — --grep @smoke matched nothing (RESOLUTION ERROR,"
         echo "not a green run — check the @smoke tags / spec paths). Do NOT report a pass."
         exit 2 ;;
+      nothing-executed)
+        nothing_executed_exit smoke ;;
       incomplete)
         incomplete_exit smoke "the output above" ;;
       *)
@@ -209,6 +220,7 @@ case "$MODE" in
     run_verdict "$PW_EXIT" "artifacts/flake-$name.json" 900
     case "$VERDICT" in
       green|red) : ;;
+      nothing-executed) nothing_executed_exit repeat ;;
       incomplete) incomplete_exit repeat "artifacts/flake-$name.log" ;;
       *)
         echo "run(repeat): the probe did not produce a usable report (verdict=$VERDICT) — no stability measured; inspect artifacts/flake-$name.log."
@@ -287,6 +299,7 @@ case "$MODE" in
       green|red) : ;;
       zero-test)  echo "run(changed): NOTHING SELECTED — no changed test, page-object or fixture file${REF:+ vs $REF}. Nothing ran; this is NOT a pass of anything."; exit 0 ;;
       missing)    echo "run(changed): no JSON — startup error (prod-guard/config), not a green run. See reports/changed.log."; exit 2 ;;
+      nothing-executed) nothing_executed_exit changed ;;
       incomplete) incomplete_exit changed reports/changed.log ;;
       *)          echo "run(changed): $VERDICT JSON — do NOT report a pass."; exit 2 ;;
     esac
@@ -332,6 +345,8 @@ case "$MODE" in
       zero-test)
         echo "run(precheck): filter matched 0 tests — the pattern resolved to nothing. Stop."
         exit 1 ;;
+      nothing-executed)
+        nothing_executed_exit precheck ;;
       incomplete)
         incomplete_exit precheck artifacts/batch-fix-precheck.log ;;
       missing|corrupt)
@@ -350,18 +365,35 @@ case "$MODE" in
     # filter, refused when empty — not `${1:?}`, whose exit 1 here would read as "still red".
     ARG="${1:-}"
     [ -n "$ARG" ] || { echo "run(recheck): usage: /qa-warden:batch-fix <path-or-substring> — a filter is required (an empty one would run the WHOLE suite)."; exit 2; }
-    # The `--reporter=line` override is LOAD-BEARING: in a run-of-record context (CI, or
+    # The inline `--reporter` override is LOAD-BEARING: in a run-of-record context (CI, or
     # QA_RUN_OF_RECORD=1 in the environment) a bare re-run fires the config's gated `json`
     # reporter and rewrites artifacts/last-run.json with ONLY this batch's subset — a later
     # /qa-warden:report then reads the subset as the whole suite and hides real failures elsewhere.
     # An inline --reporter replaces the config array, so last-run.json is left intact.
-    npx playwright test "$ARG" --retries=0 --reporter=line
+    # `json` beside `line` goes to this batch's own file, for the one thing exit 0 cannot say:
+    # whether anything executed. A patch that parks the whole batch exits 0 as well.
+    # Removed first, so a report found afterwards is this run's.
+    mkdir -p artifacts
+    rm -f artifacts/batch-fix-recheck.json
+    PLAYWRIGHT_JSON_OUTPUT_FILE=artifacts/batch-fix-recheck.json \
+      npx playwright test "$ARG" --retries=0 --reporter=line,json
     PW_EXIT=$?   # F-04: CAPTURE the exit code NOW — see header note.
-    # No JSON here, so no verdict: only the exit code. Playwright exits 1 for failures, a
-    # crash and "No tests found" alike, so a non-zero exit is reported as one outcome.
+    # Playwright exits 1 for failures, a crash and "No tests found" alike, so a non-zero exit is
+    # reported as one outcome. Every not-green is exit 1 here: 2 means "no filter" in this mode.
     if [ "$PW_EXIT" -eq 0 ]; then
-      echo "run(recheck): green — every test matching '$ARG' passed."
-      exit 0
+      run_verdict "$PW_EXIT" artifacts/batch-fix-recheck.json 900
+      echo "run(recheck): $LR (verdict=$VERDICT)"
+      case "$VERDICT" in
+        green)
+          echo "run(recheck): green — every test matching '$ARG' that ran passed (skipped ones are counted above)."
+          exit 0 ;;
+        nothing-executed)
+          echo "run(recheck): NOT green — all $TOTAL test(s) matching '$ARG' were skipped, so the patch was not checked."
+          exit 1 ;;
+        *)
+          echo "run(recheck): NOT green — playwright exited 0 but left no usable report (verdict=$VERDICT)."
+          exit 1 ;;
+      esac
     fi
     echo "run(recheck): NOT green (playwright exit $PW_EXIT) — still red, OR the run crashed / matched"
     echo "nothing; the line reporter cannot tell these apart. Read the output above for the counts."

@@ -80,7 +80,7 @@ fi
 #     grep -rl, but a QA should know rg is absent before running a consumer-checked deletion.
 command -v rg >/dev/null || { echo "⚠️  ripgrep (rg) not installed — /qa-warden:retire consumer-checks fall back to grep -rl; install rg (brew install ripgrep) so a missing tool can never false-read as 'safe to delete'"; warn=$((warn+1)); }
 
-# 1. last-run.json freshness + zero-test guard (the F04/F07/F15 class) — single-sourced
+# 1. last-run.json freshness + zero-test + nothing-executed guard (the F04/F07/F15 class) — single-sourced
 #    in scripts/check-last-run.sh (also called by /qa-warden:report's pre-aggregation check; the
 #    two used to mirror this logic in prose and drifted). total = expected+unexpected+
 #    skipped+flaky, NOT expected alone (that counts only PASSED tests — an all-red run
@@ -95,6 +95,7 @@ if [ -f scripts/check-last-run.sh ]; then
     0) : ;;                                                                              # fresh
     4) echo "❌ last-run.json unparseable — the run-of-record is corrupt"; fail=$((fail+1)) ;;
     5) echo "❌ last-run.json recorded 0 tests — a resolution error read as green"; fail=$((fail+1)) ;;
+    7) echo "❌ every test in last-run.json was skipped — nothing ran, so it is not a green run"; fail=$((fail+1)) ;;
     3) echo "⚠️  no artifacts/last-run.json yet"; warn=$((warn+1)) ;;
     6) echo "⚠️  last-run.json >15min old — confirm it's the run you mean"; warn=$((warn+1)) ;;
     *) echo "⚠️  check-last-run.sh returned unexpected exit $lr_rc"; warn=$((warn+1)) ;;

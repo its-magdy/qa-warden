@@ -26,7 +26,7 @@
 #   Always returns 0. Sets:
 #     VERDICT  one word, decided in this order (the JSON first: a missing or zero-test report
 #              outranks the exit code, which is what every mode did before; then the exit code,
-#              then the failure count):
+#              then the failure count, then whether anything executed):
 #                missing     no JSON file — the run aborted before Playwright wrote it
 #                corrupt     the file is not a usable report (bad JSON, no .stats)
 #                zero-test   the report resolved no tests
@@ -38,14 +38,19 @@
 #                            killed by a signal, crashed) whatever the failure count, OR exit 1
 #                            with 0 failures recorded — timeout / --max-failures / worker crash
 #                red         exit 0 or 1 and ≥1 test failed — the run completed with failures
-#                green       exit 0 and 0 failures
+#                nothing-executed  exit 0, tests resolved, and every one of them was skipped
+#                            (expected+unexpected+flaky = 0) — nothing was checked, never a pass.
+#                            With any other exit it is `incomplete`: Playwright counts the tests an
+#                            interrupted or crashed run never reached as skipped too
+#                green       exit 0, 0 failures and ≥1 test executed; some may still be skipped
 #     LR       check-last-run.sh's one line (`last-run: <status> total=<n> …`), for the caller to echo
+#              with skipped=<n> flaky=<n> after the total
 #     TOTAL    resolved tests (expected+unexpected+skipped+flaky), from that line; -1 when unknown
 #     FAILED   .stats.unexpected; 0 unless the JSON is usable
 #
 # Like every plugin script, this calls the STAMPED helper (reference/DESIGN.md: "Plugin scripts
 # call the project's STAMPED helpers"), so it relies only on check-last-run.sh's long-stable CLI:
-# the one line, exit codes 0/3/4/5/6. Which copy runs is lib/stamped-helper.sh's choice: the
+# the one line, exit codes 0/3/4/5/6/7. Which copy runs is lib/stamped-helper.sh's choice: the
 # project's when it is byte-identical to the plugin's, else the plugin's, with one WARN line on
 # stdout naming the resync. Run from the PROJECT root, like run.sh. Bash 3.2 safe.
 
@@ -72,8 +77,9 @@ run_verdict() {
       return 0 ;;
   esac
   # With an anchor, check-last-run.sh gets an age limit no file can exceed (~31,000 years), so
-  # it still decides missing, corrupt and zero-test, in its order, and never stale; the anchor
-  # test below decides that. check-last-run.sh is stamped into projects, so it stays as it is.
+  # it still decides missing, corrupt, zero-test and nothing-executed, in its order, and never
+  # stale; the anchor test below decides that (ahead of nothing-executed: a previous run's
+  # all-skipped report is stale). check-last-run.sh is stamped into projects, so it has no anchor.
   [ -z "$fresh_since" ] || max_age=999999999999
   stamped_helper check-last-run.sh
   LR=$(bash "$STAMPED_HELPER" "$json" "$max_age" 2>/dev/null); lr_rc=$?
@@ -85,7 +91,7 @@ run_verdict() {
     4) VERDICT=corrupt;   return 0 ;;
     5) VERDICT=zero-test; return 0 ;;
     6) VERDICT=stale;     return 0 ;;
-    0) : ;;
+    0|7) : ;;   # 7 = every test skipped; the anchor and the exit code are read first, below
     *) VERDICT=unchecked
        LR="last-run: unchecked (scripts/check-last-run.sh exited $lr_rc — missing script? re-run /qa-warden:init --resync)"
        return 0 ;;
@@ -99,11 +105,11 @@ run_verdict() {
     case "$mtime" in ''|*[!0-9]*) mtime=-1 ;; esac
     if ! [ "$mtime" -ge "$fresh_since" ] 2>/dev/null; then
       VERDICT=stale
-      LR="last-run: stale ${LR#last-run: fresh }"
+      LR="last-run: stale total=${LR#* total=}"
       return 0
     fi
   fi
-  # rc 0 means .stats parsed, so `// 0` only covers a stats block without the key.
+  # rc 0 or 7 means .stats parsed, so `// 0` only covers a stats block without the key.
   FAILED=$(jq '.stats.unexpected // 0' "$json" 2>/dev/null)
   case "$FAILED" in ''|*[!0-9]*) FAILED=0 ;; esac
   # Only a literal 0 or 1 is an exit from a run that finished; an empty or non-numeric code, a
@@ -115,10 +121,12 @@ run_verdict() {
   esac
   if [ "$FAILED" -gt 0 ]; then
     VERDICT=red
-  elif [ "$pw_exit" = 0 ]; then
-    VERDICT=green
-  else
+  elif [ "$pw_exit" != 0 ]; then
     VERDICT=incomplete
+  elif [ "$lr_rc" = 7 ]; then
+    VERDICT=nothing-executed
+  else
+    VERDICT=green
   fi
   return 0
 }

@@ -16,6 +16,21 @@ never carry the same number**, or the second one has no way to announce itself.
 
 ## [Unreleased]
 
+**Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`.
+`/qa-warden:run` and `/qa-warden:batch-fix` do not wait for it; doctor and `/qa-warden:report` do.
+
+### Fixed
+
+- **A run where every test was skipped is no longer reported as green (#30).** Skipped tests counted
+  toward the total, so a suite of `test.skip(!BASE_URL…)` tests with the variable unset passed with
+  nothing checked. It now has its own verdict, `nothing-executed`: every `/qa-warden:run` mode and
+  batch-fix's precheck exit 2, doctor Check 1 fails, and `/qa-warden:report` gives no go. Batch-fix's
+  recheck, which called an all-skipped batch green, exits 1 and says the patch was not checked. A run
+  with some tests skipped and the rest passing is still green.
+- **Skipped and flaky counts are visible.** The `last-run:` line prints `skipped=` and `flaky=` after
+  `total=`, the smoke summary lists both, and the report no longer counts skipped tests as passed.
+- `scripts/check-last-run.sh` exits 7 for `nothing-executed`; its other exit codes are unchanged.
+
 ---
 
 ## 0.7.0 — no quiet way around an assertion, safer init and deletes, a logo (2026-12-24)
