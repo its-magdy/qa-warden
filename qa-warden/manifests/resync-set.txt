@@ -2,7 +2,7 @@
 #
 # Two consumers read this file; neither hand-enumerates the set any more:
 #   - bin/qa-scaffold  --resync : force-refreshes exactly these files (backing each up to .qa-bak)
-#   - skills/doctor/scripts/doctor.sh Check 9 : byte-compares exactly these files against the shipped templates
+#   - skills/doctor/scripts/doctor.sh Check 9 : compares exactly these files against the shipped templates
 # Both read THIS copy, in the plugin. That is why it lives in manifests/ and not in templates/:
 # bin/qa-scaffold stamps every file under templates/, and a stamped copy of this list was read
 # by nothing — editing it in a project changed no behaviour and only fired a drift warning.
@@ -11,6 +11,10 @@
 # silently repaired yet never NUDGES the user to run --resync; a file drift-checked but never
 # resynced nags forever with no repair path. Two hand-kept lists could not hold that invariant —
 # this file is the single source, so adding a template is a ONE-line edit here.
+#
+# package.json and package-lock.json are the two SHARED rows: the user adds dependencies and scripts to
+# them. Both consumers go through lib/pinned-json.mjs, which compares and restores only what the
+# toolkit pins. Keep package.json above package-lock.json: the lockfile is rebuilt to match it.
 #
 # Enumerated on purpose (not a find-walk of templates/): --resync is DESTRUCTIVE-with-backup, so
 # it must touch only files with a SINGLE owner. Deliberately EXCLUDED, all shared-ownership:

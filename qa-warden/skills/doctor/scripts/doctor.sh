@@ -688,11 +688,9 @@ fi
 #    detection, the manifest and the templates are always one build. Also covers scripts/init.sh (F-03: toolkit-owned, scaffold-copied,
 #    force-overwritten by --resync — so drift there must be DETECTED, not silently reset).
 #    Excludes user-authored files (.env, CLAUDE.md, settings.json, fixtures/test.ts) — those
-#    are not toolkit-owned. package-lock.json IS compared (it is in RESYNC_SET, and the M-8
-#    lockstep requires detection and repair to cover the same set). It was once excluded here
-#    on a "churns on local installs" assumption that does not hold for this project: every dep
-#    is exact-pinned and the lockfile is lockfileVersion 3, so `npm install` leaves it
-#    byte-identical (verified) and this comparison does not generate a standing false WARN.
+#    are not toolkit-owned. package.json and package-lock.json are shared: users add dependencies
+#    and scripts, so only what the toolkit pins in them is compared (lib/pinned-json.mjs, which
+#    --resync restores by). The lockfile by version, not by bytes: any `npm install` rewrites it.
 #    .env.example is SHARED-ownership — users must extend it for seed vars (Check 6 /
 #    test-data-seed) — excluded like CLAUDE.md; the stock-var containment sub-check below
 #    still catches a stock variable being DELETED from it.
@@ -719,7 +717,18 @@ if [ -n "$TMPL" ] && [ -d "$TMPL" ]; then
     [ "$rel" = scripts/prod-guard-core.mjs ] && continue
     if [ ! -f "$rel" ]; then
       echo "❌ substrate missing: $rel absent from project — run /qa-warden:init --resync"; fail=$((fail+1))
-    elif ! cmp -s "$TMPL/$rel" "$rel"; then
+    elif cmp -s "$TMPL/$rel" "$rel"; then
+      continue
+    elif [ "$rel" = package.json ] || [ "$rel" = package-lock.json ]; then
+      # Shared with the user, so only what the toolkit pins is compared. qa-scaffold --resync asks the
+      # same file what to restore.
+      pj_why=$(node "$TMPL/../lib/pinned-json.mjs" diff "$TMPL" . "$rel" 2>/dev/null); pj_rc=$?
+      case "$pj_rc" in
+        0) ;;
+        3) echo "⚠️  substrate drift: $rel differs from the shipped template in what the toolkit pins ($pj_why) — run /qa-warden:init --resync (your own entries stay; backs up to $rel.qa-bak)"; warn=$((warn+1)) ;;
+        *) echo "⚠️  $rel could not be compared with the shipped template (${pj_why:-lib/pinned-json.mjs did not run; is node on PATH?}) — its drift is UNVERIFIED"; warn=$((warn+1)) ;;
+      esac
+    else
       echo "⚠️  substrate drift: $rel differs from the shipped template — run /qa-warden:init --resync (backs up to $rel.qa-bak)"; warn=$((warn+1))
     fi
   done

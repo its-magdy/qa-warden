@@ -165,8 +165,20 @@ the token-cost discipline (MCP is wanted only in explore/heal sessions).
 plugin updates the brain instantly, but a fix to a *template* file (e.g.
 `playwright.config.ts`) only reaches **new** projects. To pull a substrate fix into an
 existing project, run **`/qa-warden:init --resync`** (force-refreshes toolkit-owned files,
-backing each up to `<file>.qa-bak`, never touching `.env`/`CLAUDE.md`/your files).
+backing each up to `<file>.qa-bak`, never touching `.env`/`CLAUDE.md`/your files). A backup is never
+overwritten: the next one is `<file>.2.qa-bak`, then `.3`.
 **`/qa-warden:doctor`** flags when a project has drifted and needs it.
+
+**`package.json` and `package-lock.json` are shared.** Doctor and `--resync` look only at what the
+toolkit pins: every key the shipped `package.json` has (except `name`, `version` and `description`)
+and every package version the shipped lockfile holds. Dependencies, scripts and overrides you added
+are neither reported nor removed. When the lockfile needs repair, it is rebuilt from the shipped one
+plus your packages at the versions you had locked, so it matches `package.json` and `npm ci` accepts
+it; the `npm install` that follows adds anything your lockfile was missing. If either file is not valid
+JSON, or the lockfile is in the old npm 6 format, it is left alone and the resync fails, because your entries cannot be read. A dependency
+the toolkit stops shipping stays in your project; remove it by hand. Resync does not download
+browsers: when it changes the Playwright version it asks you to run
+`npx playwright install chromium`.
 
 **The shared-ownership files are the catch, and `CLAUDE.md` is the one that costs a
 feature.** `--resync` skips it on purpose — it is your project policy and you edit it —
@@ -380,7 +392,7 @@ What *is* new is that each skill declares **who may invoke it** — see
 
 | Command | Argument hint | Does | Delegates to |
 |---|---|---|---|
-| **`/qa-warden:init`** | `[--no-install] \| [--resync]` | Bootstrap the runtime substrate (configs, scripts, fixtures, `CLAUDE.md`, permissions) + install deps. Idempotent, never clobbers. `--resync` force-refreshes toolkit-owned files (backing up to `.qa-bak`). **Run once, first.** | `bin/qa-scaffold` |
+| **`/qa-warden:init`** | `[--no-install] \| [--resync]` | Bootstrap the runtime substrate (configs, scripts, fixtures, `CLAUDE.md`, permissions) + install deps. Idempotent, never clobbers. `--resync` force-refreshes toolkit-owned files (backing up to `.qa-bak`) and keeps dependencies you added. **Run once, first.** | `bin/qa-scaffold` |
 | **`/qa-warden:explore`** | `[mode=hot \| mode=area site=<id> area=<name>]` | Build the context layer. `mode=hot` refreshes `app.context.md`; `mode=area` writes one `<site>/<area>.md`. Never caches selectors. | **exploration** |
 | **`/qa-warden:intake`** | `<area/feature> [kind=…] [site=<id>]` | Interactive interview capturing the **test basis** — auto-gathers observable context, asks only about non-observable intent (the oracle) → `.basis.md`. If `app.context.md` declares `business_sources:`, **consults them to ground each rule + stamp provenance** and runs a **multi-channel coupling sweep**; asks the operator on a source-vs-app conflict. | — (interactive) |
 | **`/qa-warden:ideate`** | `<area/feature> [site=<id>]` | Enumerate candidate test cases (SFDIPOT fan-out, de-dup, risk-rank, completeness critic) → `.cases.md` checklist. **Never writes specs/tests.** | **ideation** |
@@ -940,6 +952,7 @@ qa-warden/
     ├── templates/                  # the runtime substrate /qa-warden:init stamps (see §16)
     ├── manifests/                  # plugin-only data lists read by qa-scaffold, doctor and qa-selfcheck (never stamped)
     ├── lib/
+    │   ├── pinned-json.mjs         # what the toolkit pins in package.json and the lockfile, for doctor and --resync
     │   └── manifest.sh             # the one reader of those lists (and of oracle-keys.txt), sourced by doctor, coverage and bin/
     ├── bin/
     │   ├── qa-scaffold             # the deterministic substrate installer

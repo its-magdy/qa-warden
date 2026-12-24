@@ -415,7 +415,8 @@ delete them to make the toolkit sound more complete than it is.
   is no silent auto-repair. The remedy is deliberately **human-invoked, not automatic**:
   `/qa-warden:doctor` *detects* substrate drift (compares each stamped file against the shipped
   template) and `/qa-warden:init --resync` *repairs* it (force-refresh toolkit-owned files, backing
-  each up to `.qa-bak`, preserving `.env`/`CLAUDE.md`/user files). Automatic propagation is
+  each up to `.qa-bak`, preserving `.env`/`CLAUDE.md`/user files and the user's own entries in
+  `package.json` and the lockfile). Automatic propagation is
   intentionally not offered — force-rewriting a project's build config on every plugin
   upgrade is more dangerous than a flagged, backed-up, opt-in resync.
 - **The `.claude/settings.json` deny-list is defense-in-depth, NOT a hard boundary (S-2).** Claude Code
