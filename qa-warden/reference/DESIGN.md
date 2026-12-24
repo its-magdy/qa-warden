@@ -93,12 +93,12 @@ no paired spec, no `bugs/` tree, no Playwright run, no judgment call.
 Two things clear that bar. `spec-lint.sh` denies the four lexical reviewer FAILs (Check 1's
 assertion-on-a-literal, Check 5's `waitForTimeout`/`networkidle`, Check 9's raw CSS/XPath,
 Check 11's `.only`/`routeFromHAR`), which only moves an existing FAIL earlier. `assertion-contract.sh` is the
-one that matters: it denies the **healer** and the **verifier** any edit that removes or
+one that matters: it denies the **healer** and the **verifier** an edit that removes or
 rewrites an assertion that existed before it, or that leaves its text alone and disarms it (a
 `try/catch`, an `if`, an early `return`, an unsanctioned skip). It also guards `tests/**/*.oracle.ts`, where the
 generator keeps expected values (no code line there may be removed or rewritten), and has a
 healer-only arm that denies introducing a `page.route`/`context.route` network stub or a
-`page.clock.*` call (see [`hooks/README.md`](../hooks/README.md)). The two assertion prohibitions — `healer.md`'s
+`page.clock.*` call (see [`hooks/README.md`](../hooks/README.md), which also lists the edits it misses). The two assertion prohibitions — `healer.md`'s
 "assertion contract is sacred" and `verifier.md`'s Hard rule 1, the rule the whole
 generator→verifier split rests on — were prose-only until then, and a prose-only rule is one
 trim pass from vanishing.
@@ -173,12 +173,13 @@ official agents don't have:
 
 - a **closed 16-key oracle vocabulary** — assertions can't be free-form "looks right"; every
   spec is mechanically checkable and every mirror is byte-verified in lockstep;
-- a **load-bearing reviewer** that BLOCKS green-but-empty / green-but-wrong / launder-the-bug
-  tests at PR time (Checks 1–2e, 14) — the official generator has no equivalent gate;
+- a **load-bearing reviewer** that FAILs green-but-empty / green-but-wrong / launder-the-bug
+  tests (Checks 1–2e, 14; run locally before the PR, so mandatory only if branch protection requires
+  a human approval) — the official generator has no equivalent check;
 - the **intake → ideate → approve rigor lane** — human-grounded oracles with provenance
   stamps and an explicit human approval gate, not just an auto-generated plan;
-- **metamorphic twins + step-8b fault injection** (both owned by the `verifier`) — proof each oracle actually goes RED on its
-  declared defect, so a decorative assertion can't ship green;
+- **metamorphic twins + step-8b fault injection** (both owned by the `verifier`) — evidence that the test goes RED on each
+  declared defect (undeclared ones are not tested this way, see "Honest limits");
 - **a caught product bug stays red** until a human says to park it, and then only on the observed
   value (**conditional park, P-14**), never `test.fail(true)`.
 
@@ -343,7 +344,7 @@ delete them to make the toolkit sound more complete than it is.
 - **Turn budgets are a fail-safe; `maxTurns` is only a runaway ceiling.** Every agent states a
   turn budget in prose, and each one ends in a *behavior*: the healer files a bug and reverts the
   patch, the reviewer leaves its `PARTIAL REVIEW` lead and `FAIL (inconclusive-partial)` verdict standing (§"Fail-closed on inconclusive",
-  `agents/reviewer.md`; CI keys on the FAIL verdict it carries),
+  `agents/reviewer.md`; `/qa-warden:review` records that FAIL),
   exploration and ideation write what they have under an incompleteness banner. The harness
   `maxTurns` field runs **none** of that — it hard-stops and returns output marked PARTIAL. So the
   two are not interchangeable and `maxTurns` must never be set *at* the prose number: pinned at
@@ -353,8 +354,8 @@ delete them to make the toolkit sound more complete than it is.
   (nothing else compared the two: they live in different halves of different files, so a bump to
   either silently inverted the invariant with every check green) (planner 10→16, generator 16→22, verifier 18→24, ideation 20→28, exploration 30→40; reviewer 15→45, the widest gap, because its
   whole-tree fallback is not a wrap-up but a full alternate execution mode DESIGNED to exceed
-  the budget — and because a cut-off there is uniquely dangerous: CI keys on a reviewer FAIL, so
-  a hard-stop before the verdict is written reads as GREEN. The durable guard is the
+  the budget — and because a cut-off there is uniquely dangerous: a hard-stop
+  before the verdict is written leaves no FAIL, which a reader can take for a pass. The durable guard is the
   verdict-first rule (`agents/reviewer.md` §Inputs: write `PARTIAL REVIEW` + `FAIL
   (inconclusive-partial)` BEFORE the judgment pass, then revise N upward), which degrades to a
   truthful under-count instead of a false green; the ceiling only bounds a runaway;

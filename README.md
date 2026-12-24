@@ -2,19 +2,26 @@
 
 # QA Warden
 
-> AI writes your Playwright E2E tests from plain-language specs. No AI can quietly loosen them afterwards.
+> AI writes your Playwright E2E tests from plain-language specs, with guards against the AI loosening a test just to turn it green.
 
-**Who it's for:** anyone who wants AI to write the end-to-end browser tests for their web app, without having to trust the AI not to cheat.
+**Who it's for:** anyone who wants AI to write the end-to-end browser tests for their web app, with checks on the AI's own work.
 
 **The problem.** When an AI-written test fails, the quickest "fix" for an AI is to weaken the check: change the expected value or delete the assertion. The test turns green and the bug ships.
 
 **What QA Warden does.** It is a [Claude Code](https://code.claude.com/docs/en/overview) plugin. You describe a feature in plain language, and it writes a [Playwright](https://playwright.dev) test for it. Three guards then keep that test honest:
 
-- A **verifier** breaks the app on purpose, in the ways the spec says must fail, and checks that the test goes red.
-- A read-only **reviewer** blocks the PR when the spec and the test disagree.
-- The **healer** repairs selectors and waits, never the assertion. A red test stays red until a human decides whether the app or the spec is wrong. When it is the app, the healer files a bug and leaves the test failing; only you can have it parked as a known failure, and `/qa-warden:doctor` lists what is parked.
+- A **verifier** simulates each defect the spec says the test must catch, and checks that the test goes red. It fakes the defect in the test browser; your app's code is not changed.
+- A read-only **reviewer** compares the test with the spec and reports PASS or FAIL.
+- The **healer** may repair selectors and waits, not the assertion. When the app is wrong, it files a bug and leaves the test failing. The test is parked as a known failure only if you say so, and `/qa-warden:doctor` lists what is parked.
 
 You review a short Markdown spec, not TypeScript. Its "what counts as correct" part (the **oracle**) uses a fixed list of 16 YAML keys that a non-coder can read, and each key becomes one `expect()` check. Nightly runs are plain `npx playwright test`, so they cost about $0 in AI calls. AI comes back only to triage a failure.
+
+**What the guards do not do:**
+
+- **Nothing blocks a merge by itself.** The reviewer runs in your Claude Code session when you or Claude run `/qa-warden:review`, not in CI. To make a review mandatory, require a person's approval with branch protection.
+- **The hook that protects assertions covers the healer and the verifier only.** It sees their file edits, not shell commands, and it does not catch every way to weaken a test ([known limits](qa-warden/hooks/README.md)). One example: the healer may change how the test finds an element, and for a "this text is visible" check that can include the text itself. No hook stops that, so read the healer's diff. Your own Claude Code session can edit any test. Look twice at a PR that changes an expected value in `tests/` but not in `specs/`.
+- **The verifier simulates only the defects the spec lists** under `must_fail_when` (or `fail_if`). For everything else, the reviewer judges by reading whether the check is strong enough.
+- **No tool can tell whether the spec itself is right or complete.** That is the part you review.
 
 It is a test-authoring plugin, not a security or secrets tool. This repo is both the plugin and its marketplace, and both are named `qa-warden`.
 
@@ -112,6 +119,7 @@ If a user pasted this repo's URL and asked you to set it up or walk them through
 - Merges its permission rules and a `qa-warden` entry under `extraKnownMarketplaces` into `.claude/settings.json`.
 - Runs `git init` if the folder is not a git repository yet.
 - Runs `npm install`, then `npx playwright install --with-deps chromium`. The browser is a sizeable one-time download into Playwright's own cache, outside the project. On Linux, `--with-deps` also installs the system libraries the browser needs and may ask for `sudo`.
+- Installs Playwright's own `playwright-cli` agent skill into the project.
 
 | Flag | Effect |
 |---|---|
@@ -121,9 +129,9 @@ If a user pasted this repo's URL and asked you to set it up or walk them through
 ### What the plugin changes in your session
 
 - **Two `PreToolUse` hooks run on every `Edit` and `Write`:**
-  - `assertion-contract.sh` stops the healer and the verifier from removing, rewriting or neutralising (a `try/catch`, an `if`, an early `return`, a skip) an assertion in `tests/**/*.spec.ts` or an expected value in `tests/**/*.oracle.ts`.
+  - `assertion-contract.sh` denies healer and verifier edits that remove, rewrite or neutralise (a `try/catch`, an `if`, an early `return`, a skip) an assertion in `tests/**/*.spec.ts` or an expected value in `tests/**/*.oracle.ts`. It does not check other agents or your own session, and some edits still pass, such as the healer changing the text a locator looks for.
   - `spec-lint.sh` blocks lexical reviewer FAILs (such as `waitForTimeout`, raw CSS/XPath or `.only`) in writes to `tests/**/*.ts` and `page-objects/**/*.ts`.
-  - Details: [`qa-warden/hooks/README.md`](qa-warden/hooks/README.md).
+  - Details and known limits: [`qa-warden/hooks/README.md`](qa-warden/hooks/README.md).
 - **Permission rules are merged into `.claude/settings.json`, not overwritten.** Your own rules and other keys stay. Where your file already sets a key the template also sets (such as your own `extraKnownMarketplaces` entries), your value wins. Without `jq`, init writes the rules to `.claude/settings.qa-suggested.json` for you to merge by hand.
 - **The merged rules apply to every Claude Code session in this folder.** They pre-approve the test and lookup commands the agents use, and edits inside the test folders only. They also deny some things outright, such as `rm`, `sed -i`, `git reset --hard`, reading `.env`, and edits to `package.json` and `playwright.config.ts`. The full list is in [`qa-warden/templates/settings.json`](qa-warden/templates/settings.json).
 
@@ -181,21 +189,23 @@ Set `BASE_URL_APP` in `.env` to your own staging or local app first (see [Config
 /qa-warden:explore                   # learn the app → specs/_context/app.context.md
 /qa-warden:new-spec auth/login       # draft specs/auth/login.md (plain language + YAML oracle)
 /qa-warden:gen specs/auth/login.md   # compile → tests/auth/login.spec.ts, run it green, verify it can fail
-/qa-warden:review                    # reviewer gates the assertion contract; any FAIL blocks the PR
+/qa-warden:review                    # reviewer compares spec and test; fix any FAIL before you merge
 /qa-warden:run mode=smoke            # run the @smoke suite (no LLM)
 ```
 
-The spec is the only file you review. Here is the oracle `/qa-warden:new-spec` produces:
+The spec is the file you review. The part that matters says what counts as correct, and which defects the test must catch:
 
 ```yaml
 oracle:
   url_matches: "/tasks"      # we land on the task list
   text_visible: "My tasks"   # and the page actually rendered
+must_fail_when:              # the verifier simulates each of these; the test must go red
+  - "the tasks page does not appear after sign-in"
 ```
 
 `/qa-warden:gen` also keeps a `.webm` video of the run. It shows the real flow the test drove, so you don't need to read the TypeScript. The step-by-step version, with what you should see at each step, is in the [first-test tutorial](qa-warden/reference/tutorial-first-test.md).
 
-**Cost.** The authoring pass (`explore` through `review`) makes real model calls; `/qa-warden:run` has no LLM cost. As a guide, one measured run of these five steps for a single small test (2026-09-30) took about 40 minutes and about $6. Half of that was `gen`, whose verifier breaks the app on purpose to prove the test can fail. Your app and spec will differ.
+**Cost.** The authoring pass (`explore` through `review`) makes real model calls; `/qa-warden:run` has no LLM cost. As a guide, one measured run of these five steps for a single small test (2026-09-30) took about 40 minutes and about $6. Half of that was `gen`, whose verifier simulates the listed defects to prove the test can fail. Your app and spec will differ.
 
 **Expect many permission prompts.** In Claude Code's default permission mode, a first run asks you to allow a lot of shell commands one at a time; a full run once raised about 300. Most are the agents' own test and lookup commands; read each one and answer "Yes" when it is. To get fewer, press Shift+Tab to switch to a more permissive mode for the long `gen` and `review` steps. Details are in [Known issues](#known-issues).
 
@@ -310,11 +320,11 @@ Playwright 1.56+ ships its own planner, generator and healer agents (`npx playwr
 
 | | Official Playwright agents | QA Warden |
 |---|---|---|
-| Healer may change assertions / expected values | Yes (listed in its instructions, 1.63.0) | No. A `PreToolUse` hook denies the edit |
+| Healer may change assertions / expected values | Yes (listed in its instructions, 1.63.0) | Not allowed. A `PreToolUse` hook denies the edits it recognises ([limits](qa-warden/hooks/README.md)) |
 | Oracle format | Free-form TypeScript | Closed 16-key YAML a non-coder can review |
-| Human approval before code exists | No | `/qa-warden:intake` → `/qa-warden:ideate` → `/qa-warden:approve` |
-| Proof each assertion can fail | No | The verifier fault-injects each `must_fail_when` defect |
-| PR gate on spec↔test drift | No | The reviewer blocks the merge |
+| Human approval before code exists | No | Rigor lane only: `/qa-warden:intake` → `/qa-warden:ideate` → `/qa-warden:approve` |
+| Proof that the test catches a defect | No | The verifier simulates each defect listed in `must_fail_when` |
+| Check for spec↔test drift | No | The reviewer reports PASS or FAIL when you run `/qa-warden:review`; it does not run in CI |
 | Nightly LLM cost | None | None |
 
 Why it matters: a 2026 study of autonomous test repair documented "assertion weakening and test-case deletion used as workaround mechanisms" ([arXiv:2605.01471](https://arxiv.org/abs/2605.01471)). The full comparison is in [`DESIGN.md`](qa-warden/reference/DESIGN.md#how-we-differ-from--and-complement--official-playwright-test-agents).
@@ -417,22 +427,22 @@ Agents, skills, hooks and `reference/` update automatically with the plugin. Eve
 
 ```bash
 qa-warden/bin/qa-selfcheck                    # 15 consistency checks over the plugin's own source
-qa-warden/bin/qa-hooktest                     # 189 real payloads through the two PreToolUse hooks
+qa-warden/bin/qa-hooktest                     # real payloads through the two PreToolUse hooks
 qa-warden/bin/qa-scaffoldtest                 # qa-scaffold stamp, settings merge, --resync and doctor in temp dirs, one prod-guard URL table through both guards (needs node), run.sh's run verdicts, the symlink-containment table, and doctor vs qa-selfcheck on a scratch copy of the plugin
 claude plugin validate --strict ./qa-warden   # mandatory after any frontmatter edit
 ```
 
-Expected tail:
+Expected tail (`N` grows as cases are added):
 
 ```
 qa-selfcheck: ✅ plugin is self-consistent — all 15 checks passed
-qa-hooktest: ✅ all 189 cases passed
-qa-scaffoldtest: ✅ all 1150 cases passed
+qa-hooktest: ✅ all N cases passed
+qa-scaffoldtest: ✅ all N cases passed
 ```
 
 CI runs `qa-scaffoldtest` and `qa-hooktest` a second time on Linux with `mawk` first on `PATH`, the
 third awk dialect (BSD awk on macOS and gawk on the Linux runner cover the other two). That run sets
-`QA_EXPECT_AWK=mawk`, which adds one case, so its tail reads 1151 rather than 1150.
+`QA_EXPECT_AWK=mawk`, which adds one case to `qa-scaffoldtest`.
 
 When you change `qa-warden/agents/reviewer.md`, also run the behavioural evals. They make real model calls (on 2026-09-30, about $0.4 and 2 minutes per case; all five cost $1.97), so run them per change, not per commit. Details: [`qa-warden/evals/README.md`](qa-warden/evals/README.md).
 
