@@ -24,7 +24,9 @@ Invoke via `npm run init` or `bash scripts/init.sh`.
 `bash scripts/prod-guard.sh [url ...]` — run before any browser-driving or
 test-running step; every `/qa-warden:*` command's safety rail calls it. Loads `.env`
 itself, screens **every** exported `BASE_URL_*` / `API_URL`, and exits 1 on a
-word-boundary `prod`/`production` host marker (`QA_ALLOW_PROD=1` overrides).
+word-boundary `prod`/`production` host marker. A staging host whose name trips it
+(`pre-prod.acme.com`) goes in `QA_NON_PROD_HOSTS` in `.env`: exact host names, comma-separated, no
+wildcards. `QA_ALLOW_PROD=1` turns the marker check off for every URL.
 Any URL passed as an **argument** goes through the same screening body — that is
 how a command whose target comes from its arguments rather than `.env`
 (`/qa-warden:review url=<url>`) screens it, instead of re-implementing the host match in prose. Layer 2 is
@@ -59,8 +61,8 @@ before the hardcoded-`baseURL` check. Doctor names both kinds of file.
 Plain ESM, no dependencies. Owns everything both layers decide: the screened
 var-name set (`BASE_URL*`, `API_URL`, `*_API_URL`), host extraction (WHATWG
 `new URL()`, the way a browser resolves the host, scheme-relative `//host` and
-scheme-less `host:port` values parsed whole too), the placeholder sentinels, the word-boundary prod marker and the
-`QA_ALLOW_PROD=1` override. `prod-guard.ts` imports it; `prod-guard.sh` runs
+scheme-less `host:port` values parsed whole too), the placeholder sentinels, the word-boundary prod marker, the
+`QA_NON_PROD_HOSTS` exact-host list and the `QA_ALLOW_PROD=1` override. `prod-guard.ts` imports it; `prod-guard.sh` runs
 `node scripts/prod-guard-core.mjs screen [url ...]` and prints the result.
 `/qa-warden:doctor` Check 8 compares it with the plugin's copy.
 
