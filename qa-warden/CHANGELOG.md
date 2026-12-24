@@ -16,6 +16,36 @@ never carry the same number**, or the second one has no way to announce itself.
 
 ## [Unreleased]
 
+**Upgrading an existing project:** run `/qa-warden:init --resync`. It adds the missing ignore rules and
+the new guard file, then prints an `ATTENTION` list of what only you can change: the old delete
+permission in `.claude/settings.json` and one import in `fixtures/test.ts`. Doctor repeats both.
+
+### Safety
+
+- **`.env` is no longer left committable in a project that already had a `.gitignore`.** Init skipped its
+  own `.gitignore` there but still wrote `.env`, so `git add -A` staged the QA credentials, and later the
+  saved login state, bug traces and run output. Init and `--resync` now append the rules that are
+  missing (`manifests/gitignore-rules.txt`), before `.env` is created. Your own lines are never
+  changed; a rule you already have in another spelling or in an outer repo is not repeated. Init stops
+  before creating `.env` when it cannot write the file. New doctor Check 6b fails when `.env` is not
+  ignored or is already tracked.
+- **Agents can no longer delete tests without asking.** The project settings pre-approved
+  `scripts/retire-delete.sh` for every path, although `/qa-warden:retire` is a command only you can start.
+  The retire skill now carries that permission itself, for the turn you start it in, and asks for your
+  confirmation inside that turn. The settings keep it only for the throwaway `tests/probe.*` specs the
+  generator and verifier clean up. The verifier no longer deletes a spec on its own. **In an existing
+  project the old rule stays until you delete it**, because the permission merge never removes a rule;
+  init, `--resync` and doctor Check 9c name it.
+- **The production guard now runs under any Playwright config.** Only `playwright.config.ts` loaded it, so
+  `npx playwright test -c other.config.ts` could drive a production host. The `fixtures/test.ts` barrel
+  now builds on the new `scripts/prod-guard-fixture.ts`, which refuses an unsafe target in each worker
+  before the spec, its hooks or a browser start, including a `baseURL` hardcoded in that other config.
+  `QA_ALLOW_PROD=1`, `--list` and `tsc` work as before. **In an existing project `fixtures/test.ts` is
+  yours, so change one import:** `import { test as base } from "../scripts/prod-guard-fixture";`. New
+  doctor Check 8c reports a barrel without it. Still not covered: a spec that imports `test` from
+  `@playwright/test` instead of the barrel (Check 8c lists them), a production URL written out in a
+  spec, and another config's own `globalSetup` or `webServer`.
+
 ### README
 
 - **The "Try it on a demo app" walkthrough is gone.** It pointed the suite at Playwright's public
