@@ -17,7 +17,7 @@ never carry the same number**, or the second one has no way to announce itself.
 ## [Unreleased]
 
 **Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`.
-`/qa-warden:run` and `/qa-warden:batch-fix` do not wait for it; doctor and `/qa-warden:report` do.
+`/qa-warden:run`, `/qa-warden:batch-fix` and doctor use the plugin's copy until then.
 
 ### Fixed
 

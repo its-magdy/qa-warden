@@ -80,13 +80,29 @@ fi
 #     grep -rl, but a QA should know rg is absent before running a consumer-checked deletion.
 command -v rg >/dev/null || { echo "⚠️  ripgrep (rg) not installed — /qa-warden:retire consumer-checks fall back to grep -rl; install rg (brew install ripgrep) so a missing tool can never false-read as 'safe to delete'"; warn=$((warn+1)); }
 
+# stamped_helper <name> → $STAMPED_HELPER, the copy of a stamped read-only helper to run (Check 1,
+# and the inventory above Check 3, which says why).
+# A doctor copied out of its plugin has no lib/ beside it (and no templates/ to fall back on), so it
+# runs the project's copies, as it did before the resolver existed.
+# Chosen on presence alone: a lib that is there but fails to parse must fail loudly, not fall
+# to the stub.
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/../../../lib/stamped-helper.sh" ]; then
+  # shellcheck disable=SC1091  # resolved at run time, relative to this file
+  . "$(dirname "${BASH_SOURCE[0]}")/../../../lib/stamped-helper.sh"
+else
+  stamped_helper() { STAMPED_HELPER="scripts/$1"; }
+fi
+
 # 1. last-run.json freshness + zero-test + nothing-executed guard (the F04/F07/F15 class) — single-sourced
 #    in scripts/check-last-run.sh (also called by /qa-warden:report's pre-aggregation check; the
 #    two used to mirror this logic in prose and drifted). total = expected+unexpected+
 #    skipped+flaky, NOT expected alone (that counts only PASSED tests — an all-red run
 #    has expected=0 and must read as a real, fresh run, not as zero-test).
+#    An older stamp calls an all-skipped run fresh, so a copy that differs from the plugin's is not
+#    asked: the plugin's answers, and Check 9 names the drift.
 if [ -f scripts/check-last-run.sh ]; then
-  lr_line=$(bash scripts/check-last-run.sh artifacts/last-run.json 900); lr_rc=$?
+  stamped_helper check-last-run.sh >/dev/null
+  lr_line=$(bash "$STAMPED_HELPER" artifacts/last-run.json 900); lr_rc=$?
   # Show the raw status line for real runs (fresh/stale/corrupt/zero-test carry total+age), but NOT
   # the missing case — the friendly branch below states it plainly, and total=-1 is an internal
   # "no run yet" sentinel that reads to a non-coder like a negative count. Strip it defensively too.
@@ -179,16 +195,7 @@ fi
 # drift ⚠️) with the same resync. bug-status.sh and post-run-checks.sh (Checks 4/14, 11b, 11c)
 # are resolved the same way, so a stamp that predates them, or an older copy, still gets answers
 # (post-run-checks.sh only while the project's bug-status.sh is current: see the lib's header).
-# A doctor copied out of its plugin has no lib/ beside it (and no templates/ to fall back on), so it
-# runs the project's copies, as it did before the resolver existed.
-# Chosen on presence alone: a lib that is there but fails to parse must fail loudly, not fall
-# to the stub.
-if [ -f "$(dirname "${BASH_SOURCE[0]}")/../../../lib/stamped-helper.sh" ]; then
-  # shellcheck disable=SC1091  # resolved at run time, relative to this file
-  . "$(dirname "${BASH_SOURCE[0]}")/../../../lib/stamped-helper.sh"
-else
-  stamped_helper() { STAMPED_HELPER="scripts/$1"; }
-fi
+# (The lib is sourced above Check 1.)
 stamped_helper spec-links.sh >/dev/null;      SPEC_LINKS=$STAMPED_HELPER
 stamped_helper bug-status.sh >/dev/null;      BUG_STATUS=$STAMPED_HELPER
 stamped_helper post-run-checks.sh >/dev/null; POST_RUN_CHECKS=$STAMPED_HELPER
