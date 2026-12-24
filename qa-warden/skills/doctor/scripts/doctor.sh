@@ -396,7 +396,9 @@ fi
 #    package.json-alpha-only to also catch the two skews the prose claimed but didn't check):
 #    Sub-guards are labelled 7a/7b/7c so a cross-reference elsewhere in this file (e.g. Check 8b
 #    cites "Check 7b" for the zod lockstep) resolves by grep; 7d below is the fourth sub-guard.
-#    (7a) no alpha/beta/rc anywhere in package.json deps/devDeps/overrides;
+#    (7a) no alpha/beta/rc version in package.json deps/devDeps/overrides: a prerelease tag of a
+#        version (1.62.0-alpha-123) or a dist-tag (beta), not the letters anywhere in the value, which
+#        failed `file:../src/helpers` over the "rc" in src;
 #    (7b) zod↔zod-fixture LOCKSTEP — zod-fixture introspects Zod-3 internals, so if it's a dep
 #        zod MUST stay on the 3.x line (a bare package.json regex for alpha/beta never caught a
 #        clean-but-Zod-4 bump that silently breaks every generated fixture);
@@ -408,11 +410,18 @@ fi
 node -e '
   const p = require("./package.json");
   const bad = [];
+  const tagged = (s) => s.split(/[.-]/).some((part) => /^(alpha|beta|rc)\d*$/i.test(part));
+  const prerelease = (v) => {
+    const versions = v.matchAll(/(?:^|[^0-9A-Za-z.])v?\d+\.\d+\.\d+-([0-9A-Za-z.-]+)/g);
+    if ([...versions].some((m) => tagged(m[1]))) return true;
+    const range = v.replace(/^npm:(@[^\/]+\/)?[^@\/]+@/, "").trim();
+    return /^[A-Za-z][\w.-]*$/.test(range) && tagged(range);
+  };
 
-  // (a) no alpha/beta/rc anywhere in package.json version strings
+  // (a) no alpha/beta/rc version in package.json
   const scan = (obj, prefix) => {
     for (const [k, v] of Object.entries(obj || {})) {
-      if (typeof v === "string") { if (/alpha|beta|rc/.test(v)) bad.push([prefix + k, v]); }
+      if (typeof v === "string") { if (prerelease(v)) bad.push([prefix + k, v]); }
       else scan(v, prefix + k + ".");
     }
   };
@@ -434,7 +443,7 @@ node -e '
   try {
     const lock = require("./package-lock.json");
     for (const [name, meta] of Object.entries(lock.packages || {})) {
-      if (/(^|\/)playwright-core$/.test(name) && meta && /alpha|beta|rc/.test(meta.version || "")) {
+      if (/(^|\/)playwright-core$/.test(name) && meta && prerelease(meta.version || "")) {
         bad.push(["lockfile " + name, meta.version]);
       }
     }
@@ -1119,8 +1128,9 @@ fail=$((fail+umw_bad))
 #     whole lane. It is a hand-mirrored cross-file STRING with no runtime signal of its own — the
 #     9b/9bb/9be/8 shape — so it gets the deterministic half here and the judgment half there.
 #     Both arms key on SYMBOLS (the lock literal; the shard flag), never on wording, and both
-#     scan CODE — full-line comments are dropped first, because an ownership check that reads
-#     comments false-FAILs on its own documentation (the 9k lesson).
+#     scan CODE, not comments: an ownership check that reads comments false-FAILs on its own
+#     documentation (the 9k lesson). lib/test-locks.mjs finds the locks: only one in a test's details
+#     (`test('…', { lock: 'x' }, …)`) is judged, so test data such as `{ lock: 'front-door' }` is not.
 #
 #     Arm 1 — a lock name occurring at exactly ONE site under tests/** is SILENTLY INERT. A lock
 #       excludes the holder from every OTHER group that wants the same name; with no second
@@ -1141,22 +1151,21 @@ fail=$((fail+umw_bad))
 #       suite can re-pin them — so once a project shards, the ONLY shard-safe answer is the one
 #       Check 13 still lists first, folding the contention into ONE file's serial `describe`.
 if [ -n "$TEST_FILES" ]; then
-  # `-e` on every pattern below (the 9k lesson): a pattern passed positionally that begins with
-  # a dash is eaten as an option and the arm goes silently dead behind a clean baseline.
-  lock_sites=$(for f in $TEST_FILES; do
-    sed '/^[[:space:]]*\/\//d' "$f" 2>/dev/null \
-      | grep -oE -e "lock:[[:space:]]*(\[[^]]*\]|'[^']*'|\"[^\"]*\")" \
-      | grep -oE -e "'[^']*'|\"[^\"]*\"" \
-      | tr -d "\"'" \
-      | sed -e "s|^|${f}	|"
-  done)
+  # Unquoted on purpose: one argument per test file, as the loops over $TEST_FILES do.
+  # shellcheck disable=SC2086
+  if ! lock_all=$(node "$(dirname "${BASH_SOURCE[0]}")/../../../lib/test-locks.mjs" $TEST_FILES 2>/dev/null); then
+    echo "⚠️  the test locks could not be read (is node on PATH?) — lock pairing and sharding are UNVERIFIED"; warn=$((warn+1))
+  fi
+  lock_sites=$(printf '%s\n' "$lock_all" | awk -F'\t' '$2 == "details" { print $1 "\t" $3 }')
   if [ -n "$lock_sites" ]; then
     lock_names=$(printf '%s\n' "$lock_sites" | cut -f2- | sort -u)
     while IFS= read -r lname; do
       [ -z "$lname" ] && continue
-      lcount=$(printf '%s\n' "$lock_sites" | cut -f2- | grep -cxF -e "$lname")
+      # Counted over EVERY `lock:` literal, so a second side the scan could not place (details built by
+      # a helper, say) still counts as the counterpart.
+      lcount=$(printf '%s\n' "$lock_all" | cut -f3- | grep -cxF -e "$lname")
       [ "$lcount" -ge 2 ] && continue
-      lwhere=$(printf '%s\n' "$lock_sites" | grep -F -e "	$lname" | cut -f1 | head -1)
+      lwhere=$(printf '%s\n' "$lock_sites" | awk -F'\t' -v n="$lname" '$2 == n { print $1; exit }')
       echo "❌ lock '$lname' is declared at exactly ONE site ($lwhere) — a singleton lock is SILENTLY INERT (it has no counterpart to exclude, so the pair races exactly as it did before and every oracle still passes). Declare the same name on the other side of the contention — for the cross-FEATURE case that is the CONSUMER spec, which carries it for no reason of its own — or drop it and fold the contention into one file's serial describe (reviewer Check 13)"
       fail=$((fail+1))
     done < <(printf '%s\n' "$lock_names")
