@@ -426,12 +426,12 @@ Expected tail:
 ```
 qa-selfcheck: ✅ plugin is self-consistent — all 15 checks passed
 qa-hooktest: ✅ all 189 cases passed
-qa-scaffoldtest: ✅ all 1076 cases passed
+qa-scaffoldtest: ✅ all 1113 cases passed
 ```
 
 CI runs `qa-scaffoldtest` and `qa-hooktest` a second time on Linux with `mawk` first on `PATH`, the
 third awk dialect (BSD awk on macOS and gawk on the Linux runner cover the other two). That run sets
-`QA_EXPECT_AWK=mawk`, which adds one case, so its tail reads 1077 rather than 1076.
+`QA_EXPECT_AWK=mawk`, which adds one case, so its tail reads 1114 rather than 1113.
 
 When you change `qa-warden/agents/reviewer.md`, also run the behavioural evals. They make real model calls (on 2026-09-30, about $0.4 and 2 minutes per case; all five cost $1.97), so run them per change, not per commit. Details: [`qa-warden/evals/README.md`](qa-warden/evals/README.md).
 
