@@ -33,7 +33,7 @@ Playwright MCP enabled) to triage
 `artifacts/test-results/$ARGUMENTS/` (the configured `outputDir` — NOT
 repo-root `test-results/`). If the argument already starts with `artifacts/`, that is the folder:
 hand it over as it is. If the folder does not exist (a later run
-deleted it), do not guess: recreate it with `/qa-warden:run mode=single <spec>`, then heal the id that prints.
+deleted it), do not guess: recreate it with `/qa-warden:run mode=single <spec>`, then heal the id that prints. If it passes, tell the user there is nothing to heal.
 
 The healer must:
 
@@ -80,7 +80,7 @@ the app, or, to park the test until then, reply `park bugs/<slug>.md`. Do not pa
 running `/qa-warden:heal` is not a go-ahead. When the user replies that they want it parked, follow
 `${CLAUDE_PLUGIN_ROOT}/reference/parking.md`.
 
-**When the healer reports "not reproduced"** (the test was already green), ask the user whether the app
+**When the healer reports "not reproduced"** (the test is green without a patch), ask the user whether the app
 is fixed. Only on their yes set the bug's Status to `fixed`.
 
 **Close the sentinel loop (YOU are the orchestrator the healer hands off to).**
