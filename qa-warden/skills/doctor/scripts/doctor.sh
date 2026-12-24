@@ -1338,13 +1338,13 @@ else
   done <<<"$parked"
   parked=$(printf '%s\n' "$parked" | grep -v '^9')
   if [ -n "$parked" ]; then
-    echo "parked tests: $(printf '%s\n' "$parked" | wc -l | tr -d ' ') ($(printf '%s\n' "$parked" | grep -c '^2') @smoke) — each one cannot fail the run while its bug is live; a human decides that"
+    echo "parked tests: $(printf '%s\n' "$parked" | wc -l | tr -d ' ') ($(printf '%s\n' "$parked" | grep -c '^2') @smoke, $(printf '%s\n' "$parked" | grep -c '^1') maybe) — each one cannot fail the run while its bug is live; a human decides that"
     while IFS=$'\t' read -r sm t ln mark bug title; do
       if [ "$bug" = - ]; then bug="no bugs/ link"
       elif [ -f "$bug" ]; then bug="$bug ($(bash "$BUG_STATUS" --class "$bug" 2>/dev/null))"
       else bug="$bug (missing)"; fi
       if [ "$sm" = 1 ]; then
-        echo "⚠️  parked test, maybe @smoke: $t:$ln $title — $mark, $bug. Its tag is computed, so doctor cannot read it; write tags as literals"; warn=$((warn+1))
+        echo "⚠️  parked test, maybe @smoke: $t:$ln $title — $mark, $bug. Its tag comes from a variable (a data-driven test, say), so look whether one of its cases carries @smoke"; warn=$((warn+1))
       elif [ "$sm" = 2 ]; then
         echo "⚠️  parked @smoke test: $t:$ln $title — $mark, $bug. The smoke gate does not go red for it"; warn=$((warn+1))
       else

@@ -3201,7 +3201,7 @@ test.describe('checkout', () => {
 });
 TS
 run_doctor "$PK"
-dr_has "doctor counts the parked tests" "parked tests: 2 (1 @smoke)"
+dr_has "doctor counts the parked tests" "parked tests: 2 (1 @smoke, 0 maybe)"
 dr_has "a parked @smoke test is a warning, with its line, title and bug, also over several lines" \
   "⚠️  parked @smoke test: tests/shop/checkout.spec.ts:6 'checkout' > 'service fee' — test.fail, bugs/2026-01-01-fee.md (open)"
 dr_has "another parked test is listed, its bug read from the comment above" \
@@ -3217,7 +3217,7 @@ test('two', { tag: tags }, async () => { test.fixme(true, 'bugs/2026-01-01-fee.m
 TS
 run_doctor "$PK"
 dr_has "a computed tag is reported as a maybe, not as @smoke" "⚠️  parked test, maybe @smoke: tests/shop/loop.spec.ts:3 'two'"
-dr_has "  and not counted as @smoke" "parked tests: 3 (1 @smoke)"
+dr_has "  and not counted as @smoke" "parked tests: 3 (1 @smoke, 1 maybe)"
 mkdir -p "$PK/fakebin"
 printf '#!/bin/sh\ncase "$*" in (*mode=parked*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$PK/fakebin/awk"
 chmod +x "$PK/fakebin/awk"
@@ -3226,7 +3226,7 @@ dr_has "an awk that cannot run the scanner is a warning, not silence" "⚠️  p
 printf '#!/bin/sh\ncase "$*" in (*mode=parked*admin.spec.ts) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" > "$PK/fakebin/awk"
 run_doctor "$PK" PATH="$PK/fakebin:$PATH"
 dr_has "an awk that fails on one file names that file" "⚠️  parked tests in tests/shop/admin.spec.ts were NOT listed"
-dr_has "  and still lists the others" "parked tests: 2 (1 @smoke)"
+dr_has "  and still lists the others" "parked tests: 2 (1 @smoke, 1 maybe)"
 printf "import { tags } from './tags';\ntest('fee', { tag: tags }, async () => { test.fixme(true, 'bugs/2026-01-01-fee.md'); });\n" > "$PK/tests/shop/loop.spec.ts"
 run_doctor "$PK"
 dr_has "an imported tag is a maybe too" "⚠️  parked test, maybe @smoke: tests/shop/loop.spec.ts:2 'fee'"

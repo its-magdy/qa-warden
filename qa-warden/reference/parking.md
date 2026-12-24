@@ -28,6 +28,9 @@ session, with `Edit`. The hook denies it to the healer.
    await expect(page.getByTestId('service-fee')).toHaveText('$12.00');
    ```
 
+   In a data-driven test the marker applies to every case, so add the case to the condition:
+   `scenario.name === 'two-seats' && fee === '$13.00'`.
+
    `textContent()` reads once and does not retry, so first wait for something that shows the value has
    settled.
 3. Run that one test (`npx playwright test <file> --retries=0 --reporter=line`) and tell the user what now

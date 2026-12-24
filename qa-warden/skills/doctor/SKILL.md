@@ -223,7 +223,8 @@ does not fix anything — each finding names its repair:
   resolved defect into the green roll-up. Remove the marker, or reopen the bug if it regressed
   (mirrors reviewer Check 3).
 - **Check 11d (parked tests; `@smoke` WARN, others ℹ️):** every test a `test.fail`/`test.fixme`/
-  unconditional `test.skip` keeps from failing the run, `@smoke` ones first, each with its bug.
+  unconditional `test.skip` keeps from failing the run, `@smoke` ones first, each with its bug ("maybe @smoke": its tag comes from a variable, so read the
+  test's cases).
   Report them all, in that order: a parked `@smoke` test means the smoke gate passes while that bug is
   live. Nothing to repair if the user decided it (`${CLAUDE_PLUGIN_ROOT}/reference/parking.md`); if
   nobody did, take the marker out and let the test go red.

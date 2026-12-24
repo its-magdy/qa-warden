@@ -32,7 +32,8 @@ template's §"Escalation rules" into it.
   wrong value it saw. New `reference/parking.md` has the rule and the form. The verifier still sets a
   BLIND scenario aside with `test.fixme` by itself: that removes a false pass, not a failure.
 - **Doctor lists parked tests, `@smoke` first (new Check 11d).** A parked `@smoke` test is a warning, since
-  the smoke gate passes over its bug; the others are listed for information.
+  the smoke gate passes over its bug; so is one whose tag comes from a variable ("maybe @smoke"). The
+  others are listed for information.
 
 ---
 
