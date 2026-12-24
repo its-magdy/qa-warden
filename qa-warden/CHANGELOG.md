@@ -3,7 +3,7 @@
 All notable consumer-facing changes to QA Warden (plugin id `qa-warden`; `qa` before 0.4.0).
 
 The newest release is at the top. Since `0.5.2`, every release is also a git tag
-(`qa-warden--v<version>`) with a GitHub release. `.claude-plugin/plugin.json` reads `0.6.1`; tag a build with `claude plugin tag ./qa-warden`.
+(`qa-warden--v<version>`) with a GitHub release. `.claude-plugin/plugin.json` reads `0.7.0`; tag a build with `claude plugin tag ./qa-warden`.
 Releases before `0.4.0` used the plugin id `qa` and the `/qa:*` commands; `0.4.0` is the rename, and
 the only breaking change to the spec format or the command surface so far.
 
@@ -16,9 +16,15 @@ never carry the same number**, or the second one has no way to announce itself.
 
 ## [Unreleased]
 
+---
+
+## 0.7.0 — no quiet way around an assertion, safer init and deletes, a logo (2026-12-24)
+
 **Upgrading an existing project:** run `/qa-warden:init --resync`. It adds the missing ignore rules and
 the new guard file, then prints an `ATTENTION` list of what only you can change: the old delete
-permission in `.claude/settings.json` and one import in `fixtures/test.ts`. Doctor repeats both.
+permission in `.claude/settings.json` and one import in `fixtures/test.ts`. Doctor repeats both. The
+assertion hooks come with the plugin and need nothing. If you use your own agent instructions, note
+that a parking marker now passes only inside the body of the test it parks.
 
 ### Safety
 
