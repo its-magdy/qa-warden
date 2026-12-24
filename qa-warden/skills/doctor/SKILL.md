@@ -180,7 +180,9 @@ does not fix anything — each finding names its repair:
   clean, stable, *skewed* set passes both. A missing site is reported, not failed — `package.json`
   is in `resync-set.txt`, so Check 9 owns the deleted-block case.
 - **Check 8/9 (canonical scripts / substrate drift):** `/qa-warden:init --resync` (backs up
-  drifted files to `*.qa-bak`). Check 8 compares `scripts/prod-guard-core.mjs` (the verdict
+  drifted files to `*.qa-bak`). In `package.json` and `package-lock.json` only what the toolkit pins
+  is compared, and the ⚠️ names it; dependencies the user added are not drift and the resync keeps
+  them. Check 8 compares `scripts/prod-guard-core.mjs` (the verdict
   both prod-guard layers take) with the plugin's copy: a difference or a guard that predates
   the core is a ⚠️; a guard that needs the core when it is missing is a ❌, because that guard
   refuses every run until the resync. A deleted canonical script (`prod-guard.sh`,

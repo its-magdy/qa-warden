@@ -35,6 +35,22 @@ template's §"Escalation rules" into it.
   the smoke gate passes over its bug; so is one whose tag comes from a variable ("maybe @smoke"). The
   others are listed for information.
 
+### Fixed
+
+- **`--resync` no longer removes dependencies you added** (#41). It restored `package.json` and
+  `package-lock.json` whole, and doctor reported an added dependency as drift. Both now look only at
+  what the toolkit pins: the keys of the shipped `package.json` (not `name`, `version` or
+  `description`) and the versions in the shipped lockfile. A lockfile that needs repair is rebuilt from
+  the shipped one plus your packages at their locked versions, so it stays in step with `package.json`.
+  If either file is not valid JSON it is now left alone and fails the resync instead of being
+  replaced. A dependency the toolkit stops shipping stays until you remove it.
+- **An existing `.qa-bak` is never overwritten**, for any file. The next backup is `<file>.2.qa-bak`,
+  then `.3`; content that is already backed up is not saved again.
+- **`--resync` says when it changed the Playwright version** and asks you to run
+  `npx playwright install chromium`. It runs `npm install`, which downloads no browsers.
+- Doctor no longer reports lockfile drift after a plain `npm install`, because it compares locked
+  versions instead of bytes (the warning in #31).
+
 ---
 
 ## 0.7.0 — no quiet way around an assertion, safer init and deletes, a logo (2026-12-24)
