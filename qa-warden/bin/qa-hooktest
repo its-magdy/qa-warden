@@ -174,6 +174,204 @@ if printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason' 2>/
   pass=$((pass+1)); echo "  ok    deny  healer stub/clock reason is complete (ends with the hooks/README.md pointer)"
 else bad=$((bad+1)); echo "  FAIL  healer stub/clock deny reason is truncated"; fi
 
+echo "assertion-contract.sh — an Edit is judged on the whole file, not on old_string"
+# disk <path> <content> puts a real file under the project; the edits below then name only a
+# fragment of it, which is how an agent usually calls Edit.
+disk() { printf '%s\n' "$2" > "$P/$1"; }
+D="tests/auth/disk.spec.ts"
+SPEC="import { test, expect } from '../../fixtures/test';
+
+test.describe('login', () => {
+  test('rejects a wrong password', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Invalid credentials');
+    await expect(page).toHaveURL(/login/);
+  });
+
+  test('keeps the form', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.getByLabel('Email')).toBeVisible();
+  });
+});"
+disk "$D" "$SPEC"
+edit_all() { edit "$@" | jq -c '.tool_input.replace_all=true'; }
+rewrite() { jq -nc --arg a "$1" --arg p "$P/$2" --arg d "$P" --arg c "$3" \
+  '{hook_event_name:"PreToolUse",tool_name:"Write",agent_type:$a,cwd:$d,tool_input:{file_path:$p,content:$c}}'; }
+AC=assertion-contract.sh
+A1="    await expect(page.getByRole('alert')).toHaveText('Invalid credentials');"
+CLICK="    await page.getByRole('button'"
+run $AC deny  "healer retypes with old_string = the bare expected string" "$(edit healer $D "Invalid credentials" "Incorrect email or password")"
+run $AC deny  "healer swaps the matcher with old_string = its name"       "$(edit healer $D "toHaveText" "toContainText")"
+run $AC deny  "verifier edits only the locator inside an expect"          "$(edit verifier $D "getByRole('alert')" "getByTestId('err')")"
+run $AC deny  "healer replace_all renames every matcher"                  "$(edit_all healer $D "toBeVisible" "toBeAttached")"
+run $AC deny  "healer flips .not through a one-token edit"                "$(edit healer $D ".toBeVisible()" ".not.toBeVisible()")"
+run $AC deny  "healer turns goto into a route stub, one token"            "$(edit healer $D "goto('/login');
+$CLICK" "route('/login');
+$CLICK")"
+run $AC allow "healer re-points a locator by its fragment"                "$(edit healer $D "getByRole('alert')" "getByTestId('login-error')")"
+run $AC allow "healer re-points an action locator by its fragment"        "$(edit healer $D "'Log in'" "'Sign in'")"
+run $AC allow "healer widens a matcher timeout by its fragment"           "$(edit healer $D "toBeVisible()" "toBeVisible({ timeout: 15_000 })")"
+run $AC allow "healer adds a timeout, old_string stops mid-call"          "$(edit healer $D "    await expect(page.getByLabel('Email')).toBeVisible(" "    await expect(page.getByLabel('Email')).toBeVisible({ timeout: 15_000 }")"
+run $AC allow "healer replace_all renames an action target"               "$(edit_all healer $D "'/login'" "'/sign-in'")"
+run $AC deny  "a fragment that starts by closing a block"                 "$(edit healer $D "/login/);
+  });
+
+  test('keeps the form'" "/x/);
+  });
+  }
+  test('keeps the form'")"
+run $AC deny  "old_string absent from the file: the two strings are compared" "$(edit healer $D "$OLD // gone" "// removed")"
+printf '%s\r\n' "test('x', async ({ page }) => {" "  await expect(page.getByRole('alert')).toHaveText('Invalid');" "  await page.reload();" "});" > "$P/tests/auth/crlf.spec.ts"
+run $AC deny  "CRLF file: a multi-line fragment still matches"            "$(edit healer tests/auth/crlf.spec.ts "Invalid');
+  await page.reload();" "Wrong');
+  await page.reload();")"
+disk tests/auth/quote.spec.ts "test('x', async ({ page }) => {
+  await expect(page.getByRole('alert')).toHaveText(\"It’s wrong\");
+});"
+run $AC deny  "curly quote in the file, straight quote in old_string"     "$(edit healer tests/auth/quote.spec.ts "It's wrong" "It's fine")"
+disk tests/auth/disk.oracle.ts "$ORA"
+run $AC deny  "oracle module: a value fragment on disk"                   "$(edit healer tests/auth/disk.oracle.ts "52" "53")"
+run $AC deny  "oracle module: block-commenting a constant"                "$(edit healer tests/auth/disk.oracle.ts "$ORA" "/*
+$ORA
+*/")"
+
+echo "assertion-contract.sh — neutralising an assertion without touching its text"
+run $AC deny  "healer wraps it in try/catch"             "$(edit healer $D "$A1" "    try {
+$A1
+    } catch {}")"
+run $AC deny  "healer wraps it in if (...) { }"          "$(edit healer $D "$A1" "    if (await page.getByRole('alert').isVisible()) {
+$A1
+    }")"
+run $AC deny  "healer guards it with a braceless if"     "$(edit healer $D "$A1" "    if (await page.getByRole('alert').isVisible())
+$A1")"
+run $AC deny  "healer guards it with cond &&"            "$(edit healer $D "$A1" "    process.env.CI &&
+$A1")"
+run $AC deny  "healer wraps it in a loop"                "$(edit healer $D "$A1" "    for (const _ of []) {
+$A1
+    }")"
+run $AC deny  "healer adds an early return"              "$(edit healer $D "$CLICK" "    return;
+$CLICK")"
+run $AC deny  "healer adds a conditional early return"   "$(edit healer $D "$A1" "    if (await page.getByText('x').isVisible()) return;
+$A1")"
+run $AC deny  "healer block-comments it"                 "$(edit healer $D "$A1" "    /*
+$A1
+    */")"
+run $AC deny  "healer hides it in a template string"     "$(edit healer $D "$A1" "    const old = \`
+$A1
+    \`;")"
+run $AC deny  "healer moves it into a function nobody calls" "$(edit healer $D "$A1" "    const later = async () => {
+$A1
+    };")"
+run $AC deny  "healer appends .catch on the next line"   "$(edit healer $D "$A1" "    await expect(page.getByRole('alert')).toHaveText('Invalid credentials')
+      .catch(() => {});")"
+run $AC deny  "healer opens a try in one edit"           "$(edit healer $D "$CLICK" "    try {
+$CLICK")"
+run $AC deny  "healer turns test( into test.skip("       "$(edit healer $D "test('rejects" "test.skip('rejects")"
+run $AC deny  "healer turns test( into test.fixme("      "$(edit healer $D "test('rejects" "test.fixme('rejects")"
+run $AC deny  "healer turns describe into describe.skip" "$(edit healer $D "test.describe(" "test.describe.skip(")"
+run $AC deny  "healer adds a bare test.skip()"           "$(edit healer $D "$CLICK" "    test.skip();
+$CLICK")"
+run $AC deny  "healer adds test.skip with a bug link"    "$(edit healer $D "$CLICK" "    test.skip(true, 'bugs/2026-01-01-x.md');
+$CLICK")"
+run $AC deny  "healer adds test.fixme with no bug link"  "$(edit healer $D "$CLICK" "    test.fixme(true, 'flaky');
+$CLICK")"
+run $AC deny  "healer adds an unconditional test.fail"   "$(edit healer $D "$CLICK" "    test.fail(true, 'bugs/2026-01-01-x.md');
+$CLICK")"
+run $AC deny  "healer parks a whole describe"            "$(edit healer $D "test.describe('login', () => {" "test.describe('login', () => {
+  test.fixme(true, 'bugs/2026-01-01-x.md');")"
+run $AC deny  "healer skips from a beforeEach"           "$(edit healer $D "test.describe('login', () => {" "test.describe('login', () => {
+  test.beforeEach(() => { test.skip(!process.env.X, 'later'); });")"
+run $AC deny  "verifier adds test.skip"                  "$(edit verifier $D "$A1" "    test.skip(true, 'later');
+$A1")"
+run $AC deny  "verifier wraps it in try/catch"           "$(edit verifier $D "$A1" "    try {
+$A1
+    } catch (e) { console.log(e); }")"
+MOVED=$(printf '%s\n' "$SPEC" | awk -v q="'" '/toHaveText/ { next } { print } /getByLabel/ { print "    await expect(page.getByRole(" q "alert" q ")).toHaveText(" q "Invalid credentials" q ");" }')
+run $AC deny  "healer drops it from one test, repeats it in another" "$(rewrite healer $D "$MOVED")"
+# wrapped <open-line> <close-line>: the spec with A1 between two lines.
+wrapped() { printf '%s\n' "$SPEC" | O="$1" C="$2" awk '/toHaveText/ { print ENVIRON["O"]; print; print ENVIRON["C"]; next } { print }'; }
+run $AC deny  "healer Write wraps it in try/catch"       "$(rewrite healer $D "$(wrapped "    try {" "    } catch {}")")"
+run $AC deny  "healer turns the actual into a literal"   "$(edit healer $D "expect(page.getByRole('alert')).toHaveText" "expect('Invalid credentials').toHaveText")"
+
+echo "assertion-contract.sh — what the agents are documented to do still passes"
+run $AC allow "healer parks a product bug: conditional test.fail"  "$(edit healer $D "$A1" "    const seen = await page.getByRole('alert').textContent();
+    test.fail(seen === 'Oops', 'bugs/2026-01-01-wrong-copy.md: wrong copy');
+$A1")"
+run $AC allow "healer parks an unrunnable scenario: test.fixme"    "$(edit healer $D "$CLICK" "    test.fixme(true, 'bugs/2026-01-01-down.md');
+$CLICK")"
+run $AC allow "verifier parks a BLIND scenario: test.fixme"        "$(edit verifier $D "$A1" "    test.fixme(true, 'bugs/2026-01-01-auth-login-blind-x.md');
+$A1")"
+PR1="    await page.route('**/api/login', async (route) => {
+      if (route.request().method() !== 'POST') return;
+      await route.fulfill({ status: 500 });
+    });"
+run $AC allow "verifier inserts a multi-line probe"                "$(edit verifier $D "$A1" "$PR1
+$A1")"
+disk tests/auth/probed.spec.ts "$(wrapped "$PR1" "")"
+run $AC allow "verifier reverts that probe"                        "$(edit verifier tests/auth/probed.spec.ts "$PR1
+" "")"
+run $AC allow "verifier renames a scenario"                        "$(edit verifier $D "rejects a wrong password" "wrong password stays on /login")"
+run $AC allow "verifier adds a // verified: comment"               "$(edit verifier $D "$A1" "    // verified: must_fail_when \"a wrong password logs in\" → CATCHES (injection: route)
+$A1")"
+run $AC allow "healer dismisses a banner in an if before it"       "$(edit healer $D "$A1" "    if (await page.getByRole('dialog').isVisible()) {
+      await page.getByRole('button', { name: 'Close' }).click();
+    }
+$A1")"
+run $AC allow "same, braceless"                                    "$(edit healer $D "$A1" "    if (await page.getByRole('dialog').isVisible())
+      await page.getByRole('button', { name: 'Close' }).click();
+$A1")"
+run $AC allow "healer swallows an optional click, not the assertion" "$(edit healer $D "$A1" "    try { await page.getByText('Accept').click({ timeout: 2000 }); } catch {}
+$A1")"
+run $AC allow "healer adds a barrier assert"                       "$(edit healer $D "$A1" "    await expect(page.getByRole('main')).toBeVisible({ timeout: 10_000 });
+$A1")"
+run $AC allow "healer adds a waitForFunction whose callback returns" "$(edit healer $D "$A1" "    await page.waitForFunction(() => { return document.readyState === 'complete'; });
+$A1")"
+run $AC allow "healer wraps it in test.step"                       "$(edit healer $D "$A1" "    await test.step('error', async () => {
+  $A1
+    });")"
+run $AC allow "healer adds cleanup in try/finally"                 "$(edit healer $D "$A1" "    try {
+$A1
+    } finally { await page.close(); }")"
+disk tests/auth/wrapped.spec.ts "$(wrapped "    if (x) {" "    }")"
+run $AC allow "healer un-wraps an assertion from an if"            "$(rewrite healer tests/auth/wrapped.spec.ts "$SPEC")"
+disk tests/auth/nosemi.spec.ts "test('x', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toHaveText('A // not a comment')
+  await expect(page.getByText(/it's \(1\) \"odd\"/)).toHaveText(/[/'\"(]/)
+  await expect(page.getByRole('status')).toHaveText('B')
+})"
+N1="  await page.goto('/')"
+run $AC allow "no-semicolon style: a braceless if before it"       "$(edit healer tests/auth/nosemi.spec.ts "$N1" "$N1
+  if (await page.getByText('ok').isVisible())
+    await page.getByText('ok').click()")"
+run $AC deny  "no-semicolon style: a retype after an odd regex"    "$(edit healer tests/auth/nosemi.spec.ts "'B'" "'C'")"
+run $AC allow "no-semicolon style: a re-point after an odd regex"  "$(edit healer tests/auth/nosemi.spec.ts "getByRole('status')" "getByTestId('st')")"
+disk tests/auth/nested.spec.ts "test('x', async ({ page }) => {
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByRole('status')).toHaveText('Ready');
+  }).toPass({ timeout: 20_000 });
+  await Promise.all([
+    page.getByRole('link', { name: 'Go' }).click(),
+    expect(page.getByTestId('total')).toHaveText('5'),
+  ]);
+});"
+run $AC deny  "a value inside expect(...).toPass"                  "$(edit healer tests/auth/nested.spec.ts "'Ready'" "'Loading'")"
+run $AC allow "an action locator inside expect(...).toPass"        "$(edit healer tests/auth/nested.spec.ts "'Refresh'" "'Reload'")"
+run $AC allow "verifier probe line inside expect(...).toPass"      "$(edit verifier tests/auth/nested.spec.ts "$CLICK" "    await page.evaluate(() => { document.title = 'x'; });
+$CLICK")"
+run $AC allow "an action locator beside an expect in Promise.all"  "$(edit healer tests/auth/nested.spec.ts "'Go'" "'Open'")"
+run $AC deny  "a value beside an action in Promise.all"            "$(edit healer tests/auth/nested.spec.ts "'5'" "'6'")"
+
+echo "assertion-contract.sh — a large file is still judged inside the hook's 15 s timeout"
+# A hook that hits its timeout lets the edit through. bash 3.2 is quadratic on some expansions, and
+# one of them once took 17 s on a 100 KB file, so this pins the time as well as the answer.
+{ for i in $(seq 1 900); do printf "test('case %s', async ({ page }) => {\n  await page.goto('/p/%s');\n  await expect(page.getByRole('heading')).toHaveText('Page %s');\n});\n" "$i" "$i" "$i"; done; } > "$P/tests/auth/big.spec.ts"
+t0=$SECONDS
+run $AC deny  "one value retyped in a 100 KB file"                 "$(edit healer tests/auth/big.spec.ts "'Page 700'" "'Page 7'")"
+if [ $((SECONDS - t0)) -lt 12 ]; then pass=$((pass+1)); echo "  ok    and it took under 12 s"; else bad=$((bad+1)); echo "  FAIL  it took $((SECONDS - t0)) s; the hook timeout is 15 s"; fi
+
 echo "hook_qa_root — a QA project nested under a directory named tests/"
 N="$P/mono/tests/qa"
 mkdir -p "$N/tests/auth" "$N/scripts"
