@@ -136,6 +136,7 @@ function word(w, nextc,   dotted) {
   dotted = (pt == ".")
   if (dotted) chain = chain "." w
   else {
+    indef = (pt == "function")                                 # function expectTotal(…) {…}
     chl = NR; chc = ol + 1                                     # where this chain starts
     if (pt == "as" && lastw == "test") custom[w] = 1            # import { test as scenario }
     chain = (w in custom) ? "test" : w
@@ -143,6 +144,7 @@ function word(w, nextc,   dotted) {
     loose = fresh || pt == "void"
   }
   if (dotted) { member(); markerref() }
+  if (w == "Locator" && pt == ":" && colname != "") nset[colname]++      # never only raw CSS
   if (w == "timeout" && (nextc == ":" || nextc == "," || nextc == "}")) timeoutkey()
   if (!dotted && nextc != ":") {
     if (w == "else") { pend = "if"; pendelse = 1 }
@@ -199,7 +201,7 @@ function openparen(   u, uid, isexp, head) {
     if (isexp) expects[uid] = 1
     S_L[uid] = NR; S_C[uid] = ol + 1
     # Playwright's own expect takes the actual value and a message; a helper also takes the expected one.
-    if (isexp && mask && head !~ /(^|\.)expect(\.|$)/) { helper[uid] = u; addrange(u, "h", uid) }
+    if (isexp && mask && head !~ /(^|\.)expect(\.|$)/ && !indef && !(typ[sp - 1] == "{" && K[id[sp - 1]] == "class" && eqname == "")) { helper[uid] = u; addrange(u, "h", uid) }
     else if (isexp && mask && head !~ /expect\.(not\.)?(any|anything|stringContaining|stringMatching|objectContaining|arrayContaining|arrayOf|closeTo)$/)
       addrange(u, "m", uid)
     if (mask) locatorchain(uid, head)
@@ -309,7 +311,9 @@ function punct(c) {
   }
   begin("p", c); emit(c)
   if (c == "*" && pt == "function") { sgen[sp] = 1; return }
-  if (c == "=") { eqname = (ptk == "w") ? pt : ""; if (eqname != "") nset[eqname]++ }
+  if (c == ":") colname = (ptk == "w") ? pt : ""
+  # const TOTAL: string = … names TOTAL, not string.
+  if (c == "=") { eqname = (ptk != "w") ? "" : (pt == "string" && colname != "") ? colname : pt; if (eqname != "") nset[eqname]++ }
   pt = c; ptk = "p"
   if (c != ".") chain = ""
 }
@@ -346,7 +350,19 @@ function lintstring(s,   l, c, u) {
   if (typ[sp] == "(" && c ~ /\.locator$/ && !ncm[id[sp]]) { if (!bareelement(s)) flag(9, ".locator(" s ")", NR, u) }
   else if (s ~ /^(.*>>[ \t]*)?xpath=/ && !takestext(c)) flag(9, s, NR, u)
   if (s == "networkidle" && ((pt == ":" && lastw == "waitUntil") || !takestext(c))) flag(5, s, NR, u)
-  if (pt == "=" && eqname != "") strval[eqname] = s
+  if (pt == "=" && eqname != "") named(eqname, s)
+  else if (pt == ":" && colname != "" && typ[sp] == "{" && K[id[sp]] == "obj") { nset[colname]++; named(colname, s) }
+}
+# const ROW = '.row', { row: '.row' }, static ROW = '.row': a name that only ever holds raw CSS, so
+# .locator(ROW) and .locator(this.sel.row) are raw CSS too. A name that also holds something else
+# (a Locator, a text) is left to the reviewer: this does not follow scopes.
+function named(name, s,   w, n, j, css) {
+  css = s ~ /[.#][A-Za-z_-]|\[[^]]*\]|>|:[a-z]|\/\/|^xpath=/
+  if (!css) {
+    n = split(s, w, " "); css = n > 0
+    for (j = 1; j <= n; j++) if (!(w[j] in htmltag)) css = 0
+  }
+  if (css && !bareelement(s)) ncss[name]++
 }
 function lintcall(uid, head) {
   if (head ~ /\.(waitForTimeout|routeFromHAR|locator)$/ || head ~ /(^|\.)page\.\$\$?$/ || (head ~ /\.only$/ && (istest(head) || isdesc(head))) || head ~ /(^|\.)expect\(\)(\.not)?\.(toBe|toEqual|toStrictEqual)[A-Za-z]*$/) {
@@ -363,8 +379,12 @@ function lint(   k, m, c, a, w, u) {
     else if (c == "routeFromHAR") flag(11, c "(" a ")", S_L[m], u)
     else if (c == "only") flag(11, C[m], S_L[m], u)
     else if (c ~ /^\$/) flag(9, "page." c "(" a ")", S_L[m], u)
-    else if (c == "locator") {                              # const ROW = '.row'; page.locator(ROW)
-      if ((a in strval) && nset[a] == 1 && !bareelement(strval[a])) flag(9, ".locator(" strval[a] ")", S_L[m], u)
+    else if (c == "locator") {
+      if (m in cm_l) a = trim(text(S_L[m], S_C[m], cm_l[m], cm_c[m]))
+      if (a ~ /^[A-Za-z0-9_$.]+$/) {
+        sub(/^.*\./, "", a)
+        if (ncss[a] && ncss[a] == nset[a]) flag(9, ".locator(" a ")", S_L[m], u)
+      }
     } else if ((m in before) && (before[m] in E_L)) {
       w = before[m]; w = trim(text(S_L[w], S_C[w], E_L[w], E_C[w]))
       if (w ~ /^(true|false|-?[0-9]+)$/) flag(1, "expect(" w ")." c "(" a ")", S_L[m], u)
@@ -402,6 +422,8 @@ BEGIN {
   for (i = 1; i <= n; i++) opword[ws[i]] = 1
   n = split("instanceof in of as satisfies else catch finally", ws, " ")
   for (i = 1; i <= n; i++) contword[ws[i]] = 1
+  n = split("a article aside button details dialog div footer form h1 h2 h3 h4 h5 h6 header img input label li main nav ol option p section select span summary svg table tbody td textarea tfoot th thead tr ul", ws, " ")
+  for (i = 1; i <= n; i++) htmltag[ws[i]] = 1
   split("1 5 9 11", lintcheck, " ")                         # the reviewer checks spec-lint.sh denies on
   SQ = sprintf("%c", 39); BT = sprintf("%c", 96); DQ = "\""
   sp = 0; id[0] = 0; typ[0] = "{"; K[0] = "base"; ust[0] = 0; st = 0; pt = ""; ptk = "p"; pend = ""
@@ -413,6 +435,7 @@ BEGIN {
   while (i <= n) {
     c = substr(line, i, 1)
     if (st == 4) {                                   # block comment
+      if (i == 1) waiver(line)
       p = index(substr(line, i), "*/")
       if (!p) break
       i += p + 1; st = 0; emit(" "); continue
@@ -513,20 +536,25 @@ function oraclenames(   u, t, n, w, j) {
 # The first argument of an expect…() helper, its locators already `#`. Usually it is the locator, also
 # when it is only a name (checkout.total), so it is masked. But checkout.expectTotal(154) takes the
 # expected value there, so what cannot be a locator is kept and compared: a literal, a template, an
-# object, arithmetic, a name from the oracle module or one that calls itself expected….
-function firstarg(a,   t, n, w, j) {
+# object, arithmetic, a name from the oracle module and, when no other argument could hold the
+# expected value, one that calls itself expected…. What a call is given does not count, so
+# cart.rowFor(SEAT.label) is a locator; only a conversion (String(TOTAL)) is looked into.
+function firstarg(a, alone,   t, n, w, j) {
   a = trim(a); t = a; gsub(/[{} \002,]/, "", t)
   if (t == "" || t == "#") return "#"
   if (a ~ /^[-'"`\/{0-9]/) return a
   t = a; gsub(/\\./, "", t); gsub(/'[^']*'|"[^"]*"|`[^`$]*`/, "0", t); gsub(/#/, "loc", t)
   if (isliteral(t)) return a
+  while (match(t, /(^|[^A-Za-z0-9_$.])(String|Number|parseInt|parseFloat|Math\.[a-z]+|JSON\.stringify|format[A-Za-z]*)\(/))
+    t = substr(t, 1, RSTART + RLENGTH - 2) " " substr(t, RSTART + RLENGTH)
+  while (gsub(/\([^()]*\)/, "", t)) ;
+  while (gsub(/[A-Za-z0-9_$]\[[^][]*\]/, "x", t)) ;
   n = split(t, w, /[^A-Za-z0-9_$]+/)
-  for (j = 1; j <= n; j++) if ((w[j] in oname) || w[j] ~ /^(expected|EXPECTED)|[oO]racle|ORACLE/) return a
-  while (gsub(/\([^()]*\)|\[[^][]*\]/, "", t)) ;
+  for (j = 1; j <= n; j++) if ((w[j] in oname) || w[j] ~ /^([oO]racle|ORACLE)/ || (alone && w[j] ~ /^(expected|EXPECTED)/)) return a
   return t ~ /[-+*\/%]/ ? a : "#"
 }
 # The text of unit u from (l, c) to (zl, zc) with its ranges, from the k-th on, replaced.
-function render(u, k, l, c, zl, zc,   uid, s, el, ec, a) {
+function render(u, k, l, c, zl, zc,   uid, s, el, ec, a, rest) {
   s = ""
   for (; k <= nr[u]; k++) {
     uid = r_u[u, k]
@@ -537,8 +565,15 @@ function render(u, k, l, c, zl, zc,   uid, s, el, ec, a) {
     if (r_k[u, k] == "b") s = s "~"                     # a nested { block }: its assertions have records of their own
     else if (r_k[u, k] == "t") s = s "\002"
     else if (r_k[u, k] == "h") {
-      if (uid in cm_l) { el = cm_l[uid]; ec = cm_c[uid] }
-      s = s firstarg(render(u, k + 1, S_L[uid], S_C[uid], el, ec))
+      rest = ""
+      if (uid in cm_l) {
+        rest = render(u, k + 1, cm_l[uid], cm_c[uid], el, ec); gsub(/[{} \t\002,]/, "", rest)
+        el = cm_l[uid]; ec = cm_c[uid]
+      }
+      a = firstarg(render(u, k + 1, S_L[uid], S_C[uid], el, ec), rest == "")
+      # expectEventually(async () => { return '5'; }, '5') can never fail, like expect.poll below.
+      if (a == "#" && text(S_L[uid], S_C[uid], el, ec) ~ /=>|function/ && (rest = constreturns(uid))) a = a "returns " rest " literal"
+      s = s a
     } else {
       # expect('A').toHaveText('A') can never fail: a literal argument is not a re-pointed locator.
       a = (uid in E_L) ? trim(text(S_L[uid], S_C[uid], el, ec)) : ""
@@ -559,6 +594,7 @@ function statement(u,   s) {
   s = trim(s)
   # What Prettier adds or removes when it re-wraps a line.
   gsub(/\( /, "(", s); gsub(/ \)/, ")", s); gsub(/\{ /, "{", s); gsub(/ \}/, "}", s)
+  gsub(/\[ /, "[", s); gsub(/ \]/, "]", s); gsub(/, ?\}/, "}", s); gsub(/, ?\]/, "]", s)
   gsub(/, ?\)/, ")", s); gsub(/\) \./, ").", s)
   return s
 }

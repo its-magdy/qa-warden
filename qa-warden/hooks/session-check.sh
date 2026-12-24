@@ -15,11 +15,19 @@ hook_find_jq >/dev/null && exit 0
 
 # Only in a QA project: this runs at the start of every session in every repository. No jq here, so
 # the payload is read the way the other hooks read it for their own warning.
-dir=$(hook_raw_field "$input" cwd)
-[ -n "$dir" ] || dir=${CLAUDE_PROJECT_DIR:-}
+cwd=$(hook_raw_field "$input" cwd)
+[ -n "$cwd" ] || cwd=${CLAUDE_PROJECT_DIR:-}
+dir=$cwd
 while [ -n "$dir" ] && ! hook_is_qa_dir "$dir"; do
   case "$dir" in */*) dir=${dir%/*} ;; *) dir='' ;; esac
 done
+# Or up to two levels below: a monorepo opened at its root. The other hooks find the project from the
+# edited file, so they work there too.
+if [ -z "$dir" ] && [ -n "$cwd" ]; then
+  for f in "$cwd"/*/playwright.config.ts "$cwd"/*/*/playwright.config.ts; do
+    hook_is_qa_dir "${f%/*}" && { dir=${f%/*}; break; }
+  done
+fi
 [ -n "$dir" ] || exit 0
 
 printf '%s\n' '{"systemMessage":"QA Warden: the write-time hooks are OFF. They need jq, and no jq on PATH (or /usr/bin/jq) runs on this machine, so nothing stops the healer or the verifier from weakening an assertion. Install a jq built for this CPU (macOS: brew install jq), then run /qa-warden:doctor."}'

@@ -82,6 +82,20 @@ lint deny  "raw CSS that only starts at an iframe"       "await page.locator('if
 lint allow "page.locator(<a Locator>)"                   "await page.locator(row).click(); await page.getByRole('row').locator(cell).click();"
 lint deny  "raw CSS through a constant"                  "const ROW = '.row > td';
 await page.locator(ROW).click();"
+lint deny  "…with an options object"                      "const ROW = '.row';
+await page.locator(ROW, { hasText: 'x' }).click();"
+lint deny  "…with a type"                                 "const ROW: string = '.row';
+await page.locator(ROW).click();"
+lint deny  "…as a class field"                            "export class A { private readonly sel = '.row';
+  open() { return this.page.locator(this.sel).click(); } }"
+lint deny  "…as an object key"                            "const S = { row: 'tbody tr' };
+await page.locator(S.row).click();"
+lint deny  "…one constant per test, same name"            "test('a', async () => { const sel = '.a'; await page.locator(sel).click(); });
+test('b', async () => { const sel = '.b'; await page.locator(sel).click(); });"
+lint allow "a Locator parameter named like a text"        "test('a', async ({ page }) => { const row = 'Tea'; await page.getByText(row).click(); });
+const inner = (page: Page, row: Locator) => page.getByRole('table').locator(row);"
+lint allow "a Locator parameter named like a selector"    "const row = '.x'; const inner = (page: Page, row: Locator) => page.getByRole('table').locator(row);"
+lint allow "a one-line 30 KB fixture is not scanned"      "export const F = '$(printf '%030000d' 0)';"
 lint deny  "raw CSS in one arm of a ternary"             "await page.locator(wide ? '.a' : row).click();"
 lint deny  "raw CSS off a semantic factory"              "await page.getByRole('row').locator('.price').click();"
 lint deny  "raw CSS, wrapped by Prettier"                "await page.getByRole('row').locator(
@@ -129,6 +143,10 @@ lint allow "above a statement that wraps"                "$W9
 await expect(
   page.locator('.x'),
 ).toBeVisible();"
+lint allow "in a block comment of several lines"         "/**
+ * reviewer-skip-check-9: bugs/2026-01-01-css.md
+ */
+$CSS"
 lint deny  "it covers one statement, not the next one"   "$W9
 $CSS
 await page.locator('.y').click();"
@@ -600,6 +618,47 @@ run $AC allow "helper: Prettier wraps it"                          "$(edit heale
     totalDue,
     oracle.totalDue,
   )")"
+# Prettier wraps the call when the locator gets longer, and adds trailing commas.
+disk tests/auth/wrap.spec.ts "import * as O from './cart.oracle';
+async function expectAmount(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); }
+class Cart { async expectTotal(loc: Locator, amount: number) { await expect(loc).toHaveText(String(amount)); } }
+test('x', async ({ page }) => {
+  await expectRow(cart.row, { name: 'Tea', qty: 2 });
+  await expectBetween(cart.sum, [54.4, 54.5]);
+  await expectVisible(cart.rowFor(O.SEAT));
+  await expectMoney(invoice.amountCell(O.CREDIT), O.TOTAL);
+  await cart.expectText(String(O.SUM));
+  await expectEventually(async () => { return cart.total.textContent(); }, '5');
+  expect(body).toEqual({ a: 1 });
+});"
+WR=tests/auth/wrap.spec.ts
+# In variables: bash 3.2 brace-expands a quoted { a, b } inside "$(…)".
+O1="(cart.row, { name: 'Tea', qty: 2 })"; O2="(cart.sum, [54.4, 54.5])"; O3="toEqual({ a: 1 })"
+N1W="(page.getByRole('row', { name: 'Tea' }), {
+    name: 'Tea',
+    qty: 2,
+  })"
+N1V="(cart.row, {
+    name: 'Tea',
+    qty: 3,
+  })"
+N2W="(page.getByTestId('sum'), [
+    54.4,
+    54.5,
+  ])"
+N3W="toEqual({
+    a: 1,
+  })"
+run $AC allow "helper: re-pointed, an object argument wrapped"      "$(edit healer $WR "$O1" "$N1W")"
+run $AC allow "helper: re-pointed, an array argument wrapped"       "$(edit healer $WR "$O2" "$N2W")"
+run $AC deny  "helper: a value inside the wrapped object"           "$(edit healer $WR "$O1" "$N1V")"
+run $AC allow "a wrapped toEqual object"                            "$(edit healer $WR "$O3" "$N3W")"
+run $AC allow "helper: an oracle name given to a locator method"   "$(edit healer $WR "cart.rowFor(O.SEAT)" "page.getByRole('row', { name: O.SEAT }).first()")"
+run $AC allow "helper: the same, beside the expected value"        "$(edit healer $WR "invoice.amountCell(O.CREDIT)" "invoice.creditCell")"
+run $AC deny  "helper: another oracle value inside String()"       "$(edit healer $WR "String(O.SUM)" "String(O.OTHER)")"
+run $AC deny  "helper: its callback returns a constant"            "$(edit healer $WR "return cart.total.textContent();" "return '5';")"
+run $AC allow "helper: its definition takes a timeout"             "$(edit healer $WR "function expectAmount(loc: Locator, amount: number)" "function expectAmount(loc: Locator, amount: number, timeout = 15_000)")"
+run $AC allow "helper: so does a method's"                         "$(edit healer $WR "expectTotal(loc: Locator, amount: number)" "expectTotal(loc: Locator, amount: number, timeout = 15_000)")"
 run $AC deny  "verifier: a helper's locator is not its to change"  "$(edit verifier $AM "(totalDue, oracle.totalDue)" "(page.getByTestId('total-due'), oracle.totalDue)")"
 one poll "  await expect.poll(async () => {
     const t = await page.getByRole('status').textContent();
@@ -683,8 +742,14 @@ start() { jq -nc --arg d "$1" '{hook_event_name:"SessionStart",source:"startup",
 SC=session-check.sh
 jqcase hk-none $SC "$P/badjq:$P/nojq" warn   "broken jq, no fallback: warned at session start"   "$(start "$P")"
 jqcase hk-none $SC "$P/nojq"          warn   "no jq, session started in tests/auth"              "$(start "$P/tests/auth")"
+mkdir -p "$P/repo/apps/qa/scripts"; cp "$P/playwright.config.ts" "$P/repo/apps/qa/"; cp "$P/scripts/prod-guard.ts" "$P/repo/apps/qa/scripts/"
+mv "$P/repo" "$P-repo"
+jqcase hk-none $SC "$P/nojq"          warn   "no jq, a monorepo root above the QA project"       "$(start "$P-repo")"
+rm -rf "$P-repo"
 jqcase hk-good $SC "$P/badjq:$P/nojq" silent "a working fallback: no notice"                     "$(start "$P")"
-jqcase hk-none $SC "$P/nojq"          silent "no jq, not a QA project: no notice"                "$(start "$(dirname "$P")")"
+mkdir "$P-none"
+jqcase hk-none $SC "$P/nojq"          silent "no jq, not a QA project: no notice"                "$(start "$P-none")"
+rmdir "$P-none"
 out=$(start "$P" | QA_HOOKS_OFF=1 PATH="$P/nojq" /bin/bash "$P/hk-none/$SC" 2>/dev/null)
 if [ -z "$out" ]; then pass=$((pass+1)); echo "  ok    silent QA_HOOKS_OFF=1 also silences the notice"; else bad=$((bad+1)); echo "  FAIL  QA_HOOKS_OFF=1 still prints the notice"; fi
 

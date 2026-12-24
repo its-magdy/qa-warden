@@ -70,8 +70,9 @@ selector in its place or a longer sleep does not.
 - **`locator('iframe')`, `'canvas'` and `'meta'`**, also with their own attributes, id or class: no
   `getBy…` factory reaches those elements. A descendant (`'iframe .btn'`) is still raw CSS. Check 9 in
   `agents/reviewer.md` names no such exception, so expect the reviewer to ask for a waiver.
-- **`page.locator(x)`** where `x` is not a string in the same file. The hook cannot tell a Locator from
-  a selector defined elsewhere; the reviewer can.
+- **`page.locator(x)`**, unless `x` is a name this file only ever sets to raw CSS (`const ROW = '.row'`,
+  a class field, an object key). The hook cannot tell a Locator from a selector defined elsewhere.
+- **A file with a line over 20,000 characters.** It is not scanned: macOS awk would need too long.
 - **Text that only names a banned word**: a test title, `getByText('networkidle')`, an expected string.
 
 ### Why the whole file
@@ -138,7 +139,7 @@ Every one of these is a deliberate constraint, not an accident of implementation
    "the agent cannot write a file". **But not silently for `jq`:** the hooks run every `jq` on
    `PATH` and then `/usr/bin/jq` until one works (an x86-only build on an arm64 Mac is on `PATH`
    and cannot run). With none, `session-check.sh` tells the user when a session starts in a QA
-   project, and a write the hook would have checked prints a `systemMessage` saying it was not
+   project (or up to two directories above one), and a write the hook would have checked prints a `systemMessage` saying it was not
    checked. The user sees that second message only for an edit in the main session. For a subagent's
    edit (the healer and the verifier always are) Claude Code writes it to that agent's transcript.
    `/qa-warden:doctor` Check 0 reports the same state.
@@ -208,7 +209,8 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   - in an `expect…()` helper call, swapping a first argument that is only a name or a call
     (`expectTotal(line.amount)`): it looks the same as a locator, so it is masked for the healer. The
     other arguments are compared, and so is a first argument that cannot be a locator: a literal,
-    arithmetic, a name from the oracle module or one starting with `expected`;
+    arithmetic, a name from the oracle module or, when it is the only one, a name starting with
+    `expected`;
   - changing what a helper *does*, such as a text-to-number parser that now always returns the expected
     value. The change is in a function that holds no assertion, often in a page object, so it needs the
     comparison across the whole diff that issue #40 proposes;
@@ -233,5 +235,7 @@ healer comment that merely *names* `page.route(`. All three must come back empty
 - Any identifier containing `expect` followed by `(` counts as an assertion (`expectLoggedIn(`,
   `reportUnexpectedError(`). That is deliberate: a helper named `expect…` usually wraps one, and
   a false deny costs a handoff sentence while a false allow costs the moat. For the same reason the
-  healer is denied when it re-points a helper's second or later argument that is a plain name
-  (`expectSame(cart.total, cart.due)`): only a call such as `page.getByTestId(…)` shows it is a locator.
+  healer is denied when it re-points a helper's second or later argument that is a plain name or a
+  string (`expectSame(cart.total, cart.due)`, `expectAmount(page, 'total', 154)`), or widens a timeout
+  passed as a bare number: only a call such as `page.getByTestId(…)` shows a locator, and only
+  `{ timeout: … }` shows a timeout.

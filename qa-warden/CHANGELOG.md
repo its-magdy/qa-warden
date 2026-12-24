@@ -51,8 +51,11 @@ a human decides" rule from the template's §"Escalation rules" into it.
   longer blocks the edit. It also honours `// reviewer-skip-check-<N>: bugs/<file>.md` when that file
   exists, allows `iframe`, `canvas` and `meta` locators and `page.locator(someLocator)`, and ignores a
   test title or a visible text that only contains `networkidle`.
-- **It also sees more.** A banned call split across lines, an un-commented one, and raw CSS kept in a
-  constant of the same file are now denied.
+- **It also sees more.** A banned call split across lines and an un-commented one are now denied. Raw CSS
+  behind a name is caught when the same file defines that name; one imported from elsewhere is left to
+  the reviewer, because it looks the same as a Locator.
+- A trailing comma that Prettier adds inside a wrapped `{ … }` or `[ … ]` no longer counts as a changed
+  assertion.
 
 ### Fixed
 

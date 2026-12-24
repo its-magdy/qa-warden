@@ -60,6 +60,9 @@ else
   fi
 fi
 [ -n "$after" ] || exit 0
+# A fixture on one huge line takes BSD awk many seconds, and a hook that times out checks nothing
+# anyway. No test code has such a line.
+printf '%s\n' "$after" | LC_ALL=C awk 'length($0) > 20000 { exit 1 }' || exit 0
 
 # violations <text> — `<check> TAB <construct> TAB <missing bugs/ file|-> TAB <line>` for each banned
 # construct the reviewer would not skip. assertion-scan.awk reads the code, so a comment or a test
