@@ -416,7 +416,7 @@ Agents, skills, hooks and `reference/` update automatically with the plugin. Eve
 
 ```bash
 qa-warden/bin/qa-selfcheck                    # 15 consistency checks over the plugin's own source
-qa-warden/bin/qa-hooktest                     # 140 real payloads through the two PreToolUse hooks
+qa-warden/bin/qa-hooktest                     # 148 real payloads through the two PreToolUse hooks
 qa-warden/bin/qa-scaffoldtest                 # qa-scaffold stamp, settings merge, --resync and doctor in temp dirs, one prod-guard URL table through both guards (needs node), run.sh's run verdicts, the symlink-containment table, and doctor vs qa-selfcheck on a scratch copy of the plugin
 claude plugin validate --strict ./qa-warden   # mandatory after any frontmatter edit
 ```
@@ -425,7 +425,7 @@ Expected tail:
 
 ```
 qa-selfcheck: ✅ plugin is self-consistent — all 15 checks passed
-qa-hooktest: ✅ all 140 cases passed
+qa-hooktest: ✅ all 148 cases passed
 qa-scaffoldtest: ✅ all 933 cases passed
 ```
 

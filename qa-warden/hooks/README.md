@@ -79,7 +79,7 @@ For an assertion that existed before the edit, any of these is denied:
 | conditional | inside a new `if`, `else`, loop, `switch` or `catch` block, braces or not; `cond &&` or `? :` in front of it |
 | jumped over | a new `return` before it in the same function, or `break` / `continue` in the same loop |
 | not run | in a block comment or a template string; in a function no test, hook or `test.step` runs; in `expect(async () => …)` without `.toPass()` |
-| skipped | `test.skip`, `.fixme` or `.fail` on its test or `describe`, in its body before it, or in a hook |
+| skipped | `test.skip`, `.fixme` or `.fail` on its test or `describe`, in its body before it, or in a hook; `test.skip('reason')` skips too |
 | moved | dropped from one test and repeated in another |
 | constant | its `expect(...)` argument replaced by a literal |
 
@@ -185,6 +185,8 @@ healer comment that merely *names* `page.route(`. All three must come back empty
     argument of an `expect…()` helper, which is masked for the healer like any locator;
   - re-pointing a locator at something that always matches (the healer's locators are masked);
   - weakening an `expect…()` helper in `page-objects/**`, or replacing the imported `expect`;
+  - introducing a stub or a clock through an alias (`const { clock } = page`): the healer arm looks
+    for the call on the page or the context;
   - making the test exit or skip through a helper, a fixture, or the Playwright config;
   - in an oracle module, inserting a line into the middle of an existing multi-line value.
 - **Bash writes are invisible.** The matcher is `Edit|Write`. A `python3 - <<EOF`, `node -e`,

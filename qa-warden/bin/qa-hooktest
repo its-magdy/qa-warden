@@ -161,6 +161,16 @@ run assertion-contract.sh deny  "healer adds context.clock"          "$(edit hea
 $G")"
 run assertion-contract.sh deny  "healer adds browserContext.route"   "$(edit healer $S "$G" "await browserContext.route('**/api', r => r.abort());
 $G")"
+run assertion-contract.sh deny  "healer adds page['route'](…)"       "$(edit healer $S "$G" "await page['route']('**/api', r => r.abort());
+$G")"
+run assertion-contract.sh deny  "healer adds page[\"clock\"].runFor" "$(edit healer $S "$G" "await page[\"clock\"].runFor(2000);
+$G")"
+run assertion-contract.sh deny  "healer splits page.route from its (" "$(edit healer $S "$G" "await page.route
+  ('**/api', r => r.abort());
+$G")"
+run assertion-contract.sh deny  "healer splits page.clock from .runFor" "$(edit healer $S "$G" "await page.clock
+  .runFor(2000);
+$G")"
 run assertion-contract.sh allow "healer adds a comment naming page.route" "$(edit healer $S "$G" "// never page.route('**/api') here
 $G")"
 
@@ -272,6 +282,12 @@ run $AC deny  "healer turns test( into test.fixme("      "$(edit healer $D "test
 run $AC deny  "healer turns describe into describe.skip" "$(edit healer $D "test.describe(" "test.describe.skip(")"
 run $AC deny  "healer adds a bare test.skip()"           "$(edit healer $D "$CLICK" "    test.skip();
 $CLICK")"
+run $AC deny  "healer adds test.skip('reason')"          "$(edit healer $D "$CLICK" "    test.skip('later');
+$CLICK")"
+run $AC deny  "verifier adds test['fixme']('reason', …)" "$(edit verifier $D "$CLICK" "    test['fixme']('later', 'why => later');
+$CLICK")"
+run $AC deny  "healer adds test.info().skip('reason')"   "$(edit healer $D "$CLICK" "    test.info().skip('later');
+$CLICK")"
 run $AC deny  "healer adds test.skip with a bug link"    "$(edit healer $D "$CLICK" "    test.skip(true, 'bugs/2026-01-01-x.md');
 $CLICK")"
 run $AC deny  "healer adds test.fixme with no bug link"  "$(edit healer $D "$CLICK" "    test.fixme(true, 'flaky');
@@ -334,6 +350,9 @@ run $AC allow "healer adds cleanup in try/finally"                 "$(edit heale
 $A1
     } finally { await page.close(); }")"
 disk tests/auth/wrapped.spec.ts "$(wrapped "    if (x) {" "    }")"
+DEEP="if (a) { if (b) { if (c) { if (d) { if (e) { if (f) {"
+disk tests/auth/deep.spec.ts "$(wrapped "    $DEEP" "    } } } } } }")"
+run $AC deny  "healer adds a seventh nested if"                    "$(edit healer tests/auth/deep.spec.ts "$DEEP" "$DEEP if (false) {")"
 run $AC allow "healer un-wraps an assertion from an if"            "$(rewrite healer tests/auth/wrapped.spec.ts "$SPEC")"
 disk tests/auth/nosemi.spec.ts "test('x', async ({ page }) => {
   await page.goto('/')

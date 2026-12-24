@@ -147,16 +147,17 @@ fi
 #
 # The unit compared is a STATEMENT, not a line, so a Prettier-wrapped value is still seen.
 #
-# scan <mask> <elide> <ctx> — fail-open: an awk that errors makes the caller exit 0.
+# scan <mask> <elide> <ctx> [cap] — fail-open: an awk that errors makes the caller exit 0.
 SCAN="$(dirname "$0")/assertion-scan.awk"
-scan() { LC_ALL=C awk -v mode=assert -v mask="$1" -v elide="$2" -v ctx="$3" -v agent="$agent" -f "$SCAN" | LC_ALL=C sort; }
+scan() { LC_ALL=C awk -v mode=assert -v mask="$1" -v elide="$2" -v ctx="$3" -v cap="${4:-0}" -v agent="$agent" -f "$SCAN" | LC_ALL=C sort; }
 clean() { LC_ALL=C awk -v mode=clean -f "$SCAN"; }
 
 # lost_records <before> <after> <mask> <elide> <ctx>
 lost_records() {
-  local b a
+  local b a cap
   b=$(printf '%s\n' "$1" | scan "$3" "$4" "$5") || return 1
-  a=$(printf '%s\n' "$2" | scan "$3" "$4" "$5") || return 1
+  cap=$(printf '%s\n' "$b" | awk -F '\t' '$1 == "" && $2 == "cap" { print $3 }')
+  a=$(printf '%s\n' "$2" | scan "$3" "$4" "$5" "$cap") || return 1
   LC_ALL=C comm -23 <(printf '%s\n' "$b") <(printf '%s\n' "$a")
 }
 
@@ -219,7 +220,7 @@ if [ "${abs%.oracle.ts}" = "$abs" ]; then
     # assertions are still covered by the file-wide records.
     rec=$(printf '%s\n' "$rec" | awk -F "$TAB" '
       NF < 3 { next }
-      $1 == "" { gone[$3] = 1; next }
+      $1 == "" { if ($2 == "title") gone[$3] = 1; next }
       { r[++n] = $0; t[n] = $3 }
       END { for (i = 1; i <= n; i++) if (t[i] == "" || !(t[i] in gone)) print r[i] }')
     more=$(printf '%s\n' "$rec" | awk -F "$TAB" '$1 != "" && $2 == "" && !seen[$1]++ { print $1 }')
@@ -243,7 +244,13 @@ fi
 # a net addition is denied. Comments are removed first: a spec may legitimately NAME the
 # construct in a `// covers oracle:` narration.
 if [ "$agent" = "healer" ]; then
-  n_occurrences() { printf '%s\n' "$1" | clean | grep -oE "$2" | grep -c . || true; }
+  # The cleaned text is read as one line, and page['route'] as page.route, so neither a line break
+  # nor a computed name hides a call.
+  n_occurrences() {
+    printf '%s\n' "$1" | clean | tr '\n' ' ' \
+      | sed -E "s/\[[[:space:]]*['\"\`]([A-Za-z]+)['\"\`][[:space:]]*\]/.\\1/g; s/\?\.[[:space:]]*\(/(/g" \
+      | grep -oE "$2" | grep -c . || true
+  }
   if [ -n "$before" ]; then b_text=$before; a_text=$after; else b_text=$frag_before; a_text=$frag_after; fi
 
   # Keyed on the METHOD, not the receiver: page.route, context.route, page.context().route and

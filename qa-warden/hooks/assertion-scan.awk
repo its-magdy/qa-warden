@@ -16,8 +16,10 @@
 #        -v agent=…  healer | verifier — decides which parking markers are sanctioned
 #
 # CONTEXT RECORDS turn "is this assertion still in force?" into the same subset test as "is it
-# still there?". An assertion under n `if`s prints `<statement> cond<k>` for each k in n+1..5: "free
-# of a (n+1)th condition", and so on. Wrapping it in one more removes one of those records, so
+# still there?". An assertion under n `if`s prints `<statement> cond<k>` for each k in n+1..cap:
+# "free of a (n+1)th condition", and so on. `cap` is one more than the deepest nesting in the file;
+# the scan of the text before the edit works it out and prints it, and the caller passes it
+# (-v cap=N) to the scan of the text after. Wrapping it in one more removes one of those records, so
 # `comm -23 before after` shows it; unwrapping it only adds records, which passes. The kinds:
 #   cond     inside if / else / for / while / do / switch, or a catch block
 #   swallow  inside a try that has a catch, or Promise.allSettled / race / any
@@ -111,7 +113,7 @@ function word(w, nextc,   dotted) {
     else if (w == "catch" && aftertry) { swallow[aftertry] = 1; ctry = aftertry; pend = "catch" }
     else if (w == "finally" && aftertry) { hasfin[aftertry] = 1; ctry = aftertry; pend = "finally" }
     else if (w == "return" || w == "break" || w == "continue") jump(w)
-    else if (w == "function") sfn[sp] = 1
+    else if (w == "function") { sfn[sp] = 1; if (typ[sp] == "(") hasfn[id[sp]] = 1 }
     else if (w == "class" || w == "interface" || w == "enum" || w == "namespace") scl[sp] = 1
   }
   emit(w)
@@ -301,7 +303,7 @@ BEGIN {
       p = regexlen(substr(line, i))
       if (p) { begin("s", c); emit(substr(line, i, p)); i += p; pt = "re"; ptk = "s"; chain = ""; continue }
     }
-    if (d == "=>") { begin("p", d); emit(d); i += 2; pt = d; ptk = "p"; chain = ""; continue }
+    if (d == "=>") { if (typ[sp] == "(") hasfn[id[sp]] = 1; begin("p", d); emit(d); i += 2; pt = d; ptk = "p"; chain = ""; continue }
     if (d == "?." && substr(line, i + 2, 1) !~ /[0-9]/) { emit(d); i += 2; nl = 0; if (substr(line, i, 1) != "(") { pt = "."; ptk = "p" } continue }
     if (substr(line, i, 3) == "...") { begin("p", ","); emit("..."); i += 3; pt = ","; ptk = "p"; chain = ""; continue }
     punct(c); i++
@@ -369,7 +371,9 @@ function readmarkers(   k, m, f, a, b, op, body, ok) {
     if (m in cm_l) {
       a = trim(text(S_L[m], S_C[m], cm_l[m], cm_c[m])); b = trim(text(cm_l[m], cm_c[m] + 1, E_L[m], E_C[m]))
     } else { a = trim(text(S_L[m], S_C[m], E_L[m], E_C[m])); b = "" }
-    if (a ~ /^['"`]/) continue                        # test.skip('title', fn): governs what is inside it
+    # test.skip('title', fn) declares a test and governs what is inside it. test.skip('reason') is a
+    # marker: at run time any truthy first argument skips.
+    if (a ~ /^['"`]/ && (m in hasfn)) continue
     # Which tests does it govern? In a test body, that test from here on. In a describe, a hook or
     # at file level, every test of the group.
     body = 0
@@ -381,12 +385,12 @@ function readmarkers(   k, m, f, a, b, op, body, ok) {
     ok = body && b ~ /^['"`]bugs\// && ((op == "fixme" && a == "true") || (agent == "healer" && op == "fail" && a != "" && !isliteral(a)))
     if (ok) continue
     nsk++; sk_u[nsk] = f; sk_s[nsk] = body ? mseq[m] : 0
-    sk_a[nsk] = (a == "" || a ~ /^(true|![0]|[1-9][0-9]*)$/)
+    sk_a[nsk] = (a == "" || a ~ /^(true|!0|[1-9][0-9]*)$/ || a ~ /^['"`]/)
   }
 }
 
 function put(s, what, title) { print s "\t" what "\t"; if (title != "") print s "\t" what "\t" title }
-function putfree(s, kind, n, title,   k) { for (k = n + 1; k <= 5; k++) put(s, kind k, title) }
+function putfree(s, kind, n, title,   k) { for (k = n + 1; k <= cap; k++) put(s, kind k, title) }
 
 END {
   ol = length(L[NR])
@@ -403,9 +407,9 @@ END {
     }
   }
   for (k = 1; k <= nrec; k++) {
-    u = order[k]; s = statement(u)
-    if (s == "") continue
-    if (!ctx) { put(s, "", ""); continue }
+    u = order[k]; txt[k] = statement(u)
+    if (txt[k] == "") continue
+    if (!ctx) { put(txt[k], "", ""); continue }
     cond = swal = unc = ex = skp = alw = 0; ti = ""
     a = rid[u]
     while (1) {
@@ -425,8 +429,15 @@ END {
       if (!a) break
       a = par[a]
     }
-    put(s, "", ti)
-    putfree(s, "cond", cond, ti); putfree(s, "swallow", swal, ti); putfree(s, "uncalled", unc, ti)
-    putfree(s, "exit", ex, ti); putfree(s, "skip", skp, ti); putfree(s, "always", alw, ti)
+    r_t[k] = ti
+    n_of[k, 1] = cond; n_of[k, 2] = swal; n_of[k, 3] = unc; n_of[k, 4] = ex; n_of[k, 5] = skp; n_of[k, 6] = alw
+    for (j = 1; j <= 6; j++) if (n_of[k, j] > deepest) deepest = n_of[k, j]
+  }
+  if (!ctx) exit
+  if (!cap) { cap = deepest + 1; print "\tcap\t" cap }
+  split("cond swallow uncalled exit skip always", kinds, " ")
+  for (k = 1; k <= nrec; k++) if (txt[k] != "") {
+    put(txt[k], "", r_t[k])
+    for (j = 1; j <= 6; j++) putfree(txt[k], kinds[j], n_of[k, j], r_t[k])
   }
 }
