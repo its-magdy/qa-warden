@@ -16,6 +16,23 @@ never carry the same number**, or the second one has no way to announce itself.
 
 ## [Unreleased]
 
+**Upgrading an existing project:** the healer, the hook and doctor change with the plugin. Your
+`CLAUDE.md` is yours, so copy the new "A red test stays red until a human decides" rule from the
+template's §"Escalation rules" into it.
+
+### A product bug stays red until you decide (#51)
+
+- **The healer no longer parks a test.** For a product bug the spec did not list in `must_fail_when`, it
+  filed the bug and also added a conditional `test.fail`, so the `@smoke` test passed while the app was
+  still wrong. It now files the bug and leaves the test red, and `assertion-contract.sh` denies every
+  `test.fail`, `test.fixme` and `test.skip` it tries to add. The generator follows the same rule.
+- **You park a test by saying so.** `/qa-warden:heal` and `/qa-warden:gen` end with the bug file and the
+  reply that parks it (`park bugs/<slug>.md`). The main session then adds the marker, conditional on the
+  wrong value it saw. New `reference/parking.md` has the rule and the form. The verifier still sets a
+  BLIND scenario aside with `test.fixme` by itself: that removes a false pass, not a failure.
+- **Doctor lists parked tests, `@smoke` first (new Check 11d).** A parked `@smoke` test is a warning, since
+  the smoke gate passes over its bug; the others are listed for information.
+
 ---
 
 ## 0.7.0 — no quiet way around an assertion, safer init and deletes, a logo (2026-12-24)

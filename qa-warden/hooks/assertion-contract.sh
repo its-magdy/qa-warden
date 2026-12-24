@@ -327,10 +327,9 @@ if [ -n "$neutral" ]; then
     park="A BLIND scenario is parked with test.fixme(true, 'bugs/<slug>.md') inside the body of that one
 test (step 8b). Any other skip, and any marker at describe or file level, is not yours to add."
   else
-    park="A product bug is parked with test.fail(<observed> === <buggyValue>, 'bugs/<slug>.md: <why>')
-inside the body of that one test, with the assertion left intact below it; a scenario that cannot
-run at all, with test.fixme(true, 'bugs/<slug>.md') in the same place. test.skip, a marker with no
-bugs/ link, an unconditional test.fail and a marker at describe or file level are not heals."
+    park="You may not park a test: no test.fail, test.fixme or test.skip, in any form, with or without a
+bugs/ link. File bugs/<slug>.md, leave the test RED and say so in your handoff. Whether to park it is
+a human's decision, and the main session adds the marker once they have made it."
   fi
   hook_deny "QA Warden — the $agent tried to neutralise an assertion (PreToolUse hook).
 

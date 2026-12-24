@@ -12,7 +12,7 @@
 
 - A **verifier** breaks the app on purpose, in the ways the spec says must fail, and checks that the test goes red.
 - A read-only **reviewer** blocks the PR when the spec and the test disagree.
-- The **healer** repairs selectors and waits, never the assertion. A red test stays red until a human decides whether the app or the spec is wrong.
+- The **healer** repairs selectors and waits, never the assertion. A red test stays red until a human decides whether the app or the spec is wrong. When it is the app, the healer files a bug and leaves the test failing; only you can have it parked as a known failure, and `/qa-warden:doctor` lists what is parked.
 
 You review a short Markdown spec, not TypeScript. Its "what counts as correct" part (the **oracle**) uses a fixed list of 16 YAML keys that a non-coder can read, and each key becomes one `expect()` check. Nightly runs are plain `npx playwright test`, so they cost about $0 in AI calls. AI comes back only to triage a failure.
 

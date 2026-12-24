@@ -179,8 +179,8 @@ official agents don't have:
   stamps and an explicit human approval gate, not just an auto-generated plan;
 - **metamorphic twins + step-8b fault injection** (both owned by the `verifier`) — proof each oracle actually goes RED on its
   declared defect, so a decorative assertion can't ship green;
-- **conditional-park (P-14)** over `test.fail(true)` — a caught product bug is tracked, not
-  laundered into the green roll-up.
+- **a caught product bug stays red** until a human says to park it, and then only on the observed
+  value (**conditional park, P-14**), never `test.fail(true)`.
 
 **Positioning, therefore:** treat the official Planner/Generator/Healer as a *substrate we
 can rebase onto* (inherit their upgrades for free) and keep our differentiation as the
@@ -375,8 +375,9 @@ delete them to make the toolkit sound more complete than it is.
 - **Parked defects are parked CONDITIONALLY, not `test.fail(true)` (P-14).** An unconditional
   `test.fail(true)` marks a test expected-to-fail for *any* reason — Playwright cannot scope
   which step must fail (playwright#27902) — so a later unrelated regression or a partial fix
-  stays folded into the green roll-up: a laundered-green nightly blind spot. The generator
-  parks a known defect **conditioned on the observed defective value** (`test.fail(<observed>
+  stays folded into the green roll-up: a laundered-green nightly blind spot. Once a
+  human has said to park it (`reference/parking.md`; no agent decides that, and the healer's hook
+  denies the marker), a known defect is parked **conditioned on the observed defective value** (`test.fail(<observed>
   ===<buggy>, 'bugs/…')`, the Playwright analogue of pytest's `xfail(raises=…)`) with the
   correct-value oracle asserted below it, so a *different* failure surfaces as unexpected.
   Reviewer Check 3 + `/qa-warden:doctor` Check 11c cross-check that a parked marker's bug stays

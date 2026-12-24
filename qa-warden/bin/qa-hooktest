@@ -294,6 +294,15 @@ run $AC deny  "healer adds test.fixme with no bug link"  "$(edit healer $D "$CLI
 $CLICK")"
 run $AC deny  "healer adds an unconditional test.fail"   "$(edit healer $D "$CLICK" "    test.fail(true, 'bugs/2026-01-01-x.md');
 $CLICK")"
+# Issue #51: only a human parks a red test. The healer has no marker, linked and conditional or not.
+PARK="    const seen = await page.getByRole('alert').textContent();
+    test.fail(seen === 'Oops', 'bugs/2026-01-01-wrong-copy.md: wrong copy');
+$A1"
+run $AC deny  "healer parks a product bug: conditional test.fail"  "$(edit healer $D "$A1" "$PARK")"
+run $AC deny  "  …as qa-warden:healer"                "$(edit qa-warden:healer $D "$A1" "$PARK")"
+run $AC deny  "healer parks an unrunnable scenario: test.fixme"    "$(edit healer $D "$CLICK" "    test.fixme(true, 'bugs/2026-01-01-down.md');
+$CLICK")"
+run $AC deny  "verifier parks a live defect: test.fail"  "$(edit verifier $D "$A1" "$PARK")"
 run $AC deny  "healer parks a whole describe"            "$(edit healer $D "test.describe('login', () => {" "test.describe('login', () => {
   test.fixme(true, 'bugs/2026-01-01-x.md');")"
 run $AC deny  "healer skips from a beforeEach"           "$(edit healer $D "test.describe('login', () => {" "test.describe('login', () => {
@@ -311,13 +320,16 @@ run $AC deny  "healer Write wraps it in try/catch"       "$(rewrite healer $D "$
 run $AC deny  "healer turns the actual into a literal"   "$(edit healer $D "expect(page.getByRole('alert')).toHaveText" "expect('Invalid credentials').toHaveText")"
 
 echo "assertion-contract.sh — what the agents are documented to do still passes"
-run $AC allow "healer parks a product bug: conditional test.fail"  "$(edit healer $D "$A1" "    const seen = await page.getByRole('alert').textContent();
-    test.fail(seen === 'Oops', 'bugs/2026-01-01-wrong-copy.md: wrong copy');
-$A1")"
-run $AC allow "healer parks an unrunnable scenario: test.fixme"    "$(edit healer $D "$CLICK" "    test.fixme(true, 'bugs/2026-01-01-down.md');
-$CLICK")"
 run $AC allow "verifier parks a BLIND scenario: test.fixme"        "$(edit verifier $D "$A1" "    test.fixme(true, 'bugs/2026-01-01-auth-login-blind-x.md');
 $A1")"
+# After the user's go-ahead the main session adds the marker: its payload has no agent_type.
+run $AC allow "the main session parks a test the user said to park" "$(edit healer $D "$A1" "$PARK" | jq -c 'del(.agent_type)')"
+disk tests/auth/parked.spec.ts "${SPEC/"$A1"/$PARK}"
+grep -q 'test.fail(seen' "$P/tests/auth/parked.spec.ts" || { bad=$((bad+1)); echo "  FAIL  the parked fixture carries no marker"; }
+run $AC allow "healer re-points a locator in a test a human parked" "$(edit healer tests/auth/parked.spec.ts "expect(page.getByRole('alert'))" "expect(page.getByRole('alert', { name: 'Login' }))")"
+run $AC deny  "healer adds a second marker to a parked test"        "$(edit healer tests/auth/parked.spec.ts "$CLICK" "    test.fixme(true, 'bugs/2026-01-01-down.md');
+$CLICK")"
+run $AC deny  "healer widens a human's marker to test.fail(true)"   "$(edit healer tests/auth/parked.spec.ts "test.fail(seen === 'Oops'," "test.fail(true,")"
 PR1="    await page.route('**/api/login', async (route) => {
       if (route.request().method() !== 'POST') return;
       await route.fulfill({ status: 500 });
@@ -413,7 +425,7 @@ scenario('x', async () => {
 $E
 });"
 run $AC deny  "a test made by test.extend is skipped"              "$(edit healer tests/auth/custom.spec.ts "scenario('x'" "scenario.skip('x'")"
-run $AC allow "…and may be parked the sanctioned way"              "$(edit healer tests/auth/custom.spec.ts "$E" "  test.fixme(true, 'bugs/x.md');
+run $AC allow "…and the verifier may set it aside its own way"     "$(edit verifier tests/auth/custom.spec.ts "$E" "  test.fixme(true, 'bugs/x.md');
 $E")"
 
 echo "assertion-contract.sh — which test an assertion belongs to"

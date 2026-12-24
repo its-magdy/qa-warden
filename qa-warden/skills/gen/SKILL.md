@@ -82,14 +82,18 @@ returned without a run log), use
 (same clobber-guard as `/qa-warden:heal` / `/qa-warden:batch-fix`; why: CLAUDE.md §Reporting
 pipeline). If the generator reports red, do **not** invoke the verifier and do not
 hand it off as "done" — the verifier refuses an unverified spec, so that round trip
-is pure waste; route to the healer or back to the planner instead. Neither agent
+is pure waste; route to the healer or back to the planner instead. **Red because the app is wrong**
+(the generator filed a `bugs/` file): leave the test red and tell the user. They fix the app, or
+reply `park bugs/<slug>.md`; only then add the marker, as `${CLAUDE_PLUGIN_ROOT}/reference/parking.md`
+says, and invoke the verifier. Neither agent
 self-commits — they leave the green, verified test for the caller to commit.
 
 **If the generator stops early or returns `PARTIAL`** (turn budget reached, truncated
 hand-back, no run log), re-invoke or resume the **generator** in the foreground, quoting the
 PARTIAL line so it picks up where it stopped. Do not compile or repair `tests/**` in the main
 session yourself: a main-session edit escapes the generator's hard rules and the hooks'
-agent arms, so nothing checks it (run-01, O-74: seventeen unguarded edits). A backgrounded
+agent arms, so nothing checks it (run-01, O-74: seventeen unguarded edits). A parking marker the user asked for is
+the one exception. A backgrounded
 resume is lost when a headless turn ends, which is why "foreground" is part of the rule.
 
 **Routing the verifier's three blocking outcomes** (it cannot spawn anyone either,

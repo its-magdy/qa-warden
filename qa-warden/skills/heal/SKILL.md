@@ -57,12 +57,9 @@ The healer must:
 6. **If the root cause is a product defect, file
    `bugs/<YYYY-MM-DD>-<slug>.md`** (CLAUDE.md §Bug-report schema) and revert
    any patch attempt. Do not mutate the test to make the bug disappear.
-   **Which marker, if any:** when the failing scenario's spec documents the defect
-   (`must_fail_when:`/`fail_if:`/`prompt_guardrail:`, the expected-failure bucket), the test
-   stays **red**: revert any `test.fail`/`test.fixme`/`test.skip` the healer added, even a
-   conditional one. Only an **undocumented** product bug (the product-bug bucket) may be parked
-   with the conditional `test.fail(<observed> === <buggyValue>, 'bugs/…')` that `healer.md`
-   prescribes.
+   **The test stays red**, whether or not the spec documents the defect (`must_fail_when:` /
+   `fail_if:` / `prompt_guardrail:`). The healer adds no `test.fail`, `test.fixme` or
+   `test.skip`, in any form; if one of them is in its diff, revert it.
 7. Re-run: `npx playwright test <spec> --retries=0 --reporter=line`. Green → write
    the diff as a PR comment. (`--reporter=line` is load-bearing: in CI, or with an inherited
    `QA_RUN_OF_RECORD=1`, a bare re-run fires the config's gated `json` reporter and
@@ -72,6 +69,13 @@ The healer must:
 a stronger model is required (per the pin above, that signal is for the operator to
 act on — the healer cannot act on it itself). If still red after that re-run, give up,
 file a bug, and revert. Never silently retry past the budget (CLAUDE.md §Escalation rules).
+
+**When the healer filed a product bug, tell the user and leave the test red.** Report the bug file,
+the expected and the observed value, that the test (and `@smoke`, if it carries the tag) stays red
+until the app is fixed, and which later steps go unchecked meanwhile. End with the two ways on: fix
+the app, or, to park the test until then, reply `park bugs/<slug>.md`. Do not park it in this turn:
+running `/qa-warden:heal` is not a go-ahead. When the user replies that they want it parked, follow
+`${CLAUDE_PLUGIN_ROOT}/reference/parking.md`.
 
 **Close the sentinel loop (YOU are the orchestrator the healer hands off to).**
 If the healer returns with a sentinel under `artifacts/`, perform its action and

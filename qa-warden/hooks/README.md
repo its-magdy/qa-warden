@@ -85,9 +85,12 @@ For an assertion that existed before the edit, any of these is denied:
 
 Removing one of these passes, and so does everything the agents are told to do:
 
-- both may add `test.fixme(true, 'bugs/…')`, and the healer `test.fail(<condition>, 'bugs/…')`,
-  **inside the body of the test it parks**. At `describe` or file level the same marker parks the
-  sibling tests too, so it is denied there;
+- the verifier may add `test.fixme(true, 'bugs/…')` **inside the body of the one test** whose oracle
+  it proved BLIND (step 8b). At `describe` or file level the same marker skips the sibling tests
+  too, so it is denied there. **The healer has no marker of its own:** parking a red test is a
+  human's decision (`reference/parking.md`), so every `test.fail` / `fixme` / `skip` it adds is
+  denied. A marker that is already there stays, and the healer can still heal that test. The main
+  session has no `agent_type`, so it can add the marker once the user says so;
 - the verifier's step 8b probe (a `page.route` or `page.evaluate` call), multi-line or not, goes in
   and comes out, also inside an `expect(async () => …).toPass()` body. Every other statement in
   such a body is part of the assertion, and the verifier may not change it;
@@ -103,7 +106,7 @@ one, and saying so precisely is the point of this section.
 |---|---|
 | 2, 2b, 6, 14 | Need the **paired spec YAML**, the `bugs/` tree or a Playwright run. A `PreToolUse` hook sees one tool call's input. |
 | 2c, 2d, 2e | Explicitly judgment. 2c is a WARN *because* it is a judgment call; 2d asks whether a literal matches the oracle's real value. |
-| 3 (unlinked `fixme`/`skip`/`fail`) | Decidable at rest, but **order-dependent at write time**: the healer's product-bug path writes the marker and `bugs/<slug>.md` in some order, and a hook denying the marker-first ordering would break the sanctioned path. `/qa-warden:doctor` Check 11c already covers it deterministically once both files exist. |
+| 3 (unlinked `fixme`/`skip`/`fail`) | Decidable at rest, but **order-dependent at write time**: the verifier writes its marker and `bugs/<slug>.md` in some order, and a hook denying the marker-first ordering would break the sanctioned path. `/qa-warden:doctor` Check 11c already covers it deterministically once both files exist. |
 | 11, credential regex | `reviewer.md` documents this one against itself: *"a deterministic CI running this regex false-FAILs a spec the LLM reviewer would (correctly) reason past."* It carries three carve-outs (presence sentinels, `WRONG_`/`INVALID_` negative fixtures, comment lines) and its own note that the regex is "the floor, not the whole gate" — positional secrets need judgment. Denying on it would block a correct wrong-password test every time, which trains bypass. |
 | 11, inline base URLs | `toHaveAttribute('href', 'https://…')` on an external link is a legitimate oracle, not a navigation target. Same false-FAIL shape. |
 | 7, 8, 12, 13, 15 | Repository-wide reads (context freshness, `sites[]` table, consumer counts, diff direction). Not available at write time. |
@@ -180,9 +183,9 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   `qa-hooktest` cases "verifier reverts an expect-free probe" / "…carries an expect" pin this.
 - **Ways to weaken a test that this hook still allows.** It reads one file and does not evaluate
   code. The reviewer is the backstop for all of these:
-  - changing the *condition* of an `if` or a `test.skip(<condition>)` that was already there, or
-    parking a test with `test.fail(<condition>, 'bugs/…')` where the condition is always true. The
-    hook does not check that the `bugs/` file exists either (agents write the two in either order);
+  - changing the *condition* of an `if`, a `test.skip(<condition>)` or a `test.fail(<condition>)`
+    that was already there. The hook does not check that the verifier's `bugs/` file exists either
+    (it writes the two in either order);
   - changing what an `expect.poll` or `toPass` callback computes, as long as it does not return a
     constant (masked for the healer, who may need to re-point a locator there);
   - retyping a value the assertion only *names*: a `const EXPECTED = '…'` in the spec, or the
@@ -195,8 +198,8 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   - in an oracle module, inserting a line into the middle of an existing multi-line value.
 - **A test function with an unusual name.** The hook knows `test`, `it`, `setup`, any name ending in
   `test`/`Test`, and a name the same file gives to `test.extend(…)`, `mergeTests(…)` or
-  `import { test as … }`. For another name it cannot tell a test body from a `describe`, so a
-  sanctioned parking marker is denied there.
+  `import { test as … }`. For another name it cannot tell a test body from a `describe`, so the
+  verifier's own marker is denied there.
 - **Bash writes are invisible.** The matcher is `Edit|Write`. A `python3 - <<EOF`, `node -e`,
   `perl -i` or `cat > tests/x.spec.ts <<EOF` rewrite never reaches this hook, and the last one
   needs no permission prompt either: Claude Code checks a redirect target against the `Edit`

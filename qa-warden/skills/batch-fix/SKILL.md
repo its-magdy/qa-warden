@@ -67,6 +67,8 @@ Workflow:
    failure classified as stale-context / auth-stale / data-drift / contract-change),
    close the loop per the sentinel→action table in `${CLAUDE_PLUGIN_ROOT}/reference/sentinel-actions.md` before
    re-invoking — never leave the sentinel orphaned (`/qa-warden:doctor` check 4 flags it).
+   **If it files a product bug instead of a patch**, there is no pattern to apply: stop, report the
+   bug, and leave the tests red. Only the user can have one parked (`/qa-warden:heal` says how).
 3. Propose the pattern (before/after snippet) to the user and get explicit confirmation
    before editing N files — batch fixes are high-blast-radius. **Ask with `AskUserQuestion`**
    (show the snippet and both lists below in the question), not as a chat message you then wait

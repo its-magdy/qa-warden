@@ -182,10 +182,9 @@ re-run step 3 (`/qa-warden:gen` again), and it's green again.
 > the red output). The **[healer](glossary.md)** reads the trace and:
 > - if a button just moved or was renamed (**locator drift**), it patches the [locator](glossary.md)
 >   and the test goes green — *it never changes what you asserted*;
-> - if the app itself is genuinely broken, it never "fixes" the test to hide the bug: a defect the
->   spec already documents (`must_fail_when`/`fail_if`) stays **red on purpose**; a new, undocumented
->   bug is **filed in `bugs/`** and the test is marked as a known, tracked failure (an *expected
->   failure*, not green);
+> - if the app itself is genuinely broken, it never "fixes" the test to hide the bug: the bug is
+>   **filed in `bugs/`** and the test stays **red on purpose** until the app is fixed, or until *you*
+>   decide to park it as a known failure (reply `park bugs/<slug>.md`);
 > - if your app's wording changed on purpose, it hands the spec back to the planner to update the
 >   oracle — it will **not** silently rewrite your check.
 >

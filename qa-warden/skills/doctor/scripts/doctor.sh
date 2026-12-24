@@ -1310,6 +1310,39 @@ if [ -d bugs ] && [ -d tests ]; then
   done < <(grep -rnE 'test\.(fail|fixme)' tests/ 2>/dev/null | grep 'bugs/')
 fi
 
+# 11d. Parked tests — every test a marker keeps from failing the run, @smoke ones first. A parked test
+#      passes (test.fail) or is skipped (test.fixme) while its bug is live, and nothing else says so
+#      in a plain `npx playwright test`. Only a human may decide that (reference/parking.md), so this
+#      lists them for one; it cannot tell who added a marker. ⚠️ for @smoke, because the smoke gate
+#      itself is green over the bug; ℹ️ for the rest. The markers are read by the tokeniser the
+#      assertion hook uses, so one in a comment or a string is not listed and one split over lines is.
+scan_awk="$(dirname "${BASH_SOURCE[0]}")/../../../hooks/assertion-scan.awk"
+if [ -f "$scan_awk" ]; then
+  parked=$(printf '%s\n' "$TEST_FILES" | while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    grep -qE 'fail|fixme|skip' "$t" 2>/dev/null || continue
+    LC_ALL=C awk -v mode=parked -f "$scan_awk" "$t" 2>/dev/null | LC_ALL=C tr '\004\006' ' ,' \
+      | while IFS=$'\t' read -r sm ln mark bug title; do
+          # The link may be a comment on the marker's line or the one above (reviewer Check 3).
+          [ "$bug" != - ] || bug=$(sed -n "$((ln > 1 ? ln - 1 : 1)),${ln}p" "$t" | grep -oE 'bugs/[A-Za-z0-9_./-]+\.md' | tail -1)
+          printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$sm" "$t" "$ln" "$mark" "${bug:--}" "$title"
+        done
+  done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2 -k3,3n)
+  if [ -n "$parked" ]; then
+    echo "parked tests: $(printf '%s\n' "$parked" | wc -l | tr -d ' ') ($(printf '%s\n' "$parked" | grep -c '^1') @smoke) — each one cannot fail the run while its bug is live; a human decides that"
+    while IFS=$'\t' read -r sm t ln mark bug title; do
+      if [ "$bug" = - ]; then bug="no bugs/ link"
+      elif [ -f "$bug" ]; then bug="$bug ($(bash "$BUG_STATUS" --class "$bug" 2>/dev/null))"
+      else bug="$bug (missing)"; fi
+      if [ "$sm" = 1 ]; then
+        echo "⚠️  parked @smoke test: $t:$ln $title — $mark, $bug. The smoke gate does not go red for it"; warn=$((warn+1))
+      else
+        echo "ℹ️  parked test: $t:$ln $title — $mark, $bug"
+      fi
+    done <<<"$parked"
+  fi
+fi
+
 # 12. Manifest staleness (F-08) — /qa-warden:impact trusts artifacts/route-manifests/<area>/<feature>.json
 #     as its SOLE input; a spec edited AFTER its manifest was generated silently yields a stale
 #     change→test map (the guards are all-or-nothing — zero manifests, or a compiled test with none
