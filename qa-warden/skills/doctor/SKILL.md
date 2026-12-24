@@ -155,7 +155,9 @@ does not fix anything — each finding names its repair:
   the next `git add -A` commits the QA credentials. `/qa-warden:init --resync` appends the missing
   rules to `.gitignore` without touching the user's lines. A tracked `.env` needs the user:
   `git rm --cached .env`, a commit, and new credentials if it was ever pushed. Do not run the
-  `git rm` for them unasked.
+  `git rm` for them unasked. A ⚠️ that git does not run, is not installed or cannot read the
+  repository means the check could not be made: tell the user what git said, and do not report
+  `.env` as ignored.
 - **Check 6 (undeclared env):** declare the variable in `.env.example` (commented is
   fine for optional-with-fallback vars).
 - **Check 7/7d (pins / idiom):** fix `package.json` / regenerate the offending

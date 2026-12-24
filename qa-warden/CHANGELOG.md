@@ -29,7 +29,8 @@ permission in `.claude/settings.json` and one import in `fixtures/test.ts`. Doct
   changed; a rule you already have in another spelling or in an outer repo is not repeated. Init stops
   before creating `.env` when it cannot write the file, when `.gitignore` is a symlink (git does not
   read those), or when a line of yours un-ignores `.env`. New doctor Check 6b fails when `.env` is not
-  ignored or is already tracked.
+  ignored or is already tracked. It uses the first `git` on `PATH` that runs. When none does, or git
+  will not read the repository, it warns that `.env` was not checked and gives git's reason.
 - **Agents can no longer delete tests without asking.** The project settings pre-approved
   `scripts/retire-delete.sh` for every path, although `/qa-warden:retire` is a command only you can start.
   The retire skill now carries that permission itself, for the turn you start it in, and asks for your
