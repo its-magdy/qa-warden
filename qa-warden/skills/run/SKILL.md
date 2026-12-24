@@ -163,4 +163,5 @@ What it cannot see, and the script says so rather than staying quiet:
 Report: the selected/passed/failed counts from `reports/changed.json`, per-failure first error
 line + `/qa-warden:heal <dir>` command as in `mode=smoke`, and any listed stale specs. If the script
 printed `NOTHING SELECTED`, report exactly that — **nothing ran, so it is not a pass** — and
-suggest `mode=smoke` if the user wanted a health signal.
+suggest `mode=smoke` if the user wanted a health signal. If it printed `only setup tests were
+selected`, relay that line with the count: the setup passed, but it is **not a pass of the app**.

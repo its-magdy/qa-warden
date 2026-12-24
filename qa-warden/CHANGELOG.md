@@ -17,9 +17,10 @@ never carry the same number**, or the second one has no way to announce itself.
 ## [Unreleased]
 
 **Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`
-and add the `pretest:smoke` and `posttest:smoke` scripts to `package.json`. If you armed the nightly workflow, resync does not
-touch it: see "Your CI result can change" below. `/qa-warden:run`, `/qa-warden:batch-fix` and doctor use the plugin's copy until then. The healer and
-the hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
+and add the `pretest:smoke` and `posttest:smoke` scripts to `package.json`. If you armed the nightly
+workflow, resync does not touch it: see "Your CI result can change" below. `/qa-warden:run`,
+`/qa-warden:batch-fix` and doctor use the plugin's copy of the script until then. The healer and the
+hook change with the plugin. Your `CLAUDE.md` is yours, so copy the new "A red test stays red until
 a human decides" rule from the template's §"Escalation rules" into it.
 
 ### A product bug stays red until you decide (#51)
@@ -51,17 +52,17 @@ a human decides" rule from the template's §"Escalation rules" into it.
   makes the run red. The `last-run:` line counts them as `setup=`. A setup or teardown test is known by
   name: the project is called `setup` or `teardown`, or the file is `*.setup.ts` or `*.teardown.ts`. If
   your login project and its file are both named otherwise, it still counts as an ordinary test; rename
-  the file. `mode=changed` and batch-fix can still be green on a setup file when that file is what they
-  were pointed at.
+  the file. Batch-fix is still green on a setup file when you name that file, and
+  `mode=changed` when setup is all it selected; both say that no test of the app ran.
 - **The nightly workflow and `npm run test:smoke` fail when nothing was checked (#58).** Both used
   Playwright's exit code, which is 0 when every test was skipped. The nightly template has a step after the
   suite that runs `scripts/check-last-run.sh` and fails the job on exit 7 (nothing executed), 5 (no
   tests), 3 (no report) or 4 (unreadable report). It runs only when the suite passed, so a real failure
   is reported as before, and the report and artifact steps still run. `test:smoke` gets the same check
   from a `posttest:smoke` script, because it is the npm form of `/qa-warden:run mode=smoke`, which
-  already fails here. A
-  `pretest:smoke` script removes the last report first, so the check never reads an older run.
-  `-- --reporter=line` (no report) and `-- --list` (every test recorded as skipped) now fail; use `npx playwright test --grep @smoke` for those.
+  already fails here. A `pretest:smoke` script removes the last report first, so the check never reads
+  an older run. `-- --reporter=line` (no report) and `-- --list` (every test recorded as skipped) now
+  fail; use `npx playwright test --grep @smoke` for those.
   `npm test` and `test:regression` are unchanged.
   - **Your CI result can change.** A nightly that passed with every test skipped goes red; that is the
     fix. To get it: run `/qa-warden:init --resync` first, because the older `scripts/check-last-run.sh`
