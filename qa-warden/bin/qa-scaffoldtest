@@ -104,6 +104,10 @@
 #  17. guard fixture  scripts/prod-guard-fixture.ts under a stub @playwright/test: refuses at import in
 #                      a worker, ends the worker on a config's hardcoded prod baseURL, does nothing on import elsewhere, honours QA_ALLOW_PROD=1; an older
 #                      fixtures/test.ts and specs that bypass the barrel are named, never edited
+#  18. shared JSON    dependencies, scripts and overrides the user added to package.json are neither
+#                      doctor drift nor removed by --resync, in the lockfile too; a changed pin is
+#                      restored and a Playwright change names the browser command; three resyncs with
+#                      edits in between leave every earlier backup as it was; unreadable JSON is kept
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEMPLATES="$here/templates"
 SCAFFOLD="$here/bin/qa-scaffold"
@@ -375,7 +379,14 @@ new_dir; DEADM=$DIR/resync-set.txt
 cp "$MANIFEST" "$DEADM"
 printf 'scripts/review-marker.sh\n' >> "$DEADM"
 check_eq "  and a dead entry added to a copy is reported" " scripts/review-marker.sh" "$(dead_entries "$DEADM")"
-for rel in $owned; do printf '\n# local edit\n' >> "$D/$rel"; done
+# package.json and package-lock.json are shared with the user and must stay JSON: change a pin there.
+for rel in $owned; do
+  case "$rel" in
+    package.json) jq '.scripts.test = "local edit"' "$D/$rel" > "$D/s.tmp" && mv "$D/s.tmp" "$D/$rel" ;;
+    package-lock.json) jq '.packages["node_modules/zod"].version = "local edit"' "$D/$rel" > "$D/s.tmp" && mv "$D/s.tmp" "$D/$rel" ;;
+    *) printf '\n# local edit\n' >> "$D/$rel" ;;
+  esac
+done
 printf '\n# my project policy\n' >> "$D/CLAUDE.md"
 printf 'QA_USER_EMAIL=me@staging.dev\n' >> "$D/.env"
 printf '\n# my own ignore rule\nlocal-notes/\n' >> "$D/.gitignore"
@@ -3166,6 +3177,142 @@ printf 'import { test } from "../../fixtures/test";\nimport { type Page, expect 
 run_doctor "$D"
 dr_has "specs, setup files and fixture files that bypass the guard are named" "import test from @playwright/test, not the fixtures/test.ts barrel: fixtures/seed/user.seed.ts tests/app.setup.ts tests/def.spec.ts tests/ns.spec.ts tests/shop/a.spec.ts "
 dr_lacks "  a type or expect import is not one" "tests/shop/ok.spec.ts,"
+
+# ------------------------------------------------------------------------------------------
+echo "== 18. --resync keeps what the user added to package.json, and every earlier backup"
+# Lockfile entries are written by hand: no network here. Real npm accepting the result (npm ci, then
+# an npm install that changes no version) was checked when this was written; see lib/pinned-json.mjs.
+jq_edit() { jq "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }  # jq_edit <file> <filter>
+new_dir; D=$DIR
+stamp "$D"
+# What `npm install -D @faker-js/faker` and `npm install left-user` leave, npm's dropped "peer" lines
+# included. left-user needs zod 4 (nested) and tiny-dep (hoisted); the project is on an older pin.
+jq_edit "$D/package.json" '.name = "shop-qa" | .scripts.lint = "eslint ." | .overrides["tiny-dep"] = "1.2.3"
+  | .devDependencies["@faker-js/faker"] = "^9.0.0" | .dependencies = {"left-user": "^1.0.0"}'
+jq_edit "$D/package-lock.json" 'del(.packages[].peer) | .name = "shop-qa"
+  | .packages[""].name = "shop-qa" | .packages[""].dependencies = {"left-user": "^1.0.0"}
+  | .packages[""].devDependencies["@faker-js/faker"] = "^9.0.0"
+  | .packages["node_modules/@faker-js/faker"] = {version: "9.0.1", dev: true}
+  | .packages["node_modules/left-user"] = {version: "1.0.5", dependencies: {zod: "^4.0.0", "tiny-dep": "^1.0.0"}}
+  | .packages["node_modules/left-user/node_modules/zod"] = {version: "4.1.0"}
+  | .packages["node_modules/tiny-dep"] = {version: "1.2.3"}'
+run_doctor "$D"
+dr_lacks "added dependencies, a script and an override are not drift" "substrate drift"
+before=$(snapshot "$D"); stamp "$D" --resync
+check_same "  and --resync changes nothing" "$before" "$(snapshot "$D")"
+
+pw=$(jq -r '.overrides.playwright' "$TEMPLATES/package.json")
+jq_edit "$D/package.json" '.devDependencies["@playwright/test"] = "1.62.1" | .overrides.playwright = "1.62.1" | .overrides["playwright-core"] = "1.62.1"'
+jq_edit "$D/package-lock.json" '.packages[""].devDependencies["@playwright/test"] = "1.62.1"
+  | .packages["node_modules/@playwright/test"].version = "1.62.1" | .packages["node_modules/playwright"].version = "1.62.1"
+  | .packages["node_modules/playwright-core"].version = "1.62.1"'
+new_dir; SAVED=$DIR
+cp "$D/package.json" "$SAVED/pkg1"; cp "$D/package-lock.json" "$SAVED/lock1"
+run_doctor "$D"
+dr_has "a changed pin is drift, and doctor names it" "substrate drift: package.json differs from the shipped template in what the toolkit pins (devDependencies.@playwright/test, overrides.playwright, overrides.playwright-core)"
+dr_has "  in the lockfile too" "substrate drift: package-lock.json differs from the shipped template in what the toolkit pins (@playwright/test range,"
+stamp "$D" --resync
+check_eq "--resync exits 0" "0" "$RC"
+check "  restores the pins" jq -e --arg v "$pw" '.devDependencies["@playwright/test"] == $v and .overrides.playwright == $v and .overrides["playwright-core"] == $v' "$D/package.json"
+check "  keeps the user's dependencies, script, override and project name" jq -e '.name == "shop-qa" and .scripts.lint == "eslint ."
+  and .devDependencies["@faker-js/faker"] == "^9.0.0" and .dependencies["left-user"] == "^1.0.0" and .overrides["tiny-dep"] == "1.2.3"' "$D/package.json"
+check "  the lockfile declares exactly what package.json does" test \
+  "$(jq -S '[.dependencies, .devDependencies]' "$D/package.json")" = "$(jq -S '.packages[""] | [.dependencies, .devDependencies]' "$D/package-lock.json")"
+check "  has the shipped Playwright" jq -e --arg v "$pw" '.packages["node_modules/playwright-core"].version == $v' "$D/package-lock.json"
+check "  and the user's packages at their locked versions, nested ones in place" jq -e '.packages
+  | .["node_modules/@faker-js/faker"].version == "9.0.1" and .["node_modules/left-user"].version == "1.0.5"
+  and .["node_modules/left-user/node_modules/zod"].version == "4.1.0" and .["node_modules/tiny-dep"].version == "1.2.3"' "$D/package-lock.json"
+check "a Playwright change tells the user to install its browser" grep -qF "Playwright changed from 1.62.1 to $pw" <<<"$OUT"
+check "  with the command" grep -qF 'npx playwright install chromium' <<<"$OUT"
+run_doctor "$D"
+dr_lacks "doctor is satisfied by what --resync wrote" "substrate drift"
+
+# A second resync, with a changed file in between: the first backup is the only copy of what it holds.
+jq_edit "$D/package.json" '.scripts.test = "second edit"'
+printf '// first edit\n' >> "$D/playwright.config.ts"; cp "$D/playwright.config.ts" "$SAVED/conf1"
+stamp "$D" --resync
+check "no Playwright change, no browser message" test "$(grep -c 'Playwright changed' <<<"$OUT")" = 0
+printf '// second edit\n' >> "$D/playwright.config.ts"
+stamp "$D" --resync
+check "package.json: the first backup is untouched" cmp -s "$SAVED/pkg1" "$D/package.json.qa-bak"
+check "  the second went beside it" jq -e '.scripts.test == "second edit"' "$D/package.json.2.qa-bak"
+check "package-lock.json: the first backup is untouched" cmp -s "$SAVED/lock1" "$D/package-lock.json.qa-bak"
+check "any other file: the first backup is untouched" cmp -s "$SAVED/conf1" "$D/playwright.config.ts.qa-bak"
+check "  the second went beside it" grep -qx '// second edit' "$D/playwright.config.ts.2.qa-bak"
+check "  and git ignores it" git -C "$D" check-ignore -q playwright.config.ts.2.qa-bak
+cp "$SAVED/conf1" "$D/playwright.config.ts"; stamp "$D" --resync
+check "content already backed up is not saved twice" test ! -e "$D/playwright.config.ts.3.qa-bak"
+
+new_dir; D=$DIR
+stamp "$D"
+printf '// linked\n' >> "$D/playwright.config.ts"; ln "$D/playwright.config.ts" "$D/playwright.config.ts.qa-bak"
+stamp "$D" --resync
+check "a backup that is a hard link to the file does not count as one" grep -qx '// linked' "$D/playwright.config.ts.2.qa-bak"
+
+echo "  -- a user package that shares a pin with the toolkit"
+jq_edit "$D/package.json" '.dependencies = {"needs-old": "1.0.0", "takes-any": "1.0.0"}'
+jq_edit "$D/package-lock.json" '.packages["node_modules/dotenv"].version = "17.3.1"
+  | .packages["node_modules/needs-old"] = {version: "1.0.0", dependencies: {dotenv: "17.3.1"}}
+  | .packages["node_modules/takes-any"] = {version: "1.0.0", dependencies: {dotenv: "^17.0.0"}}'
+stamp "$D" --resync
+check_eq "only the one whose range excludes the shipped version keeps its own copy" "node_modules/needs-old/node_modules/dotenv" \
+  "$(jq -r '.packages | to_entries[] | select(.value.version == "17.3.1") | .key' "$D/package-lock.json")"
+jq_edit "$D/package.json" '.dependencies["never-installed"] = "1.0.0"'
+new_dir; NPMSTUB=$DIR
+printf '#!/bin/sh\necho "npm-stub $*"\n' > "$NPMSTUB/npm"; chmod +x "$NPMSTUB/npm"
+OUT=$(PATH="$NPMSTUB:$PATH" "$BASH" "$SCAFFOLD" "$D" --resync 2>&1)
+check "a dependency missing from the lockfile is installed though no file changed" test \
+  "$(grep -c -e '^npm-stub install$' -e ' 0 file(s) refreshed' <<<"$OUT")" = 2
+
+echo "  -- a user package that collides with one the toolkit uses indirectly"
+new_dir; D=$DIR
+stamp "$D"
+jq_edit "$D/package.json" '.devDependencies["axe-core"] = "3.5.6" | .scripts.test = "x"'
+jq_edit "$D/package-lock.json" '.packages[""].devDependencies["axe-core"] = "3.5.6"
+  | .packages["node_modules/@axe-core/playwright/node_modules/axe-core"] = .packages["node_modules/axe-core"]
+  | .packages["node_modules/axe-core"] = {version: "3.5.6", dev: true}'
+run_doctor "$D"
+dr_lacks "the user's own version is not lockfile drift" "drift: package-lock.json"
+jq_edit "$D/package-lock.json" '.packages["node_modules/zod"].version = "3.0.0"'
+stamp "$D" --resync
+check "--resync leaves it on top and nests the toolkit's" jq -e --arg v "$(jq -r '.packages["node_modules/axe-core"].version' "$TEMPLATES/package-lock.json")" \
+  '.packages["node_modules/axe-core"].version == "3.5.6" and .packages["node_modules/@axe-core/playwright/node_modules/axe-core"].version == $v' "$D/package-lock.json"
+
+echo "  -- an override npm nested under a package of the toolkit's"
+new_dir; D=$DIR
+stamp "$D"
+jq_edit "$D/package.json" '.overrides["undici-types"] = "6.19.8"'
+jq_edit "$D/package-lock.json" 'del(.packages["node_modules/undici-types"]) | .packages["node_modules/zod"].version = "3.0.0"
+  | .packages["node_modules/@types/node/node_modules/undici-types"] = {version: "6.19.8", dev: true}'
+stamp "$D" --resync
+check_eq "--resync keeps it there, with no shipped copy beside it" "node_modules/@types/node/node_modules/undici-types 6.19.8" \
+  "$(jq -r '.packages | to_entries[] | select(.key | endswith("undici-types")) | "\(.key) \(.value.version)"' "$D/package-lock.json")"
+jq_edit "$D/package.json" '.devDependencies["@playwright/test"] |= "^" + .'; stamp "$D" --resync
+check "a range on a pin is restored" grep -qF 'restoring   package.json: devDependencies.@playwright/test' <<<"$OUT"
+check "  and with the locked version current, that is not a Playwright change" test "$(grep -c 'Playwright changed' <<<"$OUT")" = 0
+
+echo "  -- when the user's entries cannot be read"
+new_dir; D=$DIR
+stamp "$D"
+jq_edit "$D/package.json" '.devDependencies["@faker-js/faker"] = "^9.0.0"'
+printf '<<<<<<< HEAD\n' >> "$D/package-lock.json"; sum=$(cksum < "$D/package-lock.json")
+stamp "$D" --resync
+check_eq "an unreadable lockfile fails --resync and stays as it was" "1 $sum" "$RC $(cksum < "$D/package-lock.json")"
+printf '{"lockfileVersion": 1, "dependencies": {}}\n' > "$D/package-lock.json"; stamp "$D" --resync
+check "so does one in the npm 6 format, naming the fix" grep -qF 'old npm 6 format. Run npm install' <<<"$OUT"
+rm "$D/package-lock.json"; stamp "$D" --resync
+check "once it is deleted, --resync names the dependency the shipped one lacks" grep -qF 'no entry for: @faker-js/faker. Run npm install' <<<"$OUT"
+new_dir; D=$DIR
+stamp "$D"
+printf '<<<<<<< HEAD\n' >> "$D/package.json"; sum=$(cksum < "$D/package.json")
+run_doctor "$D"
+dr_has "doctor says package.json could not be compared" "package.json could not be compared with the shipped template (package.json is not valid JSON)"
+printf '// edit\n' >> "$D/playwright.config.ts"
+stamp "$D" --resync
+check_eq "--resync fails" "1" "$RC"
+check_eq "  and leaves package.json as it was" "$sum" "$(cksum < "$D/package.json")"
+check "  naming the reason" grep -qF 'cannot update package.json: package.json is not valid JSON' <<<"$OUT"
+check "  while the other files are restored" cmp -s "$TEMPLATES/playwright.config.ts" "$D/playwright.config.ts"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi

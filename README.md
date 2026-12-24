@@ -116,7 +116,7 @@ If a user pasted this repo's URL and asked you to set it up or walk them through
 | Flag | Effect |
 |---|---|
 | `--no-install` | Stamp files only; skip `npm install` / `npx playwright install` |
-| `--resync` | Force-refresh toolkit-owned files in an existing project. Changed files are backed up to `<file>.qa-bak`. `.env` and customized files are left alone; missing ignore rules are appended to `.gitignore`. |
+| `--resync` | Force-refresh toolkit-owned files in an existing project. In `package.json` and `package-lock.json` only what the toolkit pins is restored; dependencies and scripts you added stay. Changed files are backed up to `<file>.qa-bak`, then `<file>.2.qa-bak` and so on: no backup is overwritten. If the Playwright version changed, it asks you to run `npx playwright install chromium`. `.env` and customized files are left alone; missing ignore rules are appended to `.gitignore`. |
 
 ### What the plugin changes in your session
 
@@ -400,7 +400,8 @@ qa-warden/                        the plugin
 ├── templates/  the runtime substrate /qa-warden:init stamps into each project
 ├── manifests/  plugin-only data lists (resync set, CLAUDE.md symbols, prod-guard rails); never stamped
 ├── lib/        plugin-only shell code the scripts source (manifest.sh: the one reader of the
-│               manifests; stamped-helper.sh); never stamped
+│               manifests; stamped-helper.sh; pinned-json.mjs: which package.json and lockfile
+│               entries are the toolkit's); never stamped
 ├── bin/qa-scaffold      deterministic substrate installer (used by /qa-warden:init)
 ├── bin/qa-selfcheck     plugin consistency checks (not stamped into projects)
 ├── bin/qa-hooktest      hook regression tests (not stamped into projects)

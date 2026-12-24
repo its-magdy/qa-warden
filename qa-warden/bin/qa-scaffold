@@ -35,6 +35,10 @@ TEMPLATES="$PLUGIN_ROOT/templates"
 [ -f "$PLUGIN_ROOT/lib/barrel.sh" ] || { echo "[qa-scaffold] plugin library missing at $PLUGIN_ROOT/lib/barrel.sh — reinstall the plugin" >&2; exit 1; }
 # shellcheck source=qa-warden/lib/barrel.sh
 . "$PLUGIN_ROOT/lib/barrel.sh"
+# Which keys of package.json and package-lock.json the toolkit pins, and how to restore only those.
+# doctor Check 9 asks the same file.
+PINNED_JSON="$PLUGIN_ROOT/lib/pinned-json.mjs"
+[ -f "$PINNED_JSON" ] || { echo "[qa-scaffold] plugin library missing at $PINNED_JSON — reinstall the plugin" >&2; exit 1; }
 
 # --- args --------------------------------------------------------------------
 TARGET="${1:-$PWD}"
@@ -235,6 +239,28 @@ check_barrel_guard() {
   attention "fixtures/test.ts does not build on the production guard, so 'npx playwright test -c <another config>' can run against production. It is your file. ${first}replace its import of test and expect from \"@playwright/test\" with these two, and keep the rest: import { expect } from \"@playwright/test\"; import { test as base } from \"../scripts/prod-guard-fixture\";"
 }
 
+# --- backups --------------------------------------------------------------------
+# backup_file <rel> — copies a file --resync is about to replace, and names the copy in $BACKUP.
+# An existing backup is never overwritten: it may be the only copy of what the user had. The next
+# free name is used, <rel>.2.qa-bak and up, which the `*.qa-bak` ignore rule and the sweep command
+# also match. A backup that already holds these exact bytes is reused.
+backup_file() {
+  local n=1
+  BACKUP="$1.qa-bak"
+  # noclobber claims the name in one step, so a backup that appears meanwhile is not overwritten either.
+  until ( set -C; : > "$TARGET/$BACKUP" ) 2>/dev/null; do
+    [ -e "$TARGET/$BACKUP" ] || [ -L "$TARGET/$BACKUP" ] || return 1
+    # -ef: a hard link or symlink to the file itself changes with it, so it saves nothing.
+    [ -f "$TARGET/$BACKUP" ] && ! [ "$TARGET/$1" -ef "$TARGET/$BACKUP" ] \
+      && cmp -s "$TARGET/$1" "$TARGET/$BACKUP" && return 0
+    n=$((n+1)); BACKUP="$1.$n.qa-bak"
+  done
+  cp -p "$TARGET/$1" "$TARGET/$BACKUP" && return 0
+  # A half-written copy would pass for a backup next time.
+  rm -f "$TARGET/$BACKUP"
+  return 1
+}
+
 # --- --resync: force-refresh toolkit-owned substrate into an EXISTING project ---
 # The propagation fix for F-015/F-016. The normal scaffold below is skip-if-exists, and the
 # project deny-list forbids agents from repairing these files in place — so a plugin fix to
@@ -245,7 +271,9 @@ check_barrel_guard() {
 # anything under specs/tests/page-objects/steps/bugs). `.claude/settings.json` is the one
 # documented exception it SHARES with the normal stamp (F-015): it is additively jq-merged,
 # never overwritten — see stamp_permissions() above for why that is non-destructive. Each changed file
-# is backed up to <file>.qa-bak first. Like the normal stamp it runs `cp` — NOT a Write/Edit
+# is backed up first (backup_file above). package.json and package-lock.json are shared with the user:
+# only what the toolkit pins in them is restored (lib/pinned-json.mjs), so a dependency the user
+# added stays in both. Like the normal stamp it runs `cp` — NOT a Write/Edit
 # tool — so the project deny-list does not (and should not) block this human-invoked repair.
 if [ "$RESYNC" = "1" ]; then
   echo "[qa-scaffold] --resync: refreshing toolkit-owned substrate in $TARGET"
@@ -267,17 +295,37 @@ if [ "$RESYNC" = "1" ]; then
   # Before the copy loop, so the run that writes the backups has them ignored. A failure is
   # reported with the others at the end: it is no reason to withhold a guard fix from the project.
   ensure_gitignored || RESYNC_ERRS="$RESYNC_ERRS .gitignore(ignore-rules-not-added)"
+  # "<old> <new>" while the project is on another Playwright version than the one shipped.
+  pw_before=$(node "$PINNED_JSON" playwright "$TEMPLATES" "$TARGET" 2>/dev/null)
+  MERGED=$(mktemp "${TMPDIR:-/tmp}/qa-resync-XXXXXX") || { echo "[qa-scaffold] could not create a temp file" >&2; exit 1; }
+  trap 'rm -f "$MERGED"' EXIT
+  # package.json comes before package-lock.json in the set: the lockfile is built to match it.
   for rel in $RESYNC_SET; do
     src="$TEMPLATES/$rel"; dst="$TARGET/$rel"
     [ -f "$src" ] || continue
     if [ -f "$dst" ] && cmp -s "$src" "$dst"; then info "up-to-date  $rel"; continue; fi
     mkdir -p "$(dirname "$dst")"
+    case "$rel" in
+      package.json|package-lock.json)
+        if [ -f "$dst" ]; then
+          why=$(node "$PINNED_JSON" diff "$TEMPLATES" "$TARGET" "$rel" 2>&1); rc=$?
+          [ "$rc" -eq 0 ] && { info "up-to-date  $rel (your own entries are left alone)"; continue; }
+          if [ "$rc" -ne 3 ] || ! node "$PINNED_JSON" merge "$TEMPLATES" "$TARGET" "$rel" > "$MERGED"; then
+            command -v node >/dev/null 2>&1 || why="node is not on PATH; it is needed to tell your entries from the toolkit's"
+            printf "${RED}[qa-scaffold] ERROR${NC} cannot update %s: %s\n" "$rel" "$why" >&2
+            RESYNC_ERRS="$RESYNC_ERRS $rel(left-untouched)"
+            continue
+          fi
+          info "restoring   $rel: $why"
+          src="$MERGED"
+        fi ;;
+    esac
     # A failed backup must ABORT this file, never fall through to the overwrite: resync is
     # documented DESTRUCTIVE-with-backup, and clobbering an unbacked file silently downgrades
-    # it to destructive-without-backup while a STALE .qa-bak misreports what was saved.
+    # it to destructive-without-backup.
     if [ -f "$dst" ]; then
-      if cp "$dst" "$dst.qa-bak"; then
-        info "backed up   $rel -> $rel.qa-bak"
+      if backup_file "$rel"; then
+        info "backed up   $rel -> $BACKUP"
       else
         # Entries stay space-free: the reporting loop below word-splits on $IFS.
         RESYNC_ERRS="$RESYNC_ERRS $rel(backup-failed,left-untouched)"
@@ -292,6 +340,13 @@ if [ "$RESYNC" = "1" ]; then
     fi
   done
   chmod +x "$TARGET"/scripts/*.sh 2>/dev/null || true
+  # npm downloads no browsers, on install or on a version bump (measured on 1.62.1 -> 1.63.0), and
+  # each Playwright version launches only its own. Said before the install below, which can fail.
+  if [ -n "$pw_before" ] && [ -z "$(node "$PINNED_JSON" playwright "$TEMPLATES" "$TARGET" 2>/dev/null)" ]; then
+    first=""
+    [ "$NO_INSTALL" = "1" ] && first="npm install && "
+    attention "Playwright changed from ${pw_before% *} to ${pw_before#* }, which needs its own browser build. Resync does not download it. Run: ${first}npx playwright install chromium"
+  fi
   # Permissions travel with the substrate. Before this call a resync-only upgrade refreshed
   # every toolkit-owned FILE and delivered none of the new permission RULES, so the verified
   # upgrade recipe needed a second, plain `/qa-warden:init` that nothing in this banner mentioned.
@@ -306,16 +361,22 @@ if [ "$RESYNC" = "1" ]; then
     echo "[qa-scaffold] refusing to continue — the substrate is now PARTIALLY resynced. Fix the copy failure (permissions? disk space?), then re-run /qa-warden:init --resync. Files already refreshed are safe to re-resync (it is idempotent); review any .qa-bak backups." >&2
     exit 1
   fi
-  if [ "$changed" -eq 0 ]; then
+  # Dependencies package.json declares and the lockfile does not hold. npm ci fails on them, so they
+  # are a reason to install even when no file changed.
+  unlocked=$(node "$PINNED_JSON" unlocked "$TEMPLATES" "$TARGET" 2>/dev/null)
+  if [ "$changed" -eq 0 ] && [ -z "$unlocked" ]; then
     info "substrate already matches the shipped templates — nothing to resync"
   elif [ "$NO_INSTALL" != "1" ] && command -v npm >/dev/null 2>&1; then
     # A resynced package.json / lockfile means node_modules may be stale — reinstall to match.
     # Fail loudly (set -uo pipefail has no -e) so a broken install can't green-stamp the banner.
-    info "substrate changed; running npm install to match..."
-    ( cd "$TARGET" && npm install ) || { printf "${RED}[qa-scaffold] ERROR${NC} npm install failed after resync — fix the dependency error and re-run\n" >&2; exit 1; }
+    info "running npm install to match package.json and package-lock.json..."
+    ( cd "$TARGET" && npm install ) || { printf "${RED}[qa-scaffold] ERROR${NC} npm install failed after resync — fix the dependency error, then run npm install in the project\n" >&2; exit 1; }
     info "npm install done"
   elif [ "$NO_INSTALL" != "1" ]; then
     info "npm not found — node_modules may now be STALE against the resynced package.json; install Node >=22 and run 'npm install' manually"
+  fi
+  if [ -n "$unlocked" ] && { [ "$NO_INSTALL" = "1" ] || ! command -v npm >/dev/null 2>&1; }; then
+    attention "package-lock.json has no entry for: $unlocked. Run npm install, or npm ci will fail."
   fi
   nbak=$(find "$TARGET" -name '*.qa-bak' -not -path '*/node_modules/*' 2>/dev/null | wc -l | tr -d ' ')
   echo "[qa-scaffold] resync done — $changed file(s) refreshed."
