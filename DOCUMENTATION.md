@@ -942,10 +942,11 @@ qa-warden/
     │                               #   + 5 helpers: playwright-cli · test-data-seed ·
     │                               #     axe-a11y · visual-regression · test-case-contract
     ├── hooks/
-    │   ├── hooks.json              # registers both PreToolUse gates on Edit|Write
+    │   ├── hooks.json              # registers both PreToolUse gates on Edit|Write, and session-check
     │   ├── assertion-contract.sh   # denies the healer/verifier any assertion rewrite, or disarming one
-    │   ├── assertion-scan.awk      # the tokenizer that hook compares files with
-    │   ├── hook-lib.sh             # what both hooks share (project test, working jq, deny output)
+    │   ├── assertion-scan.awk      # the tokenizer both gates compare files with
+    │   ├── hook-lib.sh             # what the hooks share (project test, working jq, deny output)
+    │   ├── session-check.sh        # SessionStart: tells the user when no jq works, so the gates are off
     │   ├── spec-lint.sh            # denies reviewer Checks 1/5/9/11 at write time
     │   └── README.md               # why the subset is what it is, + the fail-open rules
     ├── reference/

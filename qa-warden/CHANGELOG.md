@@ -45,6 +45,27 @@ a file does not take it out of the git history.
   the smoke gate passes over its bug; so is one whose tag comes from a variable ("maybe @smoke"). The
   others are listed for information.
 
+### The hooks: fewer wrong denials, two gaps closed (#52, #53, part of #45)
+
+- **The healer can no longer change the expected value passed to an `expect…()` helper.** In
+  `expectAmount(totalDue, oracle.totalDue)` every argument was ignored, so `154` could replace the
+  oracle value. Now only the locators in the call are the healer's to change, in any argument. A helper
+  that takes only the expected value (`cart.expectTotal(154)`) is covered too, unless that value is a
+  plain name that could be a locator. `hooks/README.md` lists what is still not seen.
+- **You are told when the hooks are off.** Without a working `jq` they cannot check anything, and the
+  warning was invisible for the healer's and the verifier's edits, because Claude Code keeps a
+  subagent's hook messages in its own transcript. A new `SessionStart` hook, `session-check.sh`, says so
+  when a session starts in a QA project. It is silent everywhere else.
+- **`spec-lint.sh` denies only what an edit adds.** An old CSS locator or sleep on a line you touch no
+  longer blocks the edit. It also honours `// reviewer-skip-check-<N>: bugs/<file>.md` when that file
+  exists, allows `iframe`, `canvas` and `meta` locators and `page.locator(someLocator)`, and ignores a
+  test title or a visible text that only contains `networkidle`.
+- **It also sees more.** A banned call split across lines and an un-commented one are now denied. Raw CSS
+  behind a name is caught when the same file defines that name; one imported from elsewhere is left to
+  the reviewer, because it looks the same as a Locator.
+- A trailing comma that Prettier adds inside a wrapped `{ … }` or `[ … ]` no longer counts as a changed
+  assertion.
+
 ### Agent instructions that lost evidence, leaked headers or closed bugs (#54, #38, #32, #33, #34, #39)
 
 - **Bug evidence that can hold a token stays out of git.** When an API request fails at network level,
