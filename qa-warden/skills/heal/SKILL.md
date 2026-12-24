@@ -60,10 +60,10 @@ The healer must:
    **The test stays red**, whether or not the spec documents the defect (`must_fail_when:` /
    `fail_if:` / `prompt_guardrail:`). The healer adds no `test.fail`, `test.fixme` or
    `test.skip`, in any form; if one of them is in its diff, revert it.
-7. Re-run: `npx playwright test <spec> --retries=0 --reporter=line`. Green → write
+7. Re-run: `npx playwright test <spec> --retries=0 --reporter=line --trace=on --output=artifacts/heal-run`. Green → write
    the diff as a PR comment. (`--reporter=line` is load-bearing: in CI, or with an inherited
    `QA_RUN_OF_RECORD=1`, a bare re-run fires the config's gated `json` reporter and
-   overwrites `artifacts/last-run.json` — the run-of-record `/qa-warden:report` reads; see `healer.md` step 6 / reviewer.md.)
+   overwrites `artifacts/last-run.json` — the run-of-record `/qa-warden:report` reads; see `healer.md` step 6 / reviewer.md. `--output` keeps the other red tests' traces for the next `/qa-warden:heal`.)
 
 **Hard turn budget: 14.** After 14 turns on the same failure, stop and signal that
 a stronger model is required (per the pin above, that signal is for the operator to

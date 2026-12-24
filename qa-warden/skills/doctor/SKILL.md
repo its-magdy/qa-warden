@@ -218,7 +218,7 @@ does not fix anything — each finding names its repair:
   `base_url_env` exactly `BASE_URL_<ID>` (`-`→`_`). ⚠️ — set that var in `.env`.
 - **Check 11 (bug Status):** add the `## Status:` marker to the named `bugs/*.md`.
 - **Check 11b (durable evidence, WARN):** an open `bugs/*.md` that cites its trace/screenshot
-  under `artifacts/test-results/…` (volatile — wiped the next time the test runs green) or a
+  under `artifacts/test-results/…` (volatile — wiped by the next Playwright run) or a
   path that is already gone. Copy the evidence into a durable `bugs/<slug>/` folder and cite
   that (healer HEAL03), or, if its test is now green, ask the user whether the
   app is fixed: only they set `fixed` (HEAL04).

@@ -33,7 +33,7 @@ session, with `Edit`. The hook denies it to the healer.
 
    `textContent()` reads once and does not retry, so first wait for something that shows the value has
    settled.
-3. Run that one test (`npx playwright test <file> --retries=0 --reporter=line`) and tell the user what now
+3. Run that one test (`npx playwright test <file> --retries=0 --reporter=line --output=artifacts/park-run`) and tell the user what now
    passes because of the marker. Name `@smoke` if the test carries it.
 
 **Conditional, not `test.fail(true)` (P-14).** `test.fail(true)` accepts a failure for any reason, so a

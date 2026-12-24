@@ -125,8 +125,8 @@ the test drives the flow the QA *intended* (it could click a wrong-but-equivalen
 path). So for a **brand-new** spec the verifier's final step (8d) re-runs the
 parent spec once with `QA_KEEP_VIDEO=1`, which keeps the `.webm` even on a pass
 (`playwright.config.ts` is `retain-on-failure` by default). **Surface that video
-path in your handoff** — e.g. `📹 review: artifacts/test-results/<id>/video.webm`
-— and tell the human to watch it to confirm intent, then delete `artifacts/` once
+path in your handoff** — e.g. `📹 review: artifacts/review-video/<id>/video.webm`
+— and tell the human to watch it to confirm intent, then delete `artifacts/review-video/` once
 satisfied (the video is disposable, human-only; no agent reads it). Only the parent
 spec's video is kept — never the twin or fault-injection runs, so the human never
 opens a deliberately-red injected run by mistake. This is local authoring
@@ -140,7 +140,7 @@ in `$ARGUMENTS` (`case "$ARGUMENTS" in *keep-video*) …`) and pass it through t
 verifier, which honours it as the explicit request 8d's re-run carve-out names. If
 you need the video after the fact (the verifier already returned), run the compiled
 test yourself with the flag:
-`QA_KEEP_VIDEO=1 npx playwright test tests/checkout/coupon.spec.ts --retries=0 --reporter=line`,
+`QA_KEEP_VIDEO=1 npx playwright test tests/checkout/coupon.spec.ts --retries=0 --reporter=line --output=artifacts/review-video`,
 then report the `.webm` path. The spec path still resolves cleanly: the resolver
 takes the FIRST bare token as the path (`checkout/coupon`) and ignores any token
 after it, so a trailing `keep-video` never corrupts the resolved path.
