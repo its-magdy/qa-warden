@@ -11,7 +11,7 @@
   <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
     <text x="500" y="292" font-size="96" font-weight="700" fill="#F2EDE2">QA Warden</text>
     <text x="502" y="364" font-size="34" fill="#C4D0DB">AI writes your E2E tests.</text>
-    <text x="502" y="412" font-size="34" fill="#34D987">No AI can quietly loosen them.</text>
+    <text x="502" y="412" font-size="34" fill="#34D987">With guards against loosening them.</text>
     <text x="502" y="478" font-size="24" fill="#7D8B99">A Claude Code plugin for Playwright</text>
   </g>
 </svg>

@@ -94,7 +94,7 @@ The planner reads:
 It produces Markdown narrative with a fenced ```yaml oracle block containing:
 `{name, tags, site, data, steps, oracle, must_fail_when, output_schema}`.
 The `site:` field is REQUIRED and MUST match a `sites[].id` in the hot tier
-(reviewer Check 8 fails the PR on unknown ids).
+(reviewer Check 8 FAILs unknown ids).
 
 **Use the closed oracle vocabulary only** — the canonical 16-key set defined in
 the `test-case-contract` skill (the single source of truth, preloaded into the planner;
@@ -105,7 +105,7 @@ to *declare* one — but once declared it IS enforced**: reviewer **Check 2b** F
 spec whose `must_fail_when:`/`fail_if:` invariant isn't reified as an oracle (or
 explicitly waived), and the verifier's post-green **step 8b** fault-injects each one to
 prove the oracle actually goes red (`/qa-warden:doctor --verify-invariants` re-runs this). So a
-declared invariant that you drop from the oracle is a merge blocker, not a silent pass.
+declared invariant that you drop from the oracle is a review FAIL, not a silent pass.
 Only `output_schema` lacks a reviewer presence-check. (See CLAUDE.md §"Oracle defense".)
 
 Negative/error-path specs also need `fail_if:` + `prompt_guardrail:` stanzas

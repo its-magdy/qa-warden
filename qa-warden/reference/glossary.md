@@ -86,7 +86,7 @@ what runs under the hood.
 contract is violated (a step with no assertion, an assertion checking the wrong value, an
 out-of-vocab key…). Two write-time `PreToolUse` hooks ship, but they are a floor covering only
 the checks decidable from the proposed text alone — the reviewer is still the enforcement for
-everything else. It runs when you start `/qa-warden:review`, not in CI, and cannot block a merge by
+everything else. It runs when you or Claude run `/qa-warden:review`, not in CI, and cannot block a merge by
 itself. Run it on every PR.
 
 **rigor lane** — the fuller path that inserts `/qa-warden:intake` → `/qa-warden:ideate` → `/qa-warden:approve`

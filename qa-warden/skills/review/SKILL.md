@@ -1,5 +1,5 @@
 ---
-description: "Runs the load-bearing reviewer subagent over the current diff or a named spec/path — the full assertion-contract check suite. With url=<x>, audits a live URL instead (a11y + visual + closed vocab). Use before committing or merging a test, or when the user asks whether a test can actually fail."
+description: "Runs the load-bearing reviewer subagent over the current diff or a named spec/path — the full assertion-contract check suite. With url=<x>, audits a live URL instead (a11y + visual + closed vocab). Use before committing or merging a test, or when the user asks whether a test really checks what its spec says."
 argument-hint: "[spec-or-path — default: the working diff vs origin/main] | url=<url> [site=<id>]"
 allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/scripts/review-marker.sh" *)
 ---

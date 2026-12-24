@@ -178,8 +178,8 @@ official agents don't have:
   a human approval) — the official generator has no equivalent check;
 - the **intake → ideate → approve rigor lane** — human-grounded oracles with provenance
   stamps and an explicit human approval gate, not just an auto-generated plan;
-- **metamorphic twins + step-8b fault injection** (both owned by the `verifier`) — proof each oracle actually goes RED on its
-  declared defect, so a decorative assertion can't ship green;
+- **metamorphic twins + step-8b fault injection** (both owned by the `verifier`) — evidence that the test goes RED on each
+  declared defect (undeclared ones are not tested this way, see "Honest limits");
 - **a caught product bug stays red** until a human says to park it, and then only on the observed
   value (**conditional park, P-14**), never `test.fail(true)`.
 

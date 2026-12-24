@@ -77,8 +77,9 @@ test-case deletion used as workaround mechanisms to achieve superficial converge
 ([arXiv:2605.01471](https://arxiv.org/abs/2605.01471)).
 
 This plugin's healer may patch selectors and waits, **not the assertion** — a `PreToolUse`
-hook denies the edits it recognises (its gaps are listed in [`hooks/README.md`](hooks/README.md)), and changed product copy is routed back to the planner as a question
-("intentional, or a bug?") instead of being absorbed. Around that sit the other pieces the
+hook denies the edits it recognises (its gaps are listed in [`hooks/README.md`](hooks/README.md)).
+Its instructions send changed product copy back to the planner as a question ("intentional, or a
+bug?") instead of absorbing it. Around that sit the other pieces the
 official agents don't have: a closed oracle vocabulary a non-coder can review, a human approval
 gate before any code exists (rigor lane), a verifier that did not write the test and simulates each
 defect listed in `must_fail_when` to prove the test goes red, and a reviewer that fails a test that
@@ -107,11 +108,12 @@ This stack is **E2E / integration tests against a real browser, only.** It is no
 
 Its guards have limits too:
 
-- **Nothing blocks a merge by itself.** The reviewer runs when you start `/qa-warden:review`, not in
-  CI. To make a review mandatory, require a person's approval with branch protection.
+- **Nothing blocks a merge by itself.** The reviewer runs when you or Claude run `/qa-warden:review`,
+  not in CI. To make a review mandatory, require a person's approval with branch protection.
 - **The assertion hook covers the healer and the verifier only**, and only their file edits, not
-  shell commands. Your own Claude Code session can edit any test.
-- **Only defects listed in `must_fail_when` are simulated**, by faking a response or changing the page
+  shell commands. It misses some edits, such as the healer changing the text a locator looks for. Your
+  own Claude Code session can edit any test.
+- **Only defects listed in `must_fail_when` (or `fail_if`) are simulated**, by faking a response or changing the page
   in the test browser. Your app's code is not changed. The reviewer judges the other checks by reading.
 
 Automated a11y and visual checks are included but are **partial** oracles: a green a11y scan

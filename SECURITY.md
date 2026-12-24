@@ -22,7 +22,8 @@ In scope:
 - A shipped permission rule in `templates/settings.json` that allows more than its comment says.
 
 Known limits are documented and not vulnerabilities: a production host with no telltale name can't
-be auto-detected (see `templates/CLAUDE.md` §Environment), the hooks only see Claude's own edits, and
+be auto-detected (see `templates/CLAUDE.md` §Environment), the hooks only see Claude's own edits, the assertion hook covers only the healer and the
+verifier and has the gaps listed in `qa-warden/hooks/README.md`, and
 `QA_HOOKS_OFF=1` turns them off on purpose.
 
 ## Supported versions

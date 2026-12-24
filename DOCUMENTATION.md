@@ -93,7 +93,7 @@ green build.** The healer is invoked *only* on a failing test.
 Four terms of art you will meet throughout, glued to plain English once here:
 the **oracle** — the definition of what "correct" means for a test (the term of art:
 the *oracle*); the **closed vocabulary** — assertions from a fixed menu of 16
-checkable kinds — an assertion that can't quietly assert nothing; **metamorphic
+checkable kinds, so a vague "looks right" is not allowed; **metamorphic
 twins** — checks that don't need to know the right answer — they verify an invariant
 instead (reorder the cart ⇒ same total); and the **healer** — on a red test, AI reads
 the trace and fixes the locator, never the assertion.

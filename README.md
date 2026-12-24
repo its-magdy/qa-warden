@@ -18,9 +18,9 @@ You review a short Markdown spec, not TypeScript. Its "what counts as correct" p
 
 **What the guards do not do:**
 
-- **Nothing blocks a merge by itself.** The reviewer runs in your Claude Code session when you start `/qa-warden:review`, not in CI. To make a review mandatory, require a person's approval with branch protection.
-- **The hook that protects assertions covers the healer and the verifier only.** It sees their file edits, not shell commands, and it does not catch every indirect way to weaken a test ([known limits](qa-warden/hooks/README.md)). Your own Claude Code session can edit any test. Look twice at a PR that changes an expected value in `tests/` but not in `specs/`.
-- **The verifier simulates only the defects the spec lists** under `must_fail_when`. For everything else, the reviewer judges by reading whether the check is strong enough.
+- **Nothing blocks a merge by itself.** The reviewer runs in your Claude Code session when you or Claude run `/qa-warden:review`, not in CI. To make a review mandatory, require a person's approval with branch protection.
+- **The hook that protects assertions covers the healer and the verifier only.** It sees their file edits, not shell commands, and it does not catch every way to weaken a test ([known limits](qa-warden/hooks/README.md)). One example: the healer may change how the test finds an element, and for a "this text is visible" check that can include the text itself. There, the healer's instructions are the main protection. Your own Claude Code session can edit any test. Look twice at a PR that changes an expected value in `tests/` but not in `specs/`.
+- **The verifier simulates only the defects the spec lists** under `must_fail_when` (or `fail_if`). For everything else, the reviewer judges by reading whether the check is strong enough.
 - **No tool can tell whether the spec itself is right or complete.** That is the part you review.
 
 It is a test-authoring plugin, not a security or secrets tool. This repo is both the plugin and its marketplace, and both are named `qa-warden`.
@@ -119,6 +119,7 @@ If a user pasted this repo's URL and asked you to set it up or walk them through
 - Merges its permission rules and a `qa-warden` entry under `extraKnownMarketplaces` into `.claude/settings.json`.
 - Runs `git init` if the folder is not a git repository yet.
 - Runs `npm install`, then `npx playwright install --with-deps chromium`. The browser is a sizeable one-time download into Playwright's own cache, outside the project. On Linux, `--with-deps` also installs the system libraries the browser needs and may ask for `sudo`.
+- Installs Playwright's own `playwright-cli` agent skill into the project.
 
 | Flag | Effect |
 |---|---|
@@ -128,7 +129,7 @@ If a user pasted this repo's URL and asked you to set it up or walk them through
 ### What the plugin changes in your session
 
 - **Two `PreToolUse` hooks run on every `Edit` and `Write`:**
-  - `assertion-contract.sh` denies healer and verifier edits that remove, rewrite or neutralise (a `try/catch`, an `if`, an early `return`, a skip) an assertion in `tests/**/*.spec.ts` or an expected value in `tests/**/*.oracle.ts`. It does not check other agents or your own session, and some indirect edits still pass.
+  - `assertion-contract.sh` denies healer and verifier edits that remove, rewrite or neutralise (a `try/catch`, an `if`, an early `return`, a skip) an assertion in `tests/**/*.spec.ts` or an expected value in `tests/**/*.oracle.ts`. It does not check other agents or your own session, and some edits still pass, such as the healer changing the text a locator looks for.
   - `spec-lint.sh` blocks lexical reviewer FAILs (such as `waitForTimeout`, raw CSS/XPath or `.only`) in writes to `tests/**/*.ts` and `page-objects/**/*.ts`.
   - Details and known limits: [`qa-warden/hooks/README.md`](qa-warden/hooks/README.md).
 - **Permission rules are merged into `.claude/settings.json`, not overwritten.** Your own rules and other keys stay. Where your file already sets a key the template also sets (such as your own `extraKnownMarketplaces` entries), your value wins. Without `jq`, init writes the rules to `.claude/settings.qa-suggested.json` for you to merge by hand.
@@ -199,7 +200,7 @@ oracle:
   url_matches: "/tasks"      # we land on the task list
   text_visible: "My tasks"   # and the page actually rendered
 must_fail_when:              # the verifier simulates each of these; the test must go red
-  - "the task list does not load after sign-in"
+  - "the tasks page does not appear after sign-in"
 ```
 
 `/qa-warden:gen` also keeps a `.webm` video of the run. It shows the real flow the test drove, so you don't need to read the TypeScript. The step-by-step version, with what you should see at each step, is in the [first-test tutorial](qa-warden/reference/tutorial-first-test.md).
@@ -321,7 +322,7 @@ Playwright 1.56+ ships its own planner, generator and healer agents (`npx playwr
 |---|---|---|
 | Healer may change assertions / expected values | Yes (listed in its instructions, 1.63.0) | Not allowed. A `PreToolUse` hook denies the edits it recognises ([limits](qa-warden/hooks/README.md)) |
 | Oracle format | Free-form TypeScript | Closed 16-key YAML a non-coder can review |
-| Human approval before code exists | No | `/qa-warden:intake` → `/qa-warden:ideate` → `/qa-warden:approve` |
+| Human approval before code exists | No | Rigor lane only: `/qa-warden:intake` → `/qa-warden:ideate` → `/qa-warden:approve` |
 | Proof that the test catches a defect | No | The verifier simulates each defect listed in `must_fail_when` |
 | Check for spec↔test drift | No | The reviewer reports PASS or FAIL when you run `/qa-warden:review`; it does not run in CI |
 | Nightly LLM cost | None | None |

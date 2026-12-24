@@ -116,15 +116,18 @@ oracle:                             # closed vocabulary — 16 allowed keys
   url_matches: "/tasks"             # we land on the task list
   text_visible: "My tasks"          # the page actually rendered
 must_fail_when:                     # defects this test has to catch
-  - "the task list does not load after sign-in"
+  - "the tasks page does not appear after sign-in"
 ```
 
 Read the oracle like a sentence: *end up on `/tasks` with "My tasks" visible.* The
-**[must_fail_when](glossary.md)** list names what the test has to catch; Step 4 puts it to the proof.
-If your spec has no such list, ask for one ("add a `must_fail_when` for …"), because Step 4 can only
-try the defects listed there. **This is your
-one job:** read the oracle and ask *"would this actually catch the bug I care about?"* You can
-do that without ever reading the TypeScript. (Notice the password is never written in the spec —
+**[must_fail_when](glossary.md)** list names what the test has to catch, and Step 4 tests that. If your
+spec has no such list, ask for one ("add a `must_fail_when` for …"), because Step 4 can only try the
+defects listed there.
+
+**This is your one job:** read the oracle and ask *"would this actually catch the bug I care about?"*
+You can do that without ever reading the TypeScript. For example, this oracle notices when the tasks
+page does not appear. It would *not* notice an empty list under a "My tasks" heading; for that, also
+check for a task you know is there. (Notice the password is never written in the spec —
 it comes from `QA_USER_PASSWORD` in your `.env`.)
 
 ## Step 4 — compile it and run it green
@@ -137,10 +140,11 @@ it comes from `QA_USER_PASSWORD` in your `.env`.)
 second AI — the *verifier*, which did not write the test — checks that the green means something.
 For every `must_fail_when` (or `fail_if`) rule in the spec, it simulates the defect and confirms
 your test actually turns **red**. It does this inside the test browser, by faking a server response
-or changing the page, and then removes the fake. Your app's code is not changed. Here it makes the task list go
-missing after sign-in, and the `"My tasks"` check has to fail. An assertion that stays green even when the thing it checks is
-broken is the one failure this whole toolkit exists to catch, and the AI that wrote the assertion
-is the last one you'd ask to grade it. The report says **CATCHES** for each defect the test caught. If
+or changing the page, and then removes the fake. Your app's code is not changed. Here it makes the
+tasks page fail to appear after sign-in, and the `"My tasks"` check has to fail.
+
+An assertion that stays green even when the thing it checks is broken is the one failure this whole
+toolkit exists to catch, and the AI that wrote the assertion is the last one you'd ask to grade it. The report says **CATCHES** for each defect the test caught. If
 it says **BLIND**, the test missed the defect: the verifier files it in `bugs/`, sets the test aside, and
 the spec needs a stronger check.
 
@@ -171,9 +175,8 @@ only matters if it would go *red* on a real problem. Let's prove it does.
 
 ## Step 7 — prove the test doesn't lie (no code needed)
 
-In Step 4 the verifier did this for you. Now see it with your own eyes. A passing test is worthless
-if it passes no matter what, so here's how to prove yours is real —
-by making the check *false* and watching it refuse to stay green:
+In Step 4 the verifier faked a broken page and kept the check. Now try the reverse yourself. A
+passing test is worthless if it passes no matter what, so here's how to prove yours is real — by making the check *false* and watching it refuse to stay green:
 
 1. Open `specs/auth/login.md`.
 2. In the `oracle:`, change `text_visible: "My tasks"` to something the app never shows, e.g.
@@ -193,7 +196,8 @@ re-run step 3 (`/qa-warden:gen` again), and it's green again.
 > does it for you. When a run fails, you run `/qa-warden:heal <test-id>` (the `<test-id>` is printed in
 > the red output). The **[healer](glossary.md)** reads the trace and:
 > - if a button just moved or was renamed (**locator drift**), it patches the [locator](glossary.md)
->   and the test goes green — *it is not allowed to change what you asserted*;
+>   and the test goes green — *it is not allowed to change what you asserted* (a hook
+>   catches many such edits, not all);
 > - if the app itself is genuinely broken, it never "fixes" the test to hide the bug: the bug is
 >   **filed in `bugs/`** and the test stays **red on purpose** until the app is fixed, or until *you*
 >   decide to park it as a known failure (reply `park bugs/<slug>.md`);
@@ -208,7 +212,7 @@ re-run step 3 (`/qa-warden:gen` again), and it's green again.
 ## What just happened
 
 You went from a plain-language feature to a test that **passes when the app is right and fails
-when the check is wrong** — and you never wrote or read test code. The AI drafted; you read the
+when the page is broken or the check is wrong** — and you never wrote or read test code. The AI drafted; you read the
 spec and watched the video; the verifier and the reviewer checked it; and you saw the test refuse to lie.
 
 **Honest limit (so green stays meaningful):** a test is only as good as its oracle. The plugin

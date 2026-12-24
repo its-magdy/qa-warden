@@ -81,11 +81,11 @@ The **[healer](glossary.md)** is the clearest example: a teammate who fixes rout
 own but **asks before anything significant**. It re-points a moved button — but shows you the
 diff and never commits it for you (*zero silent commits*); a genuine bug becomes a filed report
 you see; an intentional wording change goes back to update the spec. It is **not allowed** to weaken
-what a test checks, and a hook denies the edits it recognises.
+what a test checks, and a hook denies many such edits, not all, so do read the diff it shows you.
 
 ## The honest limits — when to bring in a developer
 
-- **Completeness can't be automated.** The gates prove a test isn't *empty* or *wrong-valued*;
+- **Completeness can't be automated.** The gates look for *empty* and *wrong-valued* tests;
   they can't prove it covers *every* case that matters. That coverage judgment is yours (the
   habit above).
 - **The sharpest oracles sometimes need a developer.** Pinning an exact error message or a
