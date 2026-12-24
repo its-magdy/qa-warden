@@ -2884,14 +2884,14 @@ GI_RULES="$here/manifests/gitignore-rules.txt"
 listed() { git -C "$1" add -An . 2>/dev/null | grep -qxF "add '$2'"; }
 # plant <dir> — one file per kind the rules exist for: credentials, auth state, a trace, run output.
 plant() {
-  mkdir -p "$1/bugs/x" "$1/artifacts/test-results" "$1/artifacts/route-manifests" "$1/fixtures" "$1/node_modules/m" "$1/test-results"
+  mkdir -p "$1/bugs/x" "$1/reports" "$1/artifacts/test-results" "$1/artifacts/route-manifests" "$1/fixtures" "$1/node_modules/m" "$1/test-results"
   local f
-  for f in .env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip bugs/x/error-context.md artifacts/test-results/t.png \
+  for f in .env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip bugs/x/error-context.md reports/changed.json artifacts/test-results/t.png \
            artifacts/route-manifests/m.json node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak; do
     [ -e "$1/$f" ] || printf 'x\n' > "$1/$f"
   done
 }
-PLANTED_SECRET=".env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip bugs/x/error-context.md artifacts/test-results/t.png node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak"
+PLANTED_SECRET=".env .env.staging fixtures/auth.app.json bugs/x/R3b-trace.zip bugs/x/error-context.md reports/changed.json artifacts/test-results/t.png node_modules/m/i.js test-results/t.txt playwright.config.ts.qa-bak"
 # exposed <dir> — the planted files that `git add -A` would stage; empty is the pass.
 exposed() {
   local f out="" staged

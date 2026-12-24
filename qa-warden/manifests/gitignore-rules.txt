@@ -39,4 +39,5 @@ reports/headless-qa-probe.log        reports/headless-*.log
 reports/audit-qa-probe.md            reports/audit-*.md
 reports/coverage-qa-probe.md         reports/coverage-*.md
 reports/regression.json              reports/regression.json
+reports/changed.json                 reports/changed.*
 qa-probe.qa-bak                      *.qa-bak

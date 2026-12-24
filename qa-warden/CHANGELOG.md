@@ -41,15 +41,16 @@ a file does not take it out of the git history.
 
 ### Agent instructions that lost evidence, leaked headers or closed bugs (#54, #38, #32, #33, #34, #39)
 
-- **A token can no longer reach git through bug evidence.** When an API request fails at network level,
+- **Bug evidence that can hold a token stays out of git.** When an API request fails at network level,
   Playwright writes its headers into `error-context.md`, and the healer copies that file next to the bug.
-  It is now gitignored there, `/qa-warden:doctor` names copies that are already committed, and the healer never quotes a
-  header line in the bug file.
+  It is now gitignored there, `/qa-warden:doctor` names copies that are already committed, and the healer is told never to quote a
+  header line in the bug file. `reports/changed.*` (from `/qa-warden:run mode=changed`) is ignored too.
 - **The healer no longer marks a bug `fixed`.** One green run is not proof. It writes `open — not reproduced on
   <date>, needs human confirmation`, only on the bug of the test it was asked about.
-- **Healing one test keeps the evidence of the others.** Every Playwright run empties its output folder. Healer,
-  verifier and reviewer runs now write to their own folder under `artifacts/`. The confirmation video is in
-  `artifacts/review-video/`; delete that folder when you are done, not all of `artifacts/`, which holds
+- **Healing one test keeps the evidence of the others.** Every Playwright run empties its output folder. Generator,
+  healer, verifier and reviewer runs now write to their own folder under `artifacts/`. The confirmation video is in
+  `artifacts/review-video/`; a red `/qa-warden:gen` run is healed with
+  `/qa-warden:heal artifacts/gen-run/<id>`. Delete the video folder when you are done, not all of `artifacts/`, which holds
   the route manifests.
 - **Exploration is read-only.** It signs in, reads and fills forms, but does not submit, create, cancel or
   pay. It lists those steps under "Not explored" and Claude asks you before running one. With nobody to

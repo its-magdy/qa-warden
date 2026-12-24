@@ -52,6 +52,8 @@ reports/headless-*.json
 reports/headless-*.log
 reports/audit-*.md
 reports/coverage-*.md
+# /qa-warden:run mode=changed: errors in it can print request headers
+reports/changed.*
 # Wave-2 output of scripts/README.md's nightly recipe (`--reporter=json > reports/regression.json`)
 reports/regression.json
 

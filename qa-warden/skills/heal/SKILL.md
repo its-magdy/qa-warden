@@ -14,6 +14,7 @@ Triage ONE failing test. The id is its results directory name — list them with
 
   ls artifacts/test-results/
 
+A red /qa-warden:gen run: pass the path it printed, artifacts/gen-run/<id>.
 Several tests red with the same root cause? Use /qa-warden:batch-fix instead.
 ```
 
@@ -30,7 +31,8 @@ runs at that tier in place of the session model and cannot raise it mid-run — 
 signals for a stronger model on second re-fail and the OPERATOR re-runs it higher;
 Playwright MCP enabled) to triage
 `artifacts/test-results/$ARGUMENTS/` (the configured `outputDir` — NOT
-repo-root `test-results/`).
+repo-root `test-results/`). If the argument already starts with `artifacts/`, that is the folder:
+hand it over as it is.
 
 The healer must:
 
@@ -76,6 +78,9 @@ until the app is fixed, and which later steps go unchecked meanwhile. End with t
 the app, or, to park the test until then, reply `park bugs/<slug>.md`. Do not park it in this turn:
 running `/qa-warden:heal` is not a go-ahead. When the user replies that they want it parked, follow
 `${CLAUDE_PLUGIN_ROOT}/reference/parking.md`.
+
+**When the healer reports "not reproduced"** (the test was already green), ask the user whether the app
+is fixed. Only on their yes set the bug's Status to `fixed`.
 
 **Close the sentinel loop (YOU are the orchestrator the healer hands off to).**
 If the healer returns with a sentinel under `artifacts/`, perform its action and
