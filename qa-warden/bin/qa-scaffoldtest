@@ -2956,6 +2956,39 @@ git -C "$D" rm -q --cached .env
 printf '{}\n' > "$D/fixtures/auth.app.json"; git -C "$D" add -f fixtures/auth.app.json
 run_doctor "$D"
 dr_has "a tracked auth state is a ⚠️" "⚠️  saved login state is tracked by git: fixtures/auth.app.json"
+# A git that is on PATH but cannot run (an x86-only binary on an arm64 Mac) made every git question
+# fail, which read as "not a git repository": the one check for an unignored .env went quiet.
+new_dir; D=$DIR
+stamp "$D"
+printf 'node_modules\n' > "$D/.gitignore"
+new_dir; BG=$DIR
+printf '#!/bin/sh\necho "git: Bad CPU type in executable" >&2\nexit 126\n' > "$BG/git"; chmod +x "$BG/git"
+run_doctor "$D" PATH="$BG:$PATH"
+dr_has "a git that cannot run, a working one behind it: .env is still checked" "❌ .env is not ignored by git"
+# The same PATH with every directory that holds a git taken out: only the broken one is left.
+nogit_path=$BG
+mkdir -p "$BG/bin"
+IFS=: read -r -a path_dirs <<<"$PATH"
+for pd in "${path_dirs[@]}"; do
+  if [ -x "$pd/git" ]; then
+    for tool in "$pd"/*; do
+      [ "${tool##*/}" = git ] || [ -e "$BG/bin/${tool##*/}" ] || ln -s "$tool" "$BG/bin/${tool##*/}"
+    done
+  else nogit_path="$nogit_path:$pd"; fi
+done
+run_doctor "$D" PATH="$nogit_path:$BG/bin"
+dr_has "  no git that runs: a ⚠️ says .env was not checked" "⚠️  git does not run here ($BG/git)"
+dr_lacks "  and it is not called a missing repository" "not a git repository"
+rm "$BG/git"
+run_doctor "$D" PATH="$nogit_path:$BG/bin"
+dr_has "  no git at all, but a .git directory: the same ⚠️" "⚠️  git is not installed"
+# A repository git will not read (dubious ownership, a worktree whose main checkout is gone).
+rm -rf "$D/.git"; printf 'gitdir: %s/gone\n' "$D" > "$D/.git"
+run_doctor "$D"
+dr_has "a repository git cannot read: a ⚠️ with git's own reason" "⚠️  git cannot read this repository (fatal:"
+rm "$D/.git"
+run_doctor "$D"
+dr_has "no repository: still only a note" "ℹ️  not a git repository"
 
 echo "== 16. deleting a test is pre-approved for /qa-warden:retire only"
 OLD_RD='Bash(bash scripts/retire-delete.sh*)'

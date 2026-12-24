@@ -78,7 +78,7 @@ Run these inside Claude Code, from that folder:
 To stay on one release, pin the marketplace to its tag with `#<tag>` (tags are `qa-warden--v<version>`):
 
 ```bash
-/plugin marketplace add its-magdy/qa-warden#qa-warden--v0.6.1
+/plugin marketplace add its-magdy/qa-warden#qa-warden--v0.7.0
 ```
 
 Updates are manual by default (see [Versioning and releasing](#versioning-and-releasing)). To get them automatically, run `/plugin`, open the **Marketplaces** tab, select `qa-warden` and choose **Enable auto-update**.
@@ -426,12 +426,12 @@ Expected tail:
 ```
 qa-selfcheck: ✅ plugin is self-consistent — all 15 checks passed
 qa-hooktest: ✅ all 189 cases passed
-qa-scaffoldtest: ✅ all 1070 cases passed
+qa-scaffoldtest: ✅ all 1076 cases passed
 ```
 
 CI runs `qa-scaffoldtest` and `qa-hooktest` a second time on Linux with `mawk` first on `PATH`, the
 third awk dialect (BSD awk on macOS and gawk on the Linux runner cover the other two). That run sets
-`QA_EXPECT_AWK=mawk`, which adds one case, so its tail reads 1071 rather than 1070.
+`QA_EXPECT_AWK=mawk`, which adds one case, so its tail reads 1077 rather than 1076.
 
 When you change `qa-warden/agents/reviewer.md`, also run the behavioural evals. They make real model calls (on 2026-09-30, about $0.4 and 2 minutes per case; all five cost $1.97), so run them per change, not per commit. Details: [`qa-warden/evals/README.md`](qa-warden/evals/README.md).
 
@@ -447,7 +447,7 @@ claude --plugin-dir ./qa-warden
 
 ### Versioning and releasing
 
-The plugin ships in **versioned mode**: `qa-warden/.claude-plugin/plugin.json` sets an explicit `version`, currently `0.6.1`. Users receive an update only when that string changes.
+The plugin ships in **versioned mode**: `qa-warden/.claude-plugin/plugin.json` sets an explicit `version`, currently `0.7.0`. Users receive an update only when that string changes.
 
 > **Bump `version` in the same commit as every user-visible change.** If you push without a bump, nothing ships, and `/plugin update` tells users they are already current. No error warns you.
 

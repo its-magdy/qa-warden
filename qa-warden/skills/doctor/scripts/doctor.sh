@@ -344,7 +344,25 @@ else
   # A doctor copied out of its plugin (see the stamped_helper stub above): git alone can still answer.
   gitignore_state() { if git check-ignore -q --no-index -- "$2" 2>/dev/null; then echo shared; else echo no; fi; }
 fi
-if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then
+# The first git on PATH that RUNS. An x86-only git on an arm64 Mac dies with "Bad CPU type", every
+# question below then fails, and that used to read as "not a git repository", which silenced the one
+# check for an unignored .env. When the first one is broken, the rest of this script (Check 11b and
+# lib/gitignore.sh too) uses the one that works.
+git_bin=""
+while IFS= read -r g; do
+  [ -n "$g" ] && "$g" --version >/dev/null 2>&1 && { git_bin=$g; break; }
+done < <(type -aP git 2>/dev/null)
+if [ -n "$git_bin" ] && [ "$git_bin" != "$(command -v git)" ]; then git() { "$git_bin" "$@"; }; fi
+# Is there a repository here at all? Asked of the filesystem, for when git cannot answer.
+has_dot_git() { local d; d=$(pwd -P); while :; do [ -e "$d/.git" ] && return 0; [ -n "$d" ] || return 1; d=${d%/*}; done; }
+git_why=""
+if [ -z "$git_bin" ]; then
+  if command -v git >/dev/null 2>&1; then git_why="git does not run here ($(command -v git)) — wrong CPU architecture?"
+  else git_why="git is not installed"; fi
+elif ! git_err=$(git rev-parse --git-dir 2>&1 >/dev/null); then
+  git_why="git cannot read this repository (${git_err%%$'\n'*})"
+fi
+if [ -z "$git_why" ]; then
   if [ -n "$(git ls-files -- .env 2>/dev/null)" ]; then
     echo "❌ .env is tracked by git — it holds the QA credentials, and an ignore rule does not apply to a tracked file. Run: git rm --cached .env, commit, and change any credential that was in it"; fail=$((fail+1))
   fi
@@ -360,6 +378,8 @@ if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; th
   [ -n "$gi_missing" ] && { echo "⚠️  .gitignore does not cover:$gi_missing — login state and run output can be committed. Run /qa-warden:init --resync (it appends the missing rules and leaves your lines alone)"; warn=$((warn+1)); }
   gi_auth=$(git ls-files -- 'fixtures/auth.*.json' 2>/dev/null | tr '\n' ' ')
   [ -n "$gi_auth" ] && { echo "⚠️  saved login state is tracked by git: ${gi_auth% } — it holds live session cookies. Run: git rm --cached <each path>, and end those sessions if it was pushed"; warn=$((warn+1)); }
+elif has_dot_git; then
+  echo "⚠️  $git_why — so whether .env, saved login state and bug traces are ignored was NOT checked. Until git works here, look for '.env' in .gitignore yourself before you commit"; warn=$((warn+1))
 else
   echo "ℹ️  not a git repository — whether .env is ignored was not checked"
 fi
