@@ -519,6 +519,21 @@ elif [ -n "$pg_needs_core" ]; then
 elif [ -f scripts/prod-guard.sh ] || [ -f scripts/prod-guard.ts ]; then
   echo "⚠️  prod-guard predates the shared core ($PG_CORE): the stamped guards still work, but carry their own host parsing, which passes some URLs a browser resolves to a prod host. Run /qa-warden:init --resync"; warn=$((warn+1))
 fi
+# 8c. The production guard in the SPECS. The globalSetup guard belongs to playwright.config.ts, so
+#     `npx playwright test -c other.config.ts` never runs it; scripts/prod-guard-fixture.ts screens
+#     every spec that imports the fixtures/test.ts barrel instead. The barrel is the user's after
+#     init, so --resync delivers the fixture file (Check 9 reports it missing) but not the import.
+#     Two ⚠️: a barrel that does not build on it, and specs that take `test` from @playwright/test.
+BARREL_LIB="$(dirname "${BASH_SOURCE[0]}")/../../../lib/barrel.sh"
+if [ -f "$BARREL_LIB" ]; then
+  # shellcheck source=qa-warden/lib/barrel.sh
+  . "$BARREL_LIB"
+  if [ -f fixtures/test.ts ] && ! barrel_has_guard .; then
+    echo "⚠️  fixtures/test.ts does not build on scripts/prod-guard-fixture.ts — a run with another config (npx playwright test -c <file>) is not screened and can reach production. It is your file, so --resync does not edit it: run /qa-warden:init --resync if scripts/prod-guard-fixture.ts is missing, then change the barrel's import to: import { test as base } from \"../scripts/prod-guard-fixture\";"; warn=$((warn+1))
+  fi
+  around=$(specs_around_barrel . | tr '\n' ' ')
+  [ -n "$around" ] && { echo "⚠️  import test from @playwright/test, not the fixtures/test.ts barrel: ${around}— only playwright.config.ts's own guard covers them, a run with another config does not. Import { test, expect } from the barrel"; warn=$((warn+1)); }
+fi
 # 8b. Playwright FOUR-SITE PAIRED-BUMP lockstep. package.json's own `overrides_comment` mandates
 #     four sites move together — `@playwright/test`, `overrides.playwright`,
 #     `overrides.playwright-core`, and the version-pinned npx arg in `.mcp.explore.json`. FIVE arms

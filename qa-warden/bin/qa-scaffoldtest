@@ -100,6 +100,9 @@
 #  16. retire-delete  the settings template pre-approves the delete script for tests/probe.* only, the
 #      permission      retire skill for its own turn; a project with the old project-wide rule keeps it
 #                      and is told by init, --resync and doctor Check 9c; qa-selfcheck 9f arm 5
+#  17. guard fixture  scripts/prod-guard-fixture.ts under a stub @playwright/test: refuses at import in
+#                      a worker, ends the worker on a config's hardcoded prod baseURL, does nothing on import elsewhere, honours QA_ALLOW_PROD=1; an older
+#                      fixtures/test.ts and specs that bypass the barrel are named, never edited
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEMPLATES="$here/templates"
 SCAFFOLD="$here/bin/qa-scaffold"
@@ -2973,6 +2976,94 @@ SC16=$("$BASH" "$PC16/bin/qa-selfcheck" 2>&1)
 check "the broad rule back in the template is a ❌" grep -qF "❌ templates/settings.json allows \"$OLD_RD\"" <<<"$SC16"
 check "  the probe rule beside it is not" test "$(grep -cF "$PROBE_RD" <<<"$SC16")" = "0"
 check "a retire skill that lost its allowed-tools is a ❌" grep -qF '❌ skills/retire/SKILL.md' <<<"$SC16"
+
+echo "== 17. the production guard follows the specs, whatever Playwright config runs them"
+# CI installs no Playwright, so `@playwright/test` is a stub that records what extend() was given and
+# the driver plays the worker. What a real run does with it is checked by hand (see the PR).
+PGF="$TEMPLATES/scripts/prod-guard-fixture.ts"
+check "the barrel builds on the guarded test" \
+  grep -qxF 'import { test as base } from "../scripts/prod-guard-fixture";' "$TEMPLATES/fixtures/test.ts"
+check "  and takes no test from @playwright/test itself" \
+  test "$(grep -cE '^import .*[{, ]test[ ,}].*from "@playwright/test"' "$TEMPLATES/fixtures/test.ts")" = "0"
+new_dir; FX=$DIR
+mkdir -p "$FX/scripts" "$FX/node_modules/dotenv" "$FX/node_modules/@playwright/test"
+cp "$TEMPLATES"/scripts/prod-guard*.ts "$TEMPLATES/scripts/prod-guard-core.mjs" "$FX/scripts/" 2>/dev/null
+printf '{ "type": "module" }\n' > "$FX/package.json"
+printf '{ "name": "dotenv", "version": "0.0.0-stub", "type": "module", "main": "index.js" }\n' > "$FX/node_modules/dotenv/package.json"
+printf 'export function config() {}\n' > "$FX/node_modules/dotenv/index.js"
+printf '{ "name": "@playwright/test", "version": "0.0.0-stub", "type": "module", "main": "index.js" }\n' > "$FX/node_modules/@playwright/test/package.json"
+printf 'export const test = { extend: (fixtures) => ({ fixtures }) };\n' > "$FX/node_modules/@playwright/test/index.js"
+# The driver resolves the extensionless `./prod-guard` the way Playwright and tsc do.
+cat > "$FX/driver.mjs" <<'EOF'
+// driver.mjs <project-baseURL|-> — prints refused-at-import <why>, or loaded <scope> <auto> then
+// ran (the worker goes on to hooks and tests) or worker-ended <code>.
+import { register } from 'node:module';
+register('data:text/javascript,' + encodeURIComponent(
+  `export async function resolve(s, c, n) { return n(/^\\.\\/prod-guard$/.test(s) ? s + '.ts' : s, c); }`,
+));
+const why = (e) => (/looks like PRODUCTION/.test(e.message) ? 'prod' : /placeholder/.test(e.message) ? 'placeholder' : /is empty/.test(e.message) ? 'empty' : e.message);
+let mod;
+try { mod = await import('./scripts/prod-guard-fixture.ts'); } catch (e) { console.log(`refused-at-import ${why(e)}`); process.exit(0); }
+const [fixture, options] = mod.test.fixtures.prodGuard;
+const url = process.argv[2];
+const say = (what) => console.log(`loaded ${options.scope} ${options.auto ? 'auto' : 'on-demand'} ${what}`);
+const exit = process.exit;
+process.exit = (code) => { say(`worker-ended ${code}`); exit(0); };
+await fixture({}, async () => say('ran'), { project: { use: url === '-' ? {} : { baseURL: url } } });
+EOF
+# fx <label> <expected> <project baseURL|-> [VAR=value ...]
+fx() {
+  local label=$1 want=$2 url=$3; shift 3
+  check_eq "$label" "$want" "$(cd "$FX" && env -i PATH="$PATH" "$@" node --experimental-strip-types --no-warnings driver.mjs "$url" 2>&1 | tail -1)"
+}
+STG=https://staging.acme.dev; PRD=https://prod.acme.com
+fx "a worker with a prod target: the spec file never loads" "refused-at-import prod" - TEST_WORKER_INDEX=0 BASE_URL_APP=$PRD
+fx "  nor with a prod API_URL" "refused-at-import prod" - TEST_WORKER_INDEX=0 BASE_URL_APP=$STG API_URL=https://api.prod.acme.com
+fx "  nor with the CHANGEME placeholder" "refused-at-import placeholder" - TEST_WORKER_INDEX=0 BASE_URL_APP=CHANGEME
+fx "  nor with no target" "refused-at-import empty" - TEST_WORKER_INDEX=0
+fx "a worker on staging: loads and goes on" "loaded worker auto ran" "$STG" TEST_WORKER_INDEX=0 BASE_URL_APP=$STG
+fx "  also when the config sets no baseURL" "loaded worker auto ran" - TEST_WORKER_INDEX=0 BASE_URL_APP=$STG
+fx "a config that hardcodes a prod baseURL ends the worker, so no hook runs and test.fail cannot pass" "loaded worker auto worker-ended 1" "$PRD" TEST_WORKER_INDEX=0 BASE_URL_APP=$STG
+check "  after saying why" test "$(cd "$FX" && env -i PATH="$PATH" TEST_WORKER_INDEX=0 BASE_URL_APP=$STG node --experimental-strip-types --no-warnings \
+  driver.mjs "$PRD" 2>&1 >/dev/null | grep -c 'baseURL=https://prod.acme.com (host: prod.acme.com)')" = 1
+fx "QA_ALLOW_PROD=1 lifts both" "loaded worker auto ran" "$PRD" TEST_WORKER_INDEX=0 BASE_URL_APP=$PRD QA_ALLOW_PROD=1
+fx "  but not a placeholder" "refused-at-import placeholder" - TEST_WORKER_INDEX=0 BASE_URL_APP=CHANGEME QA_ALLOW_PROD=1
+fx "outside a worker (--list, the main process) importing it checks nothing" "loaded worker auto ran" - BASE_URL_APP=$STG
+fx "  even on a target it would refuse" "loaded worker auto worker-ended 1" - BASE_URL_APP=$PRD
+
+echo "  -- an existing project owns its fixtures/test.ts and is told what to change"
+OLD_BARREL='import { test as base, expect } from "@playwright/test";'
+new_dir; D=$DIR
+stamp "$D"
+check "a fresh stamp has nothing to say about the barrel" test "$(grep -c 'fixtures/test.ts does not' <<<"$OUT")" = "0"
+run_doctor "$D"
+dr_lacks "  nor has doctor" "prod-guard-fixture"
+printf '%s\n// was: from "../scripts/prod-guard-fixture"\nexport const test = base;\nexport { expect };\n' "$OLD_BARREL" > "$D/fixtures/test.ts"
+barrel=$(cksum < "$D/fixtures/test.ts"); rm "$D/scripts/prod-guard-fixture.ts"
+for mode in "" --resync; do
+  # shellcheck disable=SC2086  # an empty mode is no argument
+  stamp "$D" $mode
+  check "${mode:-init}: names the import to change" grep -qF 'import { test as base } from "../scripts/prod-guard-fixture"' <<<"$OUT"
+  check_eq "  and leaves the user's file alone" "$barrel" "$(cksum < "$D/fixtures/test.ts")"
+  check "  while the guard file arrives" cmp -s "$PGF" "$D/scripts/prod-guard-fixture.ts"
+done
+run_doctor "$D"
+dr_has "doctor Check 8c warns" "⚠️  fixtures/test.ts does not build on scripts/prod-guard-fixture.ts"
+mkdir -p "$D/fixtures/seed"
+printf 'import { mergeTests } from "@playwright/test";\nimport { test as pom } from "./pom.fixtures";\nexport const test = mergeTests(pom);\n' > "$D/fixtures/test.ts"
+printf 'import {\n  test as base,\n} from "../scripts/prod-guard-fixture";\nexport const test = base;\n' > "$D/fixtures/pom.fixtures.ts"
+run_doctor "$D"
+dr_lacks "a barrel that reaches the guard through a file it merges is fine" "does not build on"
+printf 'export { test } from "../scripts/prod-guard-fixture";\nexport { expect } from "@playwright/test";\n' > "$D/fixtures/test.ts"
+run_doctor "$D"
+dr_lacks "nor is one that re-exports it" "does not build on"
+mkdir -p "$D/tests/shop"
+printf 'import { test, expect } from "@playwright/test";\ntest("x", async () => {});\n' > "$D/tests/shop/a.spec.ts"
+printf 'import {\n  expect,\n  test as setup,\n} from "@playwright/test";\n' > "$D/tests/app.setup.ts"
+printf 'import { test } from "../../fixtures/test";\nimport { type Page, expect } from "@playwright/test";\nimport type { TestInfo } from "@playwright/test";\n// import { test } from "@playwright/test";\n' > "$D/tests/shop/ok.spec.ts"
+run_doctor "$D"
+dr_has "specs and setup files that bypass the barrel are named" "import test from @playwright/test, not the fixtures/test.ts barrel: tests/app.setup.ts tests/shop/a.spec.ts "
+dr_lacks "  a type or expect import is not one" "tests/shop/ok.spec.ts,"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi

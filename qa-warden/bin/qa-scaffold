@@ -32,6 +32,9 @@ TEMPLATES="$PLUGIN_ROOT/templates"
 [ -f "$PLUGIN_ROOT/lib/gitignore.sh" ] || { echo "[qa-scaffold] plugin library missing at $PLUGIN_ROOT/lib/gitignore.sh — reinstall the plugin" >&2; exit 1; }
 # shellcheck source=qa-warden/lib/gitignore.sh
 . "$PLUGIN_ROOT/lib/gitignore.sh"
+[ -f "$PLUGIN_ROOT/lib/barrel.sh" ] || { echo "[qa-scaffold] plugin library missing at $PLUGIN_ROOT/lib/barrel.sh — reinstall the plugin" >&2; exit 1; }
+# shellcheck source=qa-warden/lib/barrel.sh
+. "$PLUGIN_ROOT/lib/barrel.sh"
 
 # --- args --------------------------------------------------------------------
 TARGET="${1:-$PWD}"
@@ -217,6 +220,16 @@ ensure_gitignored() {
   return 0
 }
 
+# --- the barrel's production guard ----------------------------------------------
+# fixtures/test.ts is the user's after init, so an older one keeps importing `test` straight from
+# @playwright/test and a run under another config has no guard. Say which line to change; never
+# edit it. lib/barrel.sh is what doctor Check 8c asks too.
+check_barrel_guard() {
+  [ -f "$TARGET/fixtures/test.ts" ] || return 0
+  barrel_has_guard "$TARGET" && return 0
+  attention "fixtures/test.ts does not build on the production guard, so 'npx playwright test -c <another config>' can run against production. It is your file: import base from the guard instead of from @playwright/test — import { test as base } from \"../scripts/prod-guard-fixture\";"
+}
+
 # --- --resync: force-refresh toolkit-owned substrate into an EXISTING project ---
 # The propagation fix for F-015/F-016. The normal scaffold below is skip-if-exists, and the
 # project deny-list forbids agents from repairing these files in place — so a plugin fix to
@@ -302,6 +315,7 @@ if [ "$RESYNC" = "1" ]; then
   nbak=$(find "$TARGET" -name '*.qa-bak' -not -path '*/node_modules/*' 2>/dev/null | wc -l | tr -d ' ')
   echo "[qa-scaffold] resync done — $changed file(s) refreshed."
   [ "${nbak:-0}" -gt 0 ] && echo "[qa-scaffold] $nbak .qa-bak backup(s) present — review, then sweep: find . -name '*.qa-bak' -not -path './node_modules/*' -delete"
+  check_barrel_guard
   print_attention
   exit 0
 fi
@@ -346,6 +360,7 @@ if [ -n "$COPY_ERRS" ]; then
   exit 1
 fi
 chmod +x "$TARGET"/scripts/*.sh 2>/dev/null || true
+check_barrel_guard
 
 # --- runtime dirs the subagents write into -----------------------------------
 # SINGLE-SOURCED in templates/scripts/runtime-dirs.txt, which scripts/init.sh (the plugin-free

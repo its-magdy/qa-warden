@@ -88,6 +88,7 @@
       "Edit(package.json)",
       "Edit(package-lock.json)",
       "Edit(scripts/prod-guard.ts)",
+      "Edit(scripts/prod-guard-fixture.ts)",
       "Edit(scripts/prod-guard.sh)",
       "Edit(scripts/prod-guard-core.mjs)",
       "Edit(scripts/doctor.sh)",

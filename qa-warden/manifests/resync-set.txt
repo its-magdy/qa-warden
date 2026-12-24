@@ -24,7 +24,9 @@
 #   gitignore            — user-editable once stamped. init and --resync append the rules of
 #                          manifests/gitignore-rules.txt it does not already cover (credentials,
 #                          login state, run output, .qa-bak backups) and change nothing else in it
-#   fixtures/test.ts     — users wire their own fixtures
+#   fixtures/test.ts     — users wire their own fixtures. An older one does not build on
+#                          scripts/prod-guard-fixture.ts; init, --resync and doctor Check 8c name
+#                          the import to change
 #   page-objects/README.md — user-authored notes land here
 #
 # Blank lines and `#` comments are ignored; blanks around a row and `./` segments in it are too.
@@ -63,6 +65,7 @@ tsconfig.json                             deny
 scripts/prod-guard.sh                     deny
 scripts/prod-guard.ts                     deny
 scripts/prod-guard-core.mjs               deny
+scripts/prod-guard-fixture.ts             deny
 scripts/resolve-spec-path.sh              deny
 scripts/spec-links.sh                     deny
 scripts/post-run-checks.sh                deny

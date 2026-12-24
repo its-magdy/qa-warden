@@ -32,7 +32,7 @@ how a command whose target comes from its arguments rather than `.env`
 browser opens. Neither layer decides anything itself: both take the verdict from
 `prod-guard-core.mjs` (below). The shell guard runs it with `node` once per call and
 **refuses** when there is no `node` on PATH ("Node ≥22 required") or the core is
-missing (run `/qa-warden:init --resync`). All three files are deny-listed from agent
+missing (run `/qa-warden:init --resync`). All the `prod-guard*` files are deny-listed from agent
 edits in `.claude/settings.json`.
 
 ## `prod-guard.ts` — enforced globalSetup prod-guard (layer 2 of 2)
@@ -40,6 +40,17 @@ edits in `.claude/settings.json`.
 Wired as `globalSetup` in `playwright.config.ts`; imports `prod-guard-core.mjs` and
 throws on its refusal. Protects even a bare `npx playwright test` that never ran the
 shell guard.
+
+## `prod-guard-fixture.ts` — the same guard, carried by the specs
+
+`globalSetup` belongs to one config, so `npx playwright test -c other.config.ts` never ran it.
+`fixtures/test.ts` builds its `test` on this file, so every spec that imports the barrel is
+screened under any config: in a worker the import refuses an unsafe env before the spec loads, and
+a `baseURL` hardcoded in the config ends the worker before its first hook. `--list`
+and `tsc` are not affected. A project stamped earlier owns its `fixtures/test.ts`: change its
+`import { test as base } from "@playwright/test"` to `from "../scripts/prod-guard-fixture"`
+(doctor Check 8c names it). Not covered: a spec that imports `test` from `@playwright/test`
+directly, a URL a spec writes out itself, and a config's own `globalSetup` or `webServer`.
 
 ## `prod-guard-core.mjs` — the one prod-guard verdict
 
