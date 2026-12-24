@@ -54,9 +54,13 @@ substrate) that a plugin cannot carry on its own.
    `exists (skipped)`, and whether `git init` / `npm install` / browser install
    ran.
 
+   If it ends with `STOPPED` or `unknown argument`, nothing was changed. Relay the message, with both
+   ways forward when it gives two, and let the user choose. Do not edit `package.json`, run the
+   printed command or retry with other arguments yourself.
+
    If it prints an `ATTENTION` block, relay every line of it: each one is something the
    script found but may not change itself (an `.env` already tracked by git, a permission
-   rule only the user may delete, a `fixtures/test.ts` without the production guard, a changed
+   rule only the user may delete, a `fixtures/test.ts` or a Playwright config of the project's own without the production guard, a changed
    Playwright version whose browser still has to be installed with `npx playwright install chromium`).
 
 3. Summarize for the user what was stamped, then relay the script's `Next:`

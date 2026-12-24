@@ -2,7 +2,10 @@
 # qa-scaffold — stamp the QA runtime substrate into a target project.
 #
 # Invoked by the /qa-warden:init plugin command:
-#     "${CLAUDE_PLUGIN_ROOT}/bin/qa-scaffold" "${CLAUDE_PROJECT_DIR}" [--no-install]
+#     "${CLAUDE_PLUGIN_ROOT}/bin/qa-scaffold" "${CLAUDE_PROJECT_DIR}" [--no-install] [--resync]
+#
+# Exit 0 = done; 1 = failed, or stopped because this project needs a change only the user can make;
+# 2 = an argument it does not know. Nothing is written on 2, nor for a package.json init cannot use.
 #
 # Idempotent and non-destructive: every file is created only if missing.
 # Existing files (.env, a customized CLAUDE.md, etc.) are left untouched — with TWO
@@ -41,13 +44,22 @@ PINNED_JSON="$PLUGIN_ROOT/lib/pinned-json.mjs"
 [ -f "$PINNED_JSON" ] || { echo "[qa-scaffold] plugin library missing at $PINNED_JSON — reinstall the plugin" >&2; exit 1; }
 
 # --- args --------------------------------------------------------------------
-TARGET="${1:-$PWD}"
 NO_INSTALL=0
 RESYNC=0
+bad_args() {
+  echo "[qa-scaffold] $1. Nothing was changed." >&2
+  echo "usage: /qa-warden:init [--no-install] [--resync]" >&2
+  exit 2
+}
+# An option in the directory's place: it would only read as "target dir not found".
+case "${1:-}" in -*) bad_args "the project directory comes first, got '$1'" ;; esac
+TARGET="${1:-$PWD}"
 for arg in "${@:2}"; do
   case "$arg" in
     --no-install) NO_INSTALL=1 ;;
     --resync)     RESYNC=1 ;;
+    # A mistyped --resync used to run a plain init and print "done".
+    *) bad_args "unknown argument '$arg'" ;;
   esac
 done
 # Use $TARGET (not $1) in the diagnostic: with zero args $1 is UNSET and `set -u`
@@ -398,6 +410,48 @@ copy_file() {  # copy_file <src-rel> <dst-rel>
 
 echo "[qa-scaffold] target: $TARGET"
 
+# --- can this project run the substrate at all? -------------------------------
+# Asked before anything is written. An existing package.json is never replaced, so without the
+# toolkit's packages in it `npm install` installs none of them, and the npx calls below then download
+# the newest Playwright instead of the pinned one and fail. Same answer with --no-install: the files
+# would be stamped into a project that cannot run them.
+if [ -e "$TARGET/package.json" ]; then
+  if ! command -v node >/dev/null 2>&1; then
+    attention "node is not on PATH, so package.json was not checked for the packages QA Warden needs. Install Node >=22 and re-run /qa-warden:init."
+  else
+    missing=$(node "$PINNED_JSON" missing "$TEMPLATES" "$TARGET"); rc=$?
+    if [ "$rc" -ne 0 ]; then
+      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. %s\n" "${missing:-package.json could not be checked (see the error above)}. Fix it, then re-run /qa-warden:init." >&2
+      exit 1
+    elif [ -n "$missing" ]; then
+      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This project's package.json does not have the packages QA Warden runs on (@playwright/test, @playwright/cli, dotenv), and init does not edit it. Either:\n" >&2
+      printf '  - keep the QA suite apart (recommended): make a new folder for it, e.g. qa/, open Claude Code there and run /qa-warden:init\n' >&2
+      printf '  - or add them to this project, then re-run /qa-warden:init:\n      %s\n' "$missing" >&2
+      exit 1
+    fi
+  fi
+fi
+
+# --- a Playwright config of the project's own ----------------------------------
+# It is kept, so say what that costs: globalSetup in the shipped config is what loads the enforced
+# production guard. Looked at before the copy below puts a playwright.config.ts there.
+check_own_config() {
+  local config="$TARGET/playwright.config.ts" other
+  if [ -e "$config" ]; then
+    # The option's value, a string or an array; ts_flat (lib/barrel.sh) drops the comments.
+    ts_flat "$config" | grep -qE 'globalSetup[[:space:]]*:[[:space:]]*(\[[^]]*|[^,]*)prod-guard' && return 0
+    attention "playwright.config.ts is your own and does not load the production guard: 'npx playwright test' with it can run against production. Add globalSetup: './scripts/prod-guard.ts' to it (as an array beside a globalSetup you already have). QA Warden also needs the projects and reporters of the shipped config; /qa-warden:init --resync replaces yours with it and keeps a .qa-bak copy."
+    return 0
+  fi
+  # Playwright takes the first of these it finds, and .ts is ahead of them all.
+  for other in js mts mjs cts cjs; do
+    [ -e "$TARGET/playwright.config.$other" ] || continue
+    attention "this project has a playwright.config.$other, and init added playwright.config.ts, which Playwright picks first: 'npx playwright test' now runs the QA Warden config. For your own tests use: npx playwright test -c playwright.config.$other — that config does not load the production guard."
+    return 0
+  done
+}
+check_own_config
+
 # --- copy every template file (skip-if-exists) --------------------------------
 # templates/ IS the manifest: every file under it ships verbatim, so adding a
 # template needs no matching line here (a hand-enumerated list silently strands
@@ -445,7 +499,23 @@ fi
 
 # --- git init (optional convenience; the serial generator does not require it) ---
 # Before the ignore rules and .env below: which rules are missing is a question for git.
-if [ ! -d "$TARGET/.git" ]; then
+# A folder inside a repository gets none of its own: the outer repo's `git add -A` then fails on it
+# ("does not have a commit checked out"). Asked of git, and of the filesystem for a repository git is
+# there but cannot read (another owner, a git that does not run), where `git init` would nest one too.
+outer_git() {
+  local d=$TARGET
+  git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1 && return 0
+  while [ -n "$d" ]; do
+    [ -e "$d/.git" ] && return 0
+    d=${d%/*}
+  done
+  return 1
+}
+if [ -e "$TARGET/.git" ]; then
+  skipped ".git"
+elif outer_git; then
+  info "this folder is inside a git repository; no new one was created"
+else
   # `set -uo pipefail` has no `-e`, so a failed `git init` (git absent) would
   # short-circuit the `&&` SILENTLY and still print the green done-banner (F-016).
   # Add an explicit else-breadcrumb so a missing git is visible, not swallowed.
@@ -454,8 +524,6 @@ if [ ! -d "$TARGET/.git" ]; then
   else
     info "git not available (or git init failed); skipped — the serial generator does not require git"
   fi
-else
-  skipped ".git"
 fi
 
 # --- ignore rules, before there is a .env to leak ------------------------------

@@ -12,6 +12,9 @@
 //        stdout "<old> <new>" when repairing the project changes its Playwright version, else nothing
 //   node pinned-json.mjs unlocked <templates-dir> <project-dir>
 //        stdout the dependencies package.json declares and package-lock.json has no entry for
+//   node pinned-json.mjs missing <templates-dir> <project-dir>
+//        before the first init of a project with its own package.json: stdout one npm command that adds
+//        the toolkit packages it lacks, else nothing; 4 package.json cannot be read, stdout says why
 // Any other exit code is a crash. It never writes a file. Plugin-only; no dependencies.
 //
 // package.json — every leaf of the template is pinned, except the project's identity (IDENTITY).
@@ -263,6 +266,18 @@ function main() {
     // Peers are left out: an optional one is legitimately absent.
     const names = SECTIONS.filter((s) => s !== "peerDependencies").flatMap((s) => Object.keys(pkg?.[s] ?? {}));
     return finish(0, names.filter((name) => !lock?.packages?.[`node_modules/${name}`]).join(", "));
+  }
+
+  if (cmd === "missing") {
+    if (!pkg) return finish(4, "package.json is not valid JSON");
+    const declares = (name) => SECTIONS.some((s) => has(pkg[s], name));
+    // What init itself runs. Without them npx downloads whatever version is newest.
+    if (["@playwright/test", "@playwright/cli", "dotenv"].every(declares)) return finish(0);
+    const wanted = [
+      ...Object.entries(templatePkg.devDependencies).filter(([name]) => !declares(name)).map(([k, v]) => `devDependencies.${k}=${v}`),
+      ...Object.entries(templatePkg.overrides).filter(([name]) => !has(pkg.overrides, name)).map(([k, v]) => `overrides.${k}=${v}`),
+    ];
+    return finish(0, `npm pkg set ${wanted.map((w) => `"${w}"`).join(" ")}`);
   }
 
   if (!["diff", "merge"].includes(cmd) || !["package.json", "package-lock.json"].includes(rel)) {
