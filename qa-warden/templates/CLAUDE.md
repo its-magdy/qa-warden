@@ -50,6 +50,7 @@ Safety: never bypass MFA on a live IdP; minted state is gitignored and treated a
 
 - Primary discovery is through the browser: Playwright MCP (`browser_*`) or `@playwright/cli` (`npx playwright-cli open/goto/click/snapshot` — always the `npx` form; the CLI is a local devDependency, not on PATH). This is where **locators** come from — always the live AX tree, never a selector copied from source or a doc.
 - You **may** read the product source (e.g. a sibling repo) to confirm a route, field name, or API contract when the observable app is ambiguous. Prefer the spec declaring it explicitly; use source as a tiebreaker, not the default input.
+- **Discovery is read-only in the app too.** Outside a test run, never submit, create, change, cancel, delete, send or pay without the user's yes for that step; signing in is fine. Nobody to ask: skip it and list it as not explored.
 - **Writes stay in this QA repo.** The `Edit(...)` allow rules in `.claude/settings.json` (they govern the Write tool too) permit only `tests/`, `specs/`, `steps/`, `bugs/`, `artifacts/`, `reports/`, `fixtures/`, `page-objects/` — never product source, config, or out-of-repo paths.
 
 ## File layout

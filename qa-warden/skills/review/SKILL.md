@@ -165,7 +165,7 @@ serializing it behind two live browser scans wastes the whole audit's wall-clock
    find live in the *error* state. So, for the target page's **documented failure/error states**
    (read the paired `specs/**` oracles + `_context/<area>.md` for the states that matter — e.g.
    the invalid-login error alert), drive the state via `playwright-cli` (fill an invalid value,
-   submit, confirm the error surface is present) and re-run the `axe-a11y` scan **scoped to that
+   submit, confirm the error surface is present; if the app might accept the submit and create or change something, ask the user first, and skip that state when nobody can answer) and re-run the `axe-a11y` scan **scoped to that
    state** before moving on. Record violations per state (default / error / …). If a state cannot
    be reached non-destructively, say so — do not silently scan only the default and call it clean.
 3. Invoke the `visual-regression` skill; capture a baseline screenshot or diff.
