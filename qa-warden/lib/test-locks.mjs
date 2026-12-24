@@ -26,7 +26,7 @@ function lockKeys(source, code) {
 function detailObjects(code) {
   // A test function by name, as the assertion hook reads it (hooks/assertion-scan.awk): test, or a
   // project's own adminTest; else a name this file gives one.
-  const own = new Set(['it', 'setup']);
+  const own = new Set(['it', 'setup', 'describe']);
   for (const m of code.matchAll(/[tT]est\s+as\s+([\w$]+)|(?<![\w$.])([\w$]+)\s*=\s*(?:[\w$.]+\.extend|mergeTests)\b/g)) own.add(m[1] ?? m[2]);
   const objects = new Set();
   /** Adds the object at <start>, or the one the constant named there holds, and any it spreads. */

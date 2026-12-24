@@ -420,16 +420,13 @@ if [ -e "$TARGET/package.json" ]; then
     attention "node is not on PATH, so package.json was not checked for the packages QA Warden needs. Install Node >=22 and re-run /qa-warden:init."
   else
     missing=$(node "$PINNED_JSON" missing "$TEMPLATES" "$TARGET"); rc=$?
-    if [ "$rc" -eq 3 ]; then
-      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This project's package.json lacks packages QA Warden runs on, and they cannot be added beside what it has: %s. Make a new folder for the QA suite, e.g. qa/, open Claude Code there and run /qa-warden:init\n" "$missing" >&2
-      exit 1
-    elif [ "$rc" -ne 0 ]; then
+    if [ "$rc" -ne 0 ]; then
       printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. %s\n" "${missing:-package.json could not be checked (see the error above)}. Fix it, then re-run /qa-warden:init." >&2
       exit 1
     elif [ -n "$missing" ]; then
-      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This project's package.json does not have the packages QA Warden runs on (@playwright/test, @playwright/cli, dotenv), and init does not edit it. Either:\n" >&2
-      printf '  - keep the QA suite apart (recommended): make a new folder for it, e.g. qa/, open Claude Code there and run /qa-warden:init\n' >&2
-      printf '  - or add them to this project, then re-run /qa-warden:init:\n      %s\n' "$missing" >&2
+      # Only the folder is offered. Adding our packages here would mix our versions, overrides and module
+      # type with the project's own, and a later --resync would restore ours over them.
+      printf "${RED}[qa-scaffold] STOPPED${NC} — nothing was changed. This folder has its own package.json, without packages QA Warden runs on (%s), and init does not edit it. Keep the QA suite apart: make a new folder for it, e.g. qa/, open Claude Code there and run /qa-warden:init\n" "$missing" >&2
       exit 1
     fi
   fi

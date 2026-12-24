@@ -99,7 +99,10 @@ export function constant(code, name) {
   return m ? m.index + m[0].length : undefined;
 }
 
-/** The text of every quoted string in <from, to). */
+/** The text of every quoted string in <from, to). A template with a `${}` is computed, so left out. */
 export function strings(source, code, from, to) {
-  return [...code.slice(from, to).matchAll(/(['"`])[ \n]*\1/g)].map((m) => source.slice(from + m.index + 1, from + m.index + m[0].length - 1));
+  return [...code.slice(from, to).matchAll(/(['"`])[ \n]*\1/g)]
+    .map((m) => source.slice(from + m.index, from + m.index + m[0].length))
+    .filter((s) => !(s[0] === '`' && s.includes('${')))
+    .map((s) => s.slice(1, -1));
 }

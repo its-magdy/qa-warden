@@ -41,9 +41,6 @@
 // Toolkit-owned and edit-denied (.claude/settings.json); /qa-warden:init --resync refreshes it and
 // /qa-warden:doctor Check 8 compares it with the plugin's copy.
 
-import { realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
 export const TARGET_NAME_RE = /^(BASE_URL[A-Z0-9_]*|API_URL|[A-Z0-9_]*_API_URL)$/;
 export const PROD_RE = /(^|[.-])(prod|production)\d*($|[.-])/i;
 export const PLACEHOLDER_VALUE_RE = /changeme|[<>]/i;
@@ -137,7 +134,7 @@ export function nonProdHosts(list) {
   const invalid = [];
   // Split on commas only: `a, b` is an invalid entry here because it is one for the shell layer, which
   // sources .env and would run `b` as a command.
-  const entries = (list ?? '').split(',').filter(Boolean);
+  const entries = (list ?? '').replace(/\r$/, '').split(',').filter(Boolean);
   entries.forEach((entry, i) => {
     // The same parser the screened URLs go through, so case and IDN forms compare equal. It accepts
     // more than a host (`*.acme.com`, `a@b`, `host/path`), so the entry's own shape is tested first.
@@ -246,17 +243,9 @@ function cli(argv) {
   return 2;
 }
 
-// Run the CLI only when this file is the entry point, never on import from prod-guard.ts.
-// Compared as real paths: Node resolves the entry module through symlinks (macOS /var is
-// /private/var), argv[1] does not.
-function isEntryPoint() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-if (isEntryPoint()) {
+// Run the CLI only when this file is the entry point, never on import from prod-guard.ts. By name, not
+// `import.meta.url`: in a project that is not `"type": "module"` Playwright compiles this file to
+// CommonJS, where `import.meta` is a syntax error and no test could start.
+if (/(^|[\\/])prod-guard-core\.mjs$/.test(process.argv[1] ?? '')) {
   process.exitCode = cli(process.argv.slice(2));
 }

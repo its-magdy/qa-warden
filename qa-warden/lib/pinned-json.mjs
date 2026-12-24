@@ -13,9 +13,7 @@
 //   node pinned-json.mjs unlocked <templates-dir> <project-dir>
 //        stdout the dependencies package.json declares and package-lock.json has no entry for
 //   node pinned-json.mjs missing <templates-dir> <project-dir>
-//        before the first init of a project with its own package.json: stdout one npm command that adds
-//        the toolkit packages it lacks, else nothing; 3 when the project's own versions rule that out,
-//        stdout names them; 4 package.json cannot be read, stdout says why
+//        stdout the packages init itself runs that package.json does not declare; 4 it cannot be read
 // Any other exit code is a crash. It never writes a file. Plugin-only; no dependencies.
 //
 // package.json — every leaf of the template is pinned, except the project's identity (IDENTITY).
@@ -271,25 +269,9 @@ function main() {
 
   if (cmd === "missing") {
     if (!pkg) return finish(4, "package.json is not valid JSON");
-    const declares = (name) => SECTIONS.some((s) => has(pkg[s], name));
-    // What init itself runs. Without them npx downloads whatever version is newest.
-    if (["@playwright/test", "@playwright/cli", "dotenv"].every(declares)) return finish(0);
-    // Adding ours beside these would break the project: npm refuses an override that differs from a
-    // direct dependency (EOVERRIDE), a runner on another version skews from the forced core, and
-    // zod-fixture throws on zod 4 (doctor Checks 7b and 8b).
-    const exact = { ...templatePkg.overrides, "@playwright/test": templatePkg.devDependencies["@playwright/test"] };
-    const conflicts = Object.entries(exact).flatMap(([name, version]) =>
-      [...SECTIONS.map((s) => pkg[s]?.[name]), pkg.overrides?.[name]]
-        .filter((theirs) => theirs !== undefined && theirs !== version)
-        .map((theirs) => `${name} is ${JSON.stringify(theirs)}, QA Warden needs ${version}`));
-    const zod = SECTIONS.map((s) => pkg[s]?.zod).find((v) => v !== undefined);
-    if (zod !== undefined && !/^[~^]?3\./.test(zod)) conflicts.push(`zod is ${JSON.stringify(zod)}, QA Warden needs ${templatePkg.devDependencies.zod}`);
-    if (conflicts.length) return finish(3, conflicts.join("; "));
-    const wanted = [
-      ...Object.entries(templatePkg.devDependencies).filter(([name]) => !declares(name)).map(([k, v]) => `devDependencies.${k}=${v}`),
-      ...Object.entries(templatePkg.overrides).filter(([name]) => !has(pkg.overrides, name)).map(([k, v]) => `overrides.${k}=${v}`),
-    ];
-    return finish(0, `npm pkg set ${wanted.map((w) => `"${w}"`).join(" ")}`);
+    // Without them npx downloads whatever version is newest.
+    const needed = ["@playwright/test", "@playwright/cli", "dotenv"];
+    return finish(0, needed.filter((name) => !SECTIONS.some((s) => has(pkg[s], name))).join(", "));
   }
 
   if (!["diff", "merge"].includes(cmd) || !["package.json", "package-lock.json"].includes(rel)) {

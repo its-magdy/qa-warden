@@ -326,7 +326,7 @@ Why it matters: a 2026 study of autonomous test repair documented "assertion wea
 | Symptom | Cause and fix |
 |---|---|
 | The prod-guard refuses to run: `BASE_URL_APP` is a placeholder | It still holds `CHANGEME` or an `example.com` host. Set it in `.env` to your staging or local URL. |
-| The prod-guard says a host `looks like production` | The host contains a `prod` or `production` label. Point `BASE_URL_*` at staging or QA. Set `QA_ALLOW_PROD=1` only if you are certain the target is safe: the suite mutates data. |
+| The prod-guard says a host `looks like production` | The host contains a `prod` or `production` label. Point `BASE_URL_*` at staging or QA. If only the name looks like production (`pre-prod.acme.com`), list that exact host in `QA_NON_PROD_HOSTS` in `.env`. Set `QA_ALLOW_PROD=1` only if you are certain the target is safe: the suite mutates data. |
 | `/qa-warden:doctor` reports `❌ jq not installed` | Install `jq` and re-run `/qa-warden:init`. The re-run merges the rules left in `.claude/settings.qa-suggested.json` and deletes that file. |
 | `/qa-warden:intake` asks you to run `explore` first | Intake needs `specs/_context/<site>/<area>.md`, and a bare `/qa-warden:explore` writes only `app.context.md`. Run `/qa-warden:explore mode=area site=<id> area=<area>`, then intake again. |
 | `/qa-warden:doctor` reports `substrate drift` after a plugin update | A template changed and the project's stamped copy is older. Run `/qa-warden:init --resync`; changed files are backed up to `<file>.qa-bak`. |

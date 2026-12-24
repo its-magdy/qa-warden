@@ -6,7 +6,8 @@
 //        exit 0  its globalSetup names scripts/prod-guard; exit 1  it does not, as far as can be read
 //
 // The value may be a string, an array of them, or a constant of the same file. A config that takes its
-// globalSetup from another file reads as "does not": a needless warning, never a missing one.
+// globalSetup from another file reads as "does not", a needless warning. It does not
+// evaluate the config, so a globalSetup set under a condition counts.
 import { readFileSync } from 'node:fs';
 import { constant, items, mask, strings } from './ts-scan.mjs';
 
