@@ -523,16 +523,17 @@ fi
 #     `npx playwright test -c other.config.ts` never runs it; scripts/prod-guard-fixture.ts screens
 #     every spec that imports the fixtures/test.ts barrel instead. The barrel is the user's after
 #     init, so --resync delivers the fixture file (Check 9 reports it missing) but not the import.
-#     Two ⚠️: a barrel that does not build on it, and specs that take `test` from @playwright/test.
+#     Two ⚠️: a barrel that does not build on it, and specs or fixture files that take `test` from
+#     @playwright/test. Both are read off import lines (lib/barrel.sh), not resolved.
 BARREL_LIB="$(dirname "${BASH_SOURCE[0]}")/../../../lib/barrel.sh"
 if [ -f "$BARREL_LIB" ]; then
   # shellcheck source=qa-warden/lib/barrel.sh
   . "$BARREL_LIB"
   if [ -f fixtures/test.ts ] && ! barrel_has_guard .; then
-    echo "⚠️  fixtures/test.ts does not build on scripts/prod-guard-fixture.ts — a run with another config (npx playwright test -c <file>) is not screened and can reach production. It is your file, so --resync does not edit it: run /qa-warden:init --resync if scripts/prod-guard-fixture.ts is missing, then change the barrel's import to: import { test as base } from \"../scripts/prod-guard-fixture\";"; warn=$((warn+1))
+    echo "⚠️  fixtures/test.ts does not build on scripts/prod-guard-fixture.ts — a run with another config (npx playwright test -c <file>) is not screened and can reach production. It is your file, so --resync does not edit it: run /qa-warden:init --resync first, then replace its import of test and expect from \"@playwright/test\" with these two, and keep the rest: import { expect } from \"@playwright/test\"; import { test as base } from \"../scripts/prod-guard-fixture\";"; warn=$((warn+1))
   fi
   around=$(specs_around_barrel . | tr '\n' ' ')
-  [ -n "$around" ] && { echo "⚠️  import test from @playwright/test, not the fixtures/test.ts barrel: ${around}— only playwright.config.ts's own guard covers them, a run with another config does not. Import { test, expect } from the barrel"; warn=$((warn+1)); }
+  [ -n "$around" ] && { echo "⚠️  import test from @playwright/test, not the fixtures/test.ts barrel: ${around}— only playwright.config.ts's own guard covers them, a run with another config does not. In a spec, import { test, expect } from the barrel; in a fixture file, import { test as base } from scripts/prod-guard-fixture"; warn=$((warn+1)); }
 fi
 # 8b. Playwright FOUR-SITE PAIRED-BUMP lockstep. package.json's own `overrides_comment` mandates
 #     four sites move together — `@playwright/test`, `overrides.playwright`,
@@ -857,12 +858,15 @@ if [ -f .claude/settings.json ]; then
   while IFS= read -r retired; do
     [ -z "$retired" ] && continue
     grep -qF "\"$retired\"" .claude/settings.json 2>/dev/null || continue
+    # This one was only ever an ALLOW rule; a user who denies the same string is right to keep it.
+    if [ "$retired" = "Bash(bash scripts/retire-delete.sh*)" ] \
+       && jq -e --arg r "$retired" '.permissions.allow | index($r) | not' .claude/settings.json >/dev/null 2>&1; then continue; fi
     case "$retired" in
       "Bash(sed "*) why="It over-blocks ordinary sed (the deny cannot be interactively approved); the replacements are \"Bash(sed *e'*)\" and \"Bash(sed *e\\\"*)\"." ;;
       "Bash(printenv)") why="It auto-approves a BARE printenv — a full dump of every .env secret loaded into that shell (QA_ADMIN_PASSWORD, QA_TOTP_SECRET, QA_CLIENT_CERT_PASSPHRASE) into the transcript — and nothing in the toolkit uses it." ;;
       "Bash(printenv *)") why="It auto-approves printenv of any named variable(s) without a prompt, so 'printenv QA_ADMIN_PASSWORD' puts that secret into the transcript — and nothing in the toolkit uses it: agents resolve base URLs with 'bash scripts/prod-guard.sh --list-targets'." ;;
       "Bash(CLAUDE_PLUGIN_ROOT=* bash scripts/doctor.sh*)") why="Its first * matches any text, spaces included, so it also auto-approves 'CLAUDE_PLUGIN_ROOT=x CLAUDE_CONFIG_DIR=artifacts/x bash scripts/doctor.sh' (the launcher reads CLAUDE_CONFIG_DIR, so an agent-written install record under artifacts/ names the doctor it runs) and 'CLAUDE_PLUGIN_ROOT=x bash -c <any command> bash scripts/doctor.sh' — and nothing calls it any more: /qa-warden:doctor runs the plugin's own doctor." ;;
-      "Bash(bash scripts/retire-delete.sh*)") why="It lets any agent delete any spec, test or bug file without asking, although /qa-warden:retire is a command only you can start. That skill now pre-approves the script for its own run, and the settings allow it for throwaway tests/probe.* specs only, so nothing needs this rule." ;;
+      "Bash(bash scripts/retire-delete.sh*)") why="It lets any agent delete any spec, test or bug file without asking, although /qa-warden:retire is a command only you can start. That skill now pre-approves the script for its own run, and the settings allow it with --probe only (untracked tests/probe.*.spec.ts files), so nothing needs this rule." ;;
       *) why="It was retracted from the shipped template." ;;
     esac
     echo "⚠️  retired permission rule still in .claude/settings.json: \"$retired\" — the scaffold's jq merge is additive (union) and never removes a rule, so this must be deleted BY HAND. $why"

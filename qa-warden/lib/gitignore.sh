@@ -15,8 +15,9 @@ gitignore_state() {
   command -v git >/dev/null 2>&1 && git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || { echo nogit; return 0; }
   if git -C "$1" -c core.excludesFile=/dev/null check-ignore -q --no-index -- "$2" 2>/dev/null; then
     # .gitignore files outrank info/exclude, so a match credited to info/exclude has no .gitignore rule.
-    src=$(git -C "$1" -c core.excludesFile=/dev/null check-ignore -v --no-index -- "$2" 2>/dev/null)
-    case "${src%%:*}" in
+    # -z: the source is the first NUL-ended field, whatever characters its path has.
+    IFS= read -r -d '' src < <(printf '%s\0' "$2" | git -C "$1" -c core.excludesFile=/dev/null check-ignore -z -v --no-index --stdin 2>/dev/null)
+    case "$src" in
       */info/exclude) echo local ;;
       *) echo shared ;;
     esac

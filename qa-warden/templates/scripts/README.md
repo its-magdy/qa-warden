@@ -50,7 +50,9 @@ a `baseURL` hardcoded in the config ends the worker before its first hook. `--li
 and `tsc` are not affected. A project stamped earlier owns its `fixtures/test.ts`: change its
 `import { test as base } from "@playwright/test"` to `from "../scripts/prod-guard-fixture"`
 (doctor Check 8c names it). Not covered: a spec that imports `test` from `@playwright/test`
-directly, a URL a spec writes out itself, and a config's own `globalSetup` or `webServer`.
+directly, a URL a spec writes out itself, and a config's own `globalSetup` or `webServer`. A fixture
+file must build on it too: `mergeTests()` can set up an automatic fixture from a file that does not
+before the hardcoded-`baseURL` check. Doctor names both kinds of file.
 
 ## `prod-guard-core.mjs` — the one prod-guard verdict
 
@@ -180,8 +182,8 @@ file list (`resync-set.txt`, in the plugin's `manifests/`).
 
 The only path by which `/qa-warden:retire` removes a spec/test pair, so deletion is
 scoped and auditable rather than an open-ended `rm` in an agent's hands. Only that skill
-pre-approves it; the project settings allow it for throwaway `tests/probe.*` specs, and any other
-call prompts.
+pre-approves it. The project settings allow the `--probe` form, which deletes nothing but a
+`tests/probe.<slug>.spec.ts` that git does not track; any other call prompts.
 It refuses (exit 2) a path whose directory, once every symlink is resolved, leaves the
 project or the retire-able dirs, so `tests -> /tmp/outside` cannot turn into a delete
 outside the repo, and a path with a newline or other control character. It is not

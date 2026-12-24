@@ -97,7 +97,8 @@
 #                      the missing rules of manifests/gitignore-rules.txt appended on init and
 #                      --resync, once, with its own bytes unchanged, before .env exists; a tracked
 #                      .env is reported by init and is a ❌ in doctor Check 6b
-#  16. retire-delete  the settings template pre-approves the delete script for tests/probe.* only, the
+#  16. retire-delete  the settings template pre-approves the delete script with --probe only (untracked
+#                      tests/probe.*.spec.ts, enforced by the script), the
 #      permission      retire skill for its own turn; a project with the old project-wide rule keeps it
 #                      and is told by init, --resync and doctor Check 9c; qa-selfcheck 9f arm 5
 #  17. guard fixture  scripts/prod-guard-fixture.ts under a stub @playwright/test: refuses at import in
@@ -2857,6 +2858,12 @@ git -C "$D" init -q; printf '.env\n' >> "$D/.git/info/exclude"
 stamp "$D"
 check_eq ".env in .git/info/exclude only: the rule still goes into .gitignore" "1" "$(grep -cxF '.env' "$D/.gitignore")"
 
+new_dir; D=$DIR
+printf 'node_modules\n' > "$D/.gitignore"
+git init -q --separate-git-dir "$D/local:metadata" "$D"; printf '.env\n' >> "$D/local:metadata/info/exclude"
+stamp "$D" --resync
+check_eq "  also when the git dir's path has a colon in it" "1" "$(grep -cxF '.env' "$D/.gitignore")"
+
 echo "  -- a project nested inside another repo"
 new_dir; OUTER=$DIR
 git -C "$OUTER" init -q; printf 'node_modules\n' > "$OUTER/.gitignore"
@@ -2879,6 +2886,27 @@ stamp "$D"
 check_eq "a symlinked .gitignore (git ignores those): init stops" "1" "$RC"
 check "  before it creates .env" test ! -e "$D/.env"
 check_eq "  and does not write through the link" "node_modules" "$(cat "$ELSEWHERE")"
+new_dir; D=$DIR; new_dir; ELSEWHERE=$DIR
+ln -s "$ELSEWHERE/missing" "$D/.gitignore"
+stamp "$D"
+check_eq "a dangling .gitignore symlink: init stops" "1" "$RC"
+check "  and creates nothing at its target" test ! -e "$ELSEWHERE/missing"
+rm "$D/.gitignore"; cp "$TEMPLATES/gitignore" "$ELSEWHERE/full"; ln -s "$ELSEWHERE/full" "$D/.gitignore"
+stamp "$D"
+check_eq "a symlink to a file that has every rule: init still stops, git reads none of them" "1" "$RC"
+check "  before it creates .env" test ! -e "$D/.env"
+new_dir; D=$DIR
+ln -s "$ELSEWHERE/env" "$D/.env"
+stamp "$D"
+check "a dangling .env symlink is not written through" test ! -e "$ELSEWHERE/env"
+new_dir; D=$DIR
+printf '.env\n!/.env\n' > "$D/.gitignore"
+stamp "$D"
+check_eq "a later line un-ignores .env: init stops" "1" "$RC"
+check "  before it creates .env, naming the reason" test ! -e "$D/.env" -a -n "$(grep -F 'a later line in .gitignore un-ignores it' <<<"$OUT")"
+printf 'MINE=1\n' > "$D/.env"
+stamp "$D"
+check_eq "  with an .env of the user's own it goes on and says so" "0 MINE=1" "$RC $(cat "$D/.env")"
 new_dir; D=$DIR
 printf 'node_modules\n' > "$D/.gitignore"; printf 'SECRET=1\n' > "$D/.env"
 git -C "$D" init -q; git -C "$D" add .env
@@ -2931,7 +2959,7 @@ dr_has "a tracked auth state is a ⚠️" "⚠️  saved login state is tracked 
 
 echo "== 16. deleting a test is pre-approved for /qa-warden:retire only"
 OLD_RD='Bash(bash scripts/retire-delete.sh*)'
-PROBE_RD='Bash(bash scripts/retire-delete.sh tests/probe.*)'
+PROBE_RD='Bash(bash scripts/retire-delete.sh --probe *)'
 check "templates/settings.json does not allow the delete script on any path" \
   jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) | not' "$TEMPLATES/settings.json"
 check_eq "  only on the throwaway probe specs the generator and verifier clean up" "$PROBE_RD" \
@@ -2940,6 +2968,27 @@ rt_fm=$(awk '/^---$/{c++; next} c==1' "$here/skills/retire/SKILL.md")
 check "the retire skill pre-approves it for its own turn" \
   grep -qxF 'allowed-tools: Bash(bash scripts/retire-delete.sh *)' <<<"$rt_fm"
 check "  and stays a command only a person can start" grep -qxF 'disable-model-invocation: true' <<<"$rt_fm"
+
+echo "  -- --probe deletes a throwaway probe spec and nothing else"
+new_dir; PB=$DIR
+mkdir -p "$PB/tests/probe.d" "$PB/tests/shop"; git -C "$PB" init -q
+for f in tests/probe.a.spec.ts tests/probe.kept.spec.ts tests/shop/cart.spec.ts tests/probe.d/x.spec.ts tests/probe.notes.md; do printf 'x\n' > "$PB/$f"; done
+git -C "$PB" add tests/probe.kept.spec.ts
+# rdp <label> <expected-exit> <path that must be gone|kept> <args...>
+rdp() {
+  local label=$1 want=$2 fate=$3 rc; shift 3
+  (cd "$PB" && sh "$RD" "$@") >/dev/null 2>&1; rc=$?
+  check_eq "$label" "$want" "$rc"
+  if [ "$fate" != - ]; then check "  and the file is still there" test -f "$PB/$fate"; fi
+}
+rdp "a real spec is refused" 2 tests/shop/cart.spec.ts --probe tests/shop/cart.spec.ts
+rdp "a probe-named spec git tracks is refused" 2 tests/probe.kept.spec.ts --probe tests/probe.kept.spec.ts
+rdp "a file in a probe-named directory is refused" 2 tests/probe.d/x.spec.ts --probe tests/probe.d/x.spec.ts
+rdp "a probe-named file that is not a spec is refused" 2 tests/probe.notes.md --probe tests/probe.notes.md
+rdp "--dry-run deletes nothing" 0 tests/probe.a.spec.ts --probe --dry-run tests/probe.a.spec.ts
+rdp "an untracked probe spec is deleted" 0 - --probe tests/probe.a.spec.ts
+check "  and is gone" test ! -e "$PB/tests/probe.a.spec.ts"
+rdp "without --probe the retire skill can still delete a tracked spec" 0 - tests/probe.kept.spec.ts
 
 echo "  -- an existing project keeps the old rule and is told"
 new_dir; D=$DIR
@@ -2965,6 +3014,9 @@ jq --arg a "$OLD_RD" '.permissions.allow -= [$a]' "$D/.claude/settings.json" > "
 stamp "$D" --resync
 check "once the user removes it, --resync does not bring it back" \
   jq -e --arg a "$OLD_RD" '.permissions.allow | index($a) | not' "$D/.claude/settings.json"
+jq --arg a "$OLD_RD" '.permissions.deny += [$a]' "$D/.claude/settings.json" > "$D/s.new" && mv "$D/s.new" "$D/.claude/settings.json"
+stamp "$D"; run_doctor "$D"
+check "a user who DENIES it is not told to delete that" test "$(grep -c 'still allows' <<<"$OUT")$(grep -cF "$OLD_RD" <<<"$DR_OUT")" = "00"
 
 echo "  -- qa-selfcheck 9f arm 5 holds the template and the skill to it"
 new_dir; PC16="$DIR/qa-warden"
@@ -3043,10 +3095,18 @@ barrel=$(cksum < "$D/fixtures/test.ts"); rm "$D/scripts/prod-guard-fixture.ts"
 for mode in "" --resync; do
   # shellcheck disable=SC2086  # an empty mode is no argument
   stamp "$D" $mode
-  check "${mode:-init}: names the import to change" grep -qF 'import { test as base } from "../scripts/prod-guard-fixture"' <<<"$OUT"
+  check "${mode:-init}: gives both imports the old line becomes" \
+    grep -qF 'import { expect } from "@playwright/test"; import { test as base } from "../scripts/prod-guard-fixture";' <<<"$OUT"
   check_eq "  and leaves the user's file alone" "$barrel" "$(cksum < "$D/fixtures/test.ts")"
   check "  while the guard file arrives" cmp -s "$PGF" "$D/scripts/prod-guard-fixture.ts"
 done
+# An older prod-guard.ts has no refuseUnsafeTargets for the new file to import: editing the barrel
+# before a resync would break every spec.
+printf 'export default function globalProdGuard(): void {}\n' > "$D/scripts/prod-guard.ts"
+stamp "$D"
+check "with an older prod-guard.ts, init says to resync before the edit" grep -qF 'Run /qa-warden:init --resync first' <<<"$OUT"
+stamp "$D" --resync
+check "  and after --resync it does not" test "$(grep -c 'resync first' <<<"$OUT")" = "0"
 run_doctor "$D"
 dr_has "doctor Check 8c warns" "⚠️  fixtures/test.ts does not build on scripts/prod-guard-fixture.ts"
 mkdir -p "$D/fixtures/seed"
@@ -3057,12 +3117,21 @@ dr_lacks "a barrel that reaches the guard through a file it merges is fine" "doe
 printf 'export { test } from "../scripts/prod-guard-fixture";\nexport { expect } from "@playwright/test";\n' > "$D/fixtures/test.ts"
 run_doctor "$D"
 dr_lacks "nor is one that re-exports it" "does not build on"
+printf 'export type { Fixtures } from "./pom.fixtures";\nexport { test } from "@playwright/test";\n' > "$D/fixtures/test.ts"
+run_doctor "$D"
+dr_has "one that only takes a type from a guarded sibling is not guarded" "does not build on"
+printf 'export * from "./pom.fixtures";\n' > "$D/fixtures/test.ts"
+run_doctor "$D"
+dr_lacks "one that re-exports everything from a guarded sibling is" "does not build on"
+printf 'import { test as base } from "@playwright/test";\nexport const test = base;\n' > "$D/fixtures/seed/user.seed.ts"
+printf 'import * as pw from "@playwright/test";\npw.test("x", async () => {});\n' > "$D/tests/ns.spec.ts"
+printf 'import test, { expect } from "@playwright/test";\n' > "$D/tests/def.spec.ts"
 mkdir -p "$D/tests/shop"
 printf 'import { test, expect } from "@playwright/test";\ntest("x", async () => {});\n' > "$D/tests/shop/a.spec.ts"
 printf 'import {\n  expect,\n  test as setup,\n} from "@playwright/test";\n' > "$D/tests/app.setup.ts"
 printf 'import { test } from "../../fixtures/test";\nimport { type Page, expect } from "@playwright/test";\nimport type { TestInfo } from "@playwright/test";\n// import { test } from "@playwright/test";\n' > "$D/tests/shop/ok.spec.ts"
 run_doctor "$D"
-dr_has "specs and setup files that bypass the barrel are named" "import test from @playwright/test, not the fixtures/test.ts barrel: tests/app.setup.ts tests/shop/a.spec.ts "
+dr_has "specs, setup files and fixture files that bypass the guard are named" "import test from @playwright/test, not the fixtures/test.ts barrel: fixtures/seed/user.seed.ts tests/app.setup.ts tests/def.spec.ts tests/ns.spec.ts tests/shop/a.spec.ts "
 dr_lacks "  a type or expect import is not one" "tests/shop/ok.spec.ts,"
 
 echo "---"

@@ -75,7 +75,7 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    `find … -delete` here is **denied** and retire's execute phase silently no-ops
    (F-031). This skill's `allowed-tools` pre-approves the wrapper, so only a person who
    typed `/qa-warden:retire` gets unprompted deletes. The project settings pre-approve it
-   for throwaway `tests/probe.*` specs and nothing else. Its internal guards refuse anything outside the retire-able dirs (specs/ tests/
+   only with `--probe`, which deletes nothing but an untracked `tests/probe.<slug>.spec.ts`. Its internal guards refuse anything outside the retire-able dirs (specs/ tests/
    page-objects/ steps/ bugs/ fixtures/ artifacts/ reports/), any glob, `..`
    traversal, absolute path, symlink, or non-file. Pass `--dry-run` to preview.
    Then Edit `fixtures/test.ts` to remove the fixtures of any POM actually deleted —

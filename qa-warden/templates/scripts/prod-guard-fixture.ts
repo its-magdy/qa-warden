@@ -22,7 +22,9 @@
 //
 // NOT covered: a spec that imports `test` from "@playwright/test" instead of the barrel; a URL a
 // spec writes out itself (`page.goto("https://…")`, `test.use({ baseURL: "https://…" })`); a
-// config's own globalSetup or webServer; a production host with no telltale name.
+// config's own globalSetup or webServer; a production host with no telltale name. For check 2 only: an
+// `auto` fixture from a file built on "@playwright/test" and merged in front of this one
+// (`mergeTests(seed, guarded)`) is set up first. Build every fixture file on this `test`.
 //
 // Toolkit-owned and edit-denied (.claude/settings.json); /qa-warden:init --resync refreshes it.
 

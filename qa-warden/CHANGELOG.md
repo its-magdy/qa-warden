@@ -27,13 +27,14 @@ permission in `.claude/settings.json` and one import in `fixtures/test.ts`. Doct
   saved login state, bug traces and run output. Init and `--resync` now append the rules that are
   missing (`manifests/gitignore-rules.txt`), before `.env` is created. Your own lines are never
   changed; a rule you already have in another spelling or in an outer repo is not repeated. Init stops
-  before creating `.env` when it cannot write the file. New doctor Check 6b fails when `.env` is not
+  before creating `.env` when it cannot write the file, when `.gitignore` is a symlink (git does not
+  read those), or when a line of yours un-ignores `.env`. New doctor Check 6b fails when `.env` is not
   ignored or is already tracked.
 - **Agents can no longer delete tests without asking.** The project settings pre-approved
   `scripts/retire-delete.sh` for every path, although `/qa-warden:retire` is a command only you can start.
   The retire skill now carries that permission itself, for the turn you start it in, and asks for your
-  confirmation inside that turn. The settings keep it only for the throwaway `tests/probe.*` specs the
-  generator and verifier clean up. The verifier no longer deletes a spec on its own. **In an existing
+  confirmation inside that turn. The settings keep only a new `--probe` form, which deletes nothing but
+  an untracked `tests/probe.<slug>.spec.ts`, the throwaway specs the generator and verifier clean up. The verifier no longer deletes a spec on its own. **In an existing
   project the old rule stays until you delete it**, because the permission merge never removes a rule;
   init, `--resync` and doctor Check 9c name it.
 - **The production guard now runs under any Playwright config.** Only `playwright.config.ts` loaded it, so
@@ -41,9 +42,10 @@ permission in `.claude/settings.json` and one import in `fixtures/test.ts`. Doct
   now builds on the new `scripts/prod-guard-fixture.ts`, which refuses an unsafe target in each worker
   before the spec, its hooks or a browser start, including a `baseURL` hardcoded in that other config.
   `QA_ALLOW_PROD=1`, `--list` and `tsc` work as before. **In an existing project `fixtures/test.ts` is
-  yours, so change one import:** `import { test as base } from "../scripts/prod-guard-fixture";`. New
-  doctor Check 8c reports a barrel without it. Still not covered: a spec that imports `test` from
-  `@playwright/test` instead of the barrel (Check 8c lists them), a production URL written out in a
+  yours, so after `--resync` change one import:** take `test as base` from
+  `"../scripts/prod-guard-fixture"` and keep `expect` from `"@playwright/test"`. New
+  doctor Check 8c reports a barrel without it. Still not covered: a spec or fixture file that takes `test` from
+  `@playwright/test` (Check 8c lists them), a production URL written out in a
   spec, and another config's own `globalSetup` or `webServer`.
 
 ### README

@@ -205,8 +205,9 @@ does not fix anything — each finding names its repair:
 - **Check 8c (production guard in the specs):** `fixtures/test.ts` must build on
   `scripts/prod-guard-fixture.ts`, or a run with another config is not screened. The barrel is
   the user's file, so `--resync` never edits it: show them the one import the ⚠️ prints and make
-  the edit only if they agree. A named spec or setup file that imports `test` from
-  `@playwright/test` should import it from the barrel.
+  the edit only if they agree. A named spec or setup file that takes `test` from
+  `@playwright/test` should import it from the barrel, and a named fixture file from
+  `scripts/prod-guard-fixture`. Both are read off import lines, so an unusual export can fool them.
 - **Check 10 (site↔project routing):** never edit `playwright.config.ts` (toolkit-owned; it
   derives a project per set `BASE_URL_<SITE>`). ❌ — make the id lowercase `[a-z0-9-]` and its
   `base_url_env` exactly `BASE_URL_<ID>` (`-`→`_`). ⚠️ — set that var in `.env`.

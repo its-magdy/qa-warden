@@ -844,12 +844,13 @@ EOF9F4
 fi
 # Arm 5: who may delete a test unprompted. /qa-warden:retire is human-only, so its delete script is
 # pre-approved by that skill's allowed-tools and never by the project-wide settings, except for the
-# throwaway tests/probe.* specs the generator and verifier must be able to clean up. The settings
+# `--probe` form, which the script limits to the untracked tests/probe.*.spec.ts files the generator
+# and verifier must be able to clean up. The settings
 # template once allowed `retire-delete.sh*`, which handed every agent an unprompted delete.
 if [ -n "$TMPL" ] && [ -f "$TMPL/settings.json" ] && command -v jq >/dev/null 2>&1; then
   while IFS= read -r rd_rule; do
-    case "$rd_rule" in ''|'Bash(bash scripts/retire-delete.sh tests/probe.*)') continue ;; esac
-    echo "❌ templates/settings.json allows \"$rd_rule\" — every agent in the project could delete files with it unprompted. Only skills/retire/SKILL.md may pre-approve the script beyond tests/probe.*"; fail=$((fail+1))
+    case "$rd_rule" in ''|'Bash(bash scripts/retire-delete.sh --probe *)') continue ;; esac
+    echo "❌ templates/settings.json allows \"$rd_rule\" — every agent in the project could delete files with it unprompted. Only skills/retire/SKILL.md may pre-approve the script without --probe"; fail=$((fail+1))
   done < <(jq -r '.permissions.allow[]? | strings | select(contains("retire-delete"))' "$TMPL/settings.json" 2>/dev/null)
   rd_fm=$(awk '/^---$/{c++; next} c==1' "$TMPL/../skills/retire/SKILL.md" 2>/dev/null)
   if ! grep -qxF 'allowed-tools: Bash(bash scripts/retire-delete.sh *)' <<<"$rd_fm" || ! grep -qxF 'disable-model-invocation: true' <<<"$rd_fm"; then

@@ -748,7 +748,7 @@ every test that uses it.
      carries the same check into every spec that imports it
      (**`scripts/prod-guard-fixture.ts`**): a run with another config
      (`-c other.config.ts`) is refused in the worker, before a hook, a test or a browser.
-     It does not cover a spec that imports `test` from `@playwright/test` directly, a URL a
+     It does not cover a spec or fixture file that imports `test` from `@playwright/test` directly, a URL a
      spec writes out itself, or another config's own `globalSetup`/`webServer`. The barrel
      is your file after init, so an older project changes that one import by hand; init,
      `--resync` and doctor Check 8c print the line.
@@ -766,7 +766,8 @@ every test that uses it.
   `/qa-warden:init --resync` rather than an in-place agent patch. Dangerous Bash (`rm`,
   `git clean`, `git push --force`, `git reset --hard`, `curl | sh`) is denied too.
 - **Deleting a test takes a person.** `scripts/retire-delete.sh` is pre-approved only inside
-  `/qa-warden:retire`, which only you can start, and for throwaway `tests/probe.*` specs. A project
+  `/qa-warden:retire`, which only you can start. Agents get the `--probe` form, which deletes nothing but a throwaway
+  `tests/probe.<slug>.spec.ts` that git does not track. A project
   stamped by 0.6.1 or earlier still allows it for every path: the permission merge never removes a
   rule, so init, `--resync` and doctor Check 9c ask you to delete it.
 - **Credentials via env only** — agents can neither read nor write `.env` (`Read(.env)` is

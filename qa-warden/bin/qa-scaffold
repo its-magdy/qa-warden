@@ -149,7 +149,8 @@ stamp_permissions() {
   fi
   # A rule the template used to ship and this merge cannot take back. Doctor Check 9c lists every
   # such rule; this one is also said here because it lets any agent delete tests unprompted.
-  if grep -qF '"Bash(bash scripts/retire-delete.sh*)"' "$SETTINGS" 2>/dev/null; then
+  # allow[] only: a user may well DENY the same string, and that rule must stay.
+  if jq -e '.permissions.allow | index("Bash(bash scripts/retire-delete.sh*)")' "$SETTINGS" >/dev/null 2>&1; then
     attention ".claude/settings.json still allows \"Bash(bash scripts/retire-delete.sh*)\", from an older version: any agent can delete a test without asking. Delete that line; /qa-warden:retire no longer needs it."
   fi
 }
@@ -168,6 +169,12 @@ ensure_gitignored() {
   local gi="$TARGET/.gitignore" rules="$PLUGIN_ROOT/manifests/gitignore-rules.txt"
   local probe rule after state lines="" names="" keep lead
   [ -f "$rules" ] || { printf "${RED}[qa-scaffold] ERROR${NC} %s\n" "ignore-rule manifest missing at $rules — reinstall the plugin" >&2; return 1; }
+  # git does not read a symlinked .gitignore, whatever it holds, and its target may be a file outside
+  # this project.
+  if [ -L "$gi" ]; then
+    printf "${RED}[qa-scaffold] ERROR${NC} %s\n" ".gitignore is a symlink, which git does not read — replace it with a real file, then re-run." >&2
+    return 1
+  fi
   while read -r probe rule after; do
     state=$(gitignore_state "$TARGET" "$probe")
     [ "$state" = shared ] && continue
@@ -188,11 +195,6 @@ ensure_gitignored() {
     names="$names $rule"
   done < <(manifest_rows "$rules")
   if [ -n "$lines" ]; then
-    # git does not read a symlinked .gitignore, and its target may be a file outside this project.
-    if [ -L "$gi" ]; then
-      printf "${RED}[qa-scaffold] ERROR${NC} %s\n" ".gitignore is a symlink, which git does not read — replace it with a real file, then re-run. Missing rules:$names" >&2
-      return 1
-    fi
     # Finish an unterminated last line first, or the comment would be glued onto the user's rule.
     lead=""
     if [ -s "$gi" ]; then
@@ -227,7 +229,10 @@ ensure_gitignored() {
 check_barrel_guard() {
   [ -f "$TARGET/fixtures/test.ts" ] || return 0
   barrel_has_guard "$TARGET" && return 0
-  attention "fixtures/test.ts does not build on the production guard, so 'npx playwright test -c <another config>' can run against production. It is your file: import base from the guard instead of from @playwright/test — import { test as base } from \"../scripts/prod-guard-fixture\";"
+  local first=""
+  # The guard file is new to this project but its prod-guard.ts may be older than it needs.
+  grep -q 'refuseUnsafeTargets' "$TARGET/scripts/prod-guard.ts" 2>/dev/null || first="Run /qa-warden:init --resync first; then "
+  attention "fixtures/test.ts does not build on the production guard, so 'npx playwright test -c <another config>' can run against production. It is your file. ${first}replace its import of test and expect from \"@playwright/test\" with these two, and keep the rest: import { expect } from \"@playwright/test\"; import { test as base } from \"../scripts/prod-guard-fixture\";"
 }
 
 # --- --resync: force-refresh toolkit-owned substrate into an EXISTING project ---
@@ -324,7 +329,8 @@ fi
 copy_file() {  # copy_file <src-rel> <dst-rel>
   local src="$TEMPLATES/$1" dst="$TARGET/$2"
   [ -f "$src" ] || return 0
-  if [ -e "$dst" ]; then skipped "$2"; return 0; fi
+  # -L too: a dangling symlink does not "exist", and cp would create its target, wherever that is.
+  if [ -e "$dst" ] || [ -L "$dst" ]; then skipped "$2"; return 0; fi
   mkdir -p "$(dirname "$dst")"
   cp "$src" "$dst" && created "$2"
 }
@@ -396,11 +402,16 @@ if ! ensure_gitignored; then
   echo "[qa-scaffold] refusing to continue — .env and run output would be committable. Fix .gitignore and re-run /qa-warden:init." >&2
   exit 1
 fi
+# The warning above is enough for an .env the user already has; do not create one git would stage.
+if [ ! -e "$TARGET/.env" ] && [ "$(gitignore_state "$TARGET" .env)" = no ]; then
+  echo "[qa-scaffold] refusing to create .env while git does not ignore it. Fix .gitignore and re-run /qa-warden:init." >&2
+  exit 1
+fi
 
 # --- .env from example (only if no .env yet) ---------------------------------
-if [ ! -f "$TARGET/.env" ] && [ -f "$TARGET/.env.example" ]; then
+if [ ! -e "$TARGET/.env" ] && [ ! -L "$TARGET/.env" ] && [ -f "$TARGET/.env.example" ]; then
   cp "$TARGET/.env.example" "$TARGET/.env" && created ".env (from .env.example — EDIT IT)"
-elif [ -f "$TARGET/.env" ]; then
+else
   skipped ".env"
 fi
 
