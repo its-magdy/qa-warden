@@ -32,11 +32,15 @@ substrate) that a plugin cannot carry on its own.
    deny-list blocks any agent from repairing it in place (F-015/F-016). Run
    `/qa-warden:init --resync` to force-overwrite **only the toolkit-owned substrate**
    from the current templates, backing up each changed file to `<file>.qa-bak`
-   first, then reinstalling deps if `package.json`/lockfile changed. It never
+   first (`<file>.2.qa-bak` and up when one exists; none is overwritten), then reinstalling deps if `package.json`/lockfile changed. It never
    touches user-authored files (`.env`, a customized `CLAUDE.md`,
    `fixtures/test.ts`, or anything under
    `specs/`/`tests/`/`page-objects/`/`steps/`/`bugs/`). `/qa-warden:doctor`'s
    substrate-drift check tells you when a project needs this.
+
+   In `package.json` and `package-lock.json` it restores only what the toolkit
+   pins: dependencies, scripts and overrides the user added stay in both. If it
+   reports `package.json is not valid JSON`, the user has to fix that file first.
 
    **`--resync` is the whole upgrade — do not tell the user to follow it with a
    plain `/qa-warden:init`.** Both paths run the same permission merge. Two files are therefore touched that the
@@ -52,7 +56,8 @@ substrate) that a plugin cannot carry on its own.
 
    If it prints an `ATTENTION` block, relay every line of it: each one is something the
    script found but may not change itself (an `.env` already tracked by git, a permission
-   rule only the user may delete, a `fixtures/test.ts` without the production guard).
+   rule only the user may delete, a `fixtures/test.ts` without the production guard, a changed
+   Playwright version whose browser still has to be installed with `npx playwright install chromium`).
 
 3. Summarize for the user what was stamped, then relay the script's `Next:`
    block **verbatim** — the scaffold already emits its commands in the namespaced
