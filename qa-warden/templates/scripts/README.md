@@ -79,7 +79,7 @@ and only here.
 The checks behind `/qa-warden:doctor` (0–21 + rollup, all read-only: reruns no tests, heals
 nothing, hits no network, writes nothing) ship in the plugin as `skills/doctor/scripts/doctor.sh`,
 so they are always the same build as the templates they compare this project against. They verify
-the substrate itself: `last-run.json` freshness/zero-test (via `check-last-run.sh`), oracle-vocab
+the substrate itself: `last-run.json` freshness/zero-test/nothing-executed (via `check-last-run.sh`), oracle-vocab
 lockstep (`oracle-keys.txt` vs the plugin's `test-case-contract` skill), prod-guard presence + its core matching the plugin's, substrate drift,
 sentinel files, context staleness, `bugs/` Status hygiene, site-id↔config match, and more. Exit 1
 on any ❌.
@@ -99,9 +99,11 @@ this directory: `bash <checkout>/qa-warden/skills/doctor/scripts/doctor.sh`.
 `artifacts/last-run.json`, 900) — the single source for `/qa-warden:doctor` Check 1
 AND `/qa-warden:report`'s pre-aggregation check (they used to mirror this logic in
 prose and drifted). Prints one parseable line
-(`last-run: <fresh|missing|corrupt|zero-test|stale> total=… age=…`) and exits
-distinctly per state, distinguishing corrupt from zero-test — the two
-false-green shapes a naive freshness check conflates.
+(`last-run: <fresh|missing|corrupt|zero-test|nothing-executed|stale> total=… skipped=… flaky=… startTime=… age=…`)
+and exits distinctly per state, distinguishing corrupt from zero-test — the two
+false-green shapes a naive freshness check conflates. `nothing-executed` (exit 7)
+is a report whose every test was skipped; a run with some tests skipped and some
+executed stays `fresh`, with the count on the line.
 
 ## `bug-status.sh` — canonical `bugs/*.md` Status parser
 

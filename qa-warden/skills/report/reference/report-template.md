@@ -19,7 +19,7 @@ JSON report has no SHA on its own, so never fabricate one and never emit an empt
 full suite NOT measured)". Derived from `--grep` in `.config.argv` above; render it FIRST and never present a filtered run as full-suite green (F-27).>
 
 **Verdict:** <the one-paragraph go/no-go lead for the PR comment / Slack post. It MUST inherit the
-SCOPE qualification above — "N smoke tests passed" never "all tests passed" — and MUST be qualified
+SCOPE qualification above — "P of N smoke tests passed" (P = `expected`) never "all tests passed" — and MUST be qualified
 rather than an unqualified "green to merge" whenever the Parked / known defects section below is
 non-empty (F-19), an audit reported violations, or SCOPE is NOT ESTABLISHED.>
 

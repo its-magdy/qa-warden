@@ -39,7 +39,8 @@ recipes; this skill owns the mode-selection, caveats, and output format below
 
 **Exit codes (every mode):** `0` = completed cleanly — read the named JSON and
 summarize per the mode section below. `2` = do NOT report a pass; the script
-already printed why (missing/stale/corrupt/zero-test JSON, a non-zero
+already printed why (missing/stale/corrupt/zero-test JSON, `NOTHING EXECUTED` — every
+test was skipped, so nothing was checked — a non-zero
 Playwright exit masked by a 0-failure JSON — F-04 — a run interrupted or killed
 before it finished, or bad args). Stop and
 relay that message rather than summarizing.
@@ -83,7 +84,11 @@ sink; `dotenv({quiet:true})` keeps it valid JSON):
   or `SMOKE: FAIL (1/2) → /qa-warden:heal`. This roll-up is a **smoke-lane signal, not
   the go/no-go** — `/qa-warden:report` remains the real quality verdict; say so on the
   same line.
-- Total / passed / failed / flaky (`jq '.stats' artifacts/last-run.json`).
+- Total / passed / failed / flaky / skipped (`jq '.stats' artifacts/last-run.json`:
+  passed = `expected`, failed = `unexpected`). The script's `last-run:` line prints
+  `total=`, `skipped=` and `flaky=` too. A run with some tests skipped is still a
+  PASS, but say so in the roll-up: the ratio counts only tests that ran, e.g.
+  `SMOKE: PASS (3/3) · 1 skipped · 1 flaky`.
 - For each failure: spec path + first error line + pointer to
   `artifacts/test-results/<dir>/trace.zip` (the config `outputDir`), and a
   ready-to-paste heal command per failure: `/qa-warden:heal <dir>`.
@@ -107,14 +112,14 @@ flakier goes into the `@quarantine` lane (CLAUDE.md §Escalation rules).
 `artifacts/flake-<name>.json`.
 
 **Quarantined target?** The config's `grepInvert: /@quarantine/` excludes
-`@quarantine` tests from this probe too — the run reports 0 executed (null
-rate), which reads like a resolution error. To probe a quarantined test (the
+`@quarantine` tests from this probe too — the run resolves no tests (`zero-test`,
+exit 2), which reads like a resolution error. To probe a quarantined test (the
 primary use of this mode while fixing one), prefix the run:
 `QA_RUN_QUARANTINE=1 npx playwright test "$TEST" --repeat-each=…` by hand, or
 temporarily drop the tag.
 
-If `pass_rate_pct` is `null` (0 executed tests), do **not** report stability —
-report that the argument did not resolve to an executed test and stop.
+If every repeat was skipped, the script prints `NOTHING EXECUTED` and exits 2: do **not**
+report stability — relay the reason and stop.
 
 Report:
 - Pass rate as `X / <executed> (Y%)` (with `--repeat-each`, each test in the

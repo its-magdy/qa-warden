@@ -43,8 +43,8 @@
 #                      (BSD awk), ubuntu-24.04 (gawk) and, in a second Linux step, with mawk first on
 #                      PATH, so a dialect gap in any of them fails here
 #   7. run verdict     skills/run/scripts/run-verdict.sh turns Playwright's exit code AND its JSON
-#                      into one word (green/red/incomplete/missing/corrupt/zero-test/stale/
-#                      unchecked), checked on fixture JSONs, with and without a freshness anchor;
+#                      into one word (green/red/incomplete/nothing-executed/missing/corrupt/
+#                      zero-test/stale/unchecked), checked on fixture JSONs, with and without a freshness anchor;
 #                      then run.sh's single, smoke, repeat,
 #                      changed and batch-fix precheck/recheck modes run end to end against a stub `npx` on
 #                      PATH that emits a chosen fixture with a chosen exit code (no Playwright), and
@@ -1365,7 +1365,8 @@ echo "run.sh — one verdict from Playwright's exit code and its JSON"
 # post-run-checks.sh). The real Playwright is replaced by a stub `npx` first on PATH: it writes a
 # marker line to stderr, prints $STUB_JSON (or copies it to $STUB_SINK, the way the config json
 # sink writes last-run.json — and like Playwright, only when no inline --reporter replaces the
-# config reporters; an empty $STUB_JSON writes nothing), records its arguments in $STUB/args and
+# config reporters; an empty $STUB_JSON writes nothing; with PLAYWRIGHT_JSON_OUTPUT_FILE set, as
+# recheck does, the report goes there and not to stdout), records its arguments in $STUB/args and
 # exits $STUB_EXIT.
 RUNSH="$here/skills/run/scripts/run.sh"
 VERDICT_SH="$here/skills/run/scripts/run-verdict.sh"
@@ -1386,7 +1387,10 @@ if [ -n "${STUB_JSON:-}" ]; then
     [ "$inline_reporter" -eq 1 ] || cp "$STUB_JSON" "$STUB_SINK"
     # Pin the sink's mtime when asked (the clock cases below need it to equal a known second).
     [ -z "${STUB_MTIME_REF:-}" ] || touch -r "$STUB_MTIME_REF" "$STUB_SINK"
-  else
+  fi
+  if [ -n "${PLAYWRIGHT_JSON_OUTPUT_FILE:-}" ]; then
+    cp "$STUB_JSON" "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+  elif [ -z "${STUB_SINK:-}" ]; then
     cat "$STUB_JSON"
   fi
 fi
@@ -1399,6 +1403,10 @@ new_dir; FX="$DIR"
 printf '%s\n' '{"stats":{"expected":3,"unexpected":0,"skipped":0,"flaky":0,"startTime":"2026-01-01T00:00:00Z"},"suites":[]}' > "$FX/green.json"
 printf '%s\n' '{"stats":{"expected":1,"unexpected":2,"skipped":0,"flaky":0,"startTime":"2026-01-01T00:00:00Z"},"suites":[]}' > "$FX/red.json"
 printf '%s\n' '{"stats":{"expected":0,"unexpected":0,"skipped":0,"flaky":0,"startTime":"2026-01-01T00:00:00Z"},"suites":[]}' > "$FX/zero.json"
+printf '%s\n' '{"stats":{"expected":0,"unexpected":0,"skipped":2,"flaky":0,"startTime":"2026-01-01T00:00:00Z"},"suites":[]}' > "$FX/skipped.json"
+printf '%s\n' '{"stats":{"expected":3,"unexpected":0,"skipped":2,"flaky":1,"startTime":"2026-01-01T00:00:00Z"},"suites":[]}' > "$FX/mixed.json"
+printf '%s\n' '{"stats":{"expected":0,"unexpected":0,"skipped":2,"flaky":1,"startTime":"2026-01-01T00:00:00Z"},"suites":[]}' > "$FX/flaky.json"
+printf '%s\n' '{"stats":{"expected":0,"unexpected":1,"skipped":2,"flaky":0,"startTime":"2026-01-01T00:00:00Z"},"suites":[]}' > "$FX/redskip.json"
 printf '%s\n' '{"suites":[]}' > "$FX/statsless.json"
 printf '%s\n' 'Error: not a report {' > "$FX/corrupt.json"
 cp "$FX/green.json" "$FX/old.json"; touch -t 202001010000 "$FX/old.json"
@@ -1424,6 +1432,13 @@ check_eq "no file → missing"                                   "missing -1 0" 
 check_eq "unparseable file → corrupt"                          "corrupt -1 0"   "$(verdict 0 "$FX/corrupt.json")"
 check_eq "a JSON with no .stats → corrupt, never zero-test"    "corrupt -1 0"   "$(verdict 0 "$FX/statsless.json")"
 check_eq "0 resolved tests → zero-test, whatever the exit"     "zero-test 0 0"  "$(verdict 1 "$FX/zero.json")"
+check_eq "every test skipped → nothing-executed, never green"  "nothing-executed 2 0" "$(verdict 0 "$FX/skipped.json")"
+check_eq "some skipped, the rest passed → green"               "green 6 0"      "$(verdict 0 "$FX/mixed.json")"
+check_eq "only a flaky test ran → green (it executed)"         "green 3 0"      "$(verdict 0 "$FX/flaky.json")"
+check_eq "only a failing test ran → red"                       "red 3 1"        "$(verdict 1 "$FX/redskip.json")"
+# Playwright counts tests a stopped run never reached as skipped, so the exit code decides first.
+check_eq "every test skipped + exit 1 → incomplete"            "incomplete 2 0" "$(verdict 1 "$FX/skipped.json")"
+check_eq "every test skipped + exit 130 → incomplete"          "incomplete 2 0" "$(verdict 130 "$FX/skipped.json")"
 check_eq "older than max_age → stale"                          "stale 3 0"      "$(verdict 0 "$FX/old.json" 900)"
 # shellcheck disable=SC1090  # same module as verdict() above
 check_eq "no stamped check-last-run.sh → the plugin's copy answers, with the resync WARN" \
@@ -1447,6 +1462,10 @@ check_eq "anchor + no file → still missing"                    "missing -1 0" 
 check_eq "anchor + unparseable file → still corrupt"           "corrupt -1 0"   "$(verdict_since 0 "$FX/corrupt.json" "$FUTURE")"
 check_eq "anchor + no .stats → still corrupt"                  "corrupt -1 0"   "$(verdict_since 0 "$FX/statsless.json" "$FUTURE")"
 check_eq "anchor + 0 resolved tests → still zero-test"         "zero-test 0 0"  "$(verdict_since 0 "$FX/zero.json" "$FUTURE")"
+check_eq "anchor before the mtime + every test skipped → nothing-executed" \
+                                                               "nothing-executed 2 0" "$(verdict_since 0 "$FX/skipped.json" 1)"
+check_eq "anchor after the mtime + every test skipped → stale (a previous run's report)" \
+                                                               "stale 2 0"      "$(verdict_since 0 "$FX/skipped.json" "$FUTURE")"
 # A malformed anchor fails closed: it cannot judge freshness, so even a passing report is
 # unchecked, never green (a years-old file would otherwise pass on the ignored max_age).
 check_eq "anchor 'invalid' + a years-old green report → unchecked" "unchecked -1 0" "$(verdict_since 0 "$FX/old.json" invalid)"
@@ -1467,8 +1486,46 @@ check    "a malformed anchor's line names the anchor" grep -qF "freshness anchor
   <<<"$(cd "$RP" && . "$VERDICT_SH" && run_verdict 0 "$FX/green.json" "" invalid 2>&1 && echo "$LR")"
 # shellcheck disable=SC1090  # same module as verdict() above
 check_eq "anchor-stale keeps check-last-run.sh's line shape" \
-  "last-run: stale total=3 startTime=2026-01-01T00:00:00Z" \
+  "last-run: stale total=3 skipped=0 flaky=0 startTime=2026-01-01T00:00:00Z" \
   "$(cd "$RP" && . "$VERDICT_SH" && run_verdict 0 "$FX/green.json" "" "$FUTURE" && echo "${LR% age=*}")"
+
+# shellcheck disable=SC1090  # same module as verdict() above
+check_eq "  and does so for a nothing-executed report too" \
+  "last-run: stale total=2 skipped=2 flaky=0 startTime=2026-01-01T00:00:00Z" \
+  "$(cd "$RP" && . "$VERDICT_SH" && run_verdict 0 "$FX/skipped.json" "" "$FUTURE" && echo "${LR% age=*}")"
+
+echo "  -- check-last-run.sh itself: line and exit code"
+# clr <json> [max_age] — the stamped script's line (without the age) and its exit code.
+clr() {
+  local line rc
+  line=$(cd "$RP" && "$BASH" scripts/check-last-run.sh "$1" "${2:-900}"); rc=$?
+  echo "${line% startTime=*} rc=$rc"
+}
+check_eq "every test skipped: its own word and exit code" "last-run: nothing-executed total=2 skipped=2 flaky=0 rc=7" "$(clr "$FX/skipped.json")"
+check_eq "some skipped, some flaky: fresh, both counted"   "last-run: fresh total=6 skipped=2 flaky=1 rc=0" "$(clr "$FX/mixed.json")"
+check_eq "a flaky test executed: fresh"                    "last-run: fresh total=3 skipped=2 flaky=1 rc=0" "$(clr "$FX/flaky.json")"
+check_eq "a failing test executed: fresh"                  "last-run: fresh total=3 skipped=2 flaky=0 rc=0" "$(clr "$FX/redskip.json")"
+cp "$FX/skipped.json" "$FX/oldskip.json"; touch -t 202001010000 "$FX/oldskip.json"
+check_eq "an old report whose every test was skipped: not merely stale" "last-run: nothing-executed total=2 skipped=2 flaky=0 rc=7" "$(clr "$FX/oldskip.json")"
+check_eq "zero tests: still exit 5"                        "last-run: zero-test total=0 skipped=0 flaky=0 rc=5" "$(clr "$FX/zero.json")"
+check_eq "no .stats: still exit 4, no counts"              "last-run: corrupt total=-1 rc=4" "$(clr "$FX/statsless.json")"
+
+echo "  -- doctor Check 1 and an all-skipped run-of-record"
+mkdir -p "$RP/artifacts"
+cp "$FX/skipped.json" "$RP/artifacts/last-run.json"
+DOC1=$(cd "$RP" && env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_ROOT "$BASH" "$here/skills/doctor/scripts/doctor.sh" 2>&1)
+check    "every test skipped: a ❌" grep -qF "❌ every test in last-run.json was skipped" <<<"$DOC1"
+# A project not resynced since 0.7.0: its copy calls the same run fresh, so doctor must not ask it.
+cp "$RP/scripts/check-last-run.sh" "$RP/clr.keep"
+printf '#!/usr/bin/env bash\necho "last-run: fresh total=2 startTime=? age=1s"\nexit 0\n' > "$RP/scripts/check-last-run.sh"
+DOC1=$(cd "$RP" && env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_ROOT "$BASH" "$here/skills/doctor/scripts/doctor.sh" 2>&1)
+check    "  and with an older stamp that calls it fresh: the same ❌" grep -qF "❌ every test in last-run.json was skipped" <<<"$DOC1"
+mv "$RP/clr.keep" "$RP/scripts/check-last-run.sh"
+cp "$FX/mixed.json" "$RP/artifacts/last-run.json"
+DOC1=$(cd "$RP" && env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_ROOT "$BASH" "$here/skills/doctor/scripts/doctor.sh" 2>&1)
+check    "some skipped: the counts are shown" grep -qF "last-run: fresh total=6 skipped=2 flaky=1" <<<"$DOC1"
+check_eq "some skipped: no ❌ for it" "0" "$(grep -cE 'was skipped|check-last-run.sh returned unexpected' <<<"$DOC1")"
+rm -f "$RP/artifacts/last-run.json"
 
 # runsh <exit> <fixture|""> <sink|""> <run.sh args...> — output in $ROUT, exit status in $RRC.
 runsh() {
@@ -1504,6 +1561,9 @@ out_has  "zero tests: a resolution error" "resolved no tests"
 runsh 0 "$FX/statsless.json" "" mode=single auth/login
 check_eq "stats-less JSON: exit 2" "2" "$RRC"
 out_has  "stats-less JSON: corrupt" "unparseable JSON"
+runsh 0 "$FX/skipped.json" "" mode=single auth/login
+check_eq "every test skipped: exit 2" "2" "$RRC"
+out_has  "every test skipped: says nothing executed" "run(single): NOTHING EXECUTED — all 2 test(s) were skipped"
 
 echo "  -- mode=smoke (the config sink writes artifacts/last-run.json)"
 runsh 0 "$FX/green.json" "artifacts/last-run.json" mode=smoke
@@ -1523,6 +1583,12 @@ out_has  "a previous run's last-run.json: stale, not summarized" "Do NOT summari
 runsh 0 "$FX/zero.json" "artifacts/last-run.json" mode=smoke
 check_eq "zero tests: exit 2" "2" "$RRC"
 out_has  "zero tests: --grep @smoke matched nothing" "resolved NO tests"
+runsh 0 "$FX/skipped.json" "artifacts/last-run.json" mode=smoke
+check_eq "every test skipped: exit 2" "2" "$RRC"
+out_has  "every test skipped: says nothing executed" "run(smoke): NOTHING EXECUTED — all 2 test(s) were skipped"
+runsh 0 "$FX/mixed.json" "artifacts/last-run.json" mode=smoke
+check_eq "some skipped, the rest passed: exit 0" "0" "$RRC"
+out_has  "some skipped: skipped and flaky counts are printed" "last-run: fresh total=6 skipped=2 flaky=1"
 
 echo "  -- mode=smoke freshness: a clock that ticks between reads"
 # The smoke arm must call a report stale iff its mtime is before RUN_START, with ONE clock
@@ -1564,7 +1630,7 @@ rm -f "$RP/artifacts/last-run.json"
 cp "$FX/green.json" "$RP/artifacts/last-run.json"; touch -r "$CLK/t0-1" "$RP/artifacts/last-run.json"
 clocksh 1 "" ""
 check_eq "a previous run's report one second before RUN_START (aborted run): exit 2" "2" "$RRC"
-out_has  "a report one second before RUN_START: stale, same line shape" "last-run: stale total=3 startTime="
+out_has  "a report one second before RUN_START: stale, same line shape" "last-run: stale total=3 skipped=0 flaky=0 startTime="
 out_has  "a report one second before RUN_START: not summarized" "Do NOT summarize the stale file"
 touch -t 202001010000 "$RP/artifacts/last-run.json"
 clocksh 1 "" ""
@@ -1581,6 +1647,9 @@ out_has  "unexpected=0 + exit 1: incomplete" "the run did NOT complete cleanly"
 runsh 0 "$FX/corrupt.json" "" mode=repeat auth/login 3
 check_eq "corrupt: exit 2" "2" "$RRC"
 out_has  "corrupt: no stability measured" "(verdict=corrupt)"
+runsh 0 "$FX/skipped.json" "" mode=repeat auth/login 3
+check_eq "every repeat skipped: exit 2" "2" "$RRC"
+out_has  "every repeat skipped: says nothing executed" "run(repeat): NOTHING EXECUTED"
 
 echo "  -- mode=changed"
 git -C "$RP" -c user.name=qa -c user.email=qa@example.invalid commit -q --allow-empty -m base >/dev/null 2>&1
@@ -1590,6 +1659,10 @@ out_has  "nothing selected: says it is not a pass" "NOTHING SELECTED"
 runsh 1 "$FX/green.json" "" mode=changed
 check_eq "unexpected=0 + exit 1: exit 2" "2" "$RRC"
 out_has  "unexpected=0 + exit 1: incomplete" "the run did NOT complete cleanly"
+
+runsh 0 "$FX/skipped.json" "" mode=changed
+check_eq "every selected test skipped: exit 2 (tests were selected, unlike NOTHING SELECTED)" "2" "$RRC"
+out_has  "every selected test skipped: says nothing executed" "run(changed): NOTHING EXECUTED"
 
 echo "  -- precheck (/qa-warden:batch-fix step 1)"
 runsh 1 "$FX/red.json" "" precheck tests/auth
@@ -1612,6 +1685,9 @@ runsh 130 "$FX/red.json" "" precheck tests/auth
 check_eq "interrupted (exit 130) with 2 failed: exit 2, not a batch to fix" "2" "$RRC"
 out_has  "interrupted with 2 failed: incomplete, names the exit code" "playwright exited 130"
 check_eq "interrupted with 2 failed: never says proceed" "0" "$(grep -c 'proceed to step 2' <<<"$ROUT")"
+runsh 0 "$FX/skipped.json" "" precheck tests/auth
+check_eq "every test skipped: exit 2, not 'nothing to fix'" "2" "$RRC"
+out_has  "every test skipped: says nothing executed" "run(precheck): NOTHING EXECUTED"
 runsh 1 "$FX/zero.json" "" precheck tests/nowhere
 check_eq "zero tests: exit 1" "1" "$RRC"
 out_has  "zero tests: the pattern resolved to nothing" "filter matched 0 tests"
@@ -1639,11 +1715,18 @@ echo "  -- recheck (/qa-warden:batch-fix step 5)"
 cp "$FX/green.json" "$RP/artifacts/last-run.json"
 lr_before=$(cksum < "$RP/artifacts/last-run.json")
 RECHECK_SINK=artifacts/last-run.json
-runsh 0 "$FX/red.json" "$RECHECK_SINK" recheck tests/auth
+runsh 0 "$FX/mixed.json" "$RECHECK_SINK" recheck tests/auth
 check_eq "green: exit 0" "0" "$RRC"
+out_has  "green: the skipped count is printed" "skipped=2"
 out_has  "green: says so" "run(recheck): green"
-check    "runs the filter with --retries=0 --reporter=line" grep -qx -- 'playwright test tests/auth --retries=0 --reporter=line' "$STUB/args"
+check    "runs the filter with --retries=0 --reporter=line,json" grep -qx -- 'playwright test tests/auth --retries=0 --reporter=line,json' "$STUB/args"
 check_eq "last-run.json (the run-of-record) is untouched" "$lr_before" "$(cksum < "$RP/artifacts/last-run.json")"
+runsh 0 "$FX/skipped.json" "$RECHECK_SINK" recheck tests/auth
+check_eq "every test skipped: exit 1 (2 means no filter here)" "1" "$RRC"
+out_has  "every test skipped: the patch was not checked" "NOT green — all 2 test(s) matching 'tests/auth' were skipped"
+runsh 0 "" "$RECHECK_SINK" recheck tests/auth
+check_eq "exit 0 with no new report: exit 1" "1" "$RRC"
+out_has  "exit 0 with no new report: the last batch's is not read" "(verdict=missing)"
 runsh 1 "$FX/red.json" "$RECHECK_SINK" recheck tests/auth
 check_eq "still red: exit 1" "1" "$RRC"
 out_has  "still red: NOT green, and says a crash looks the same" "the line reporter cannot tell these apart"
@@ -1654,7 +1737,7 @@ check_eq "no filter: exit 2" "2" "$RRC"
 check    "no filter: Playwright never ran (no whole-suite run)" test ! -e "$STUB/args"
 runsh 0 "$FX/green.json" "" recheck mode=single
 check_eq "a 'mode=single' filter stays recheck: exit 0" "0" "$RRC"
-check    "a 'mode=single' filter is passed to Playwright as the filter" grep -qx -- 'playwright test mode=single --retries=0 --reporter=line' "$STUB/args"
+check    "a 'mode=single' filter is passed to Playwright as the filter" grep -qx -- 'playwright test mode=single --retries=0 --reporter=line,json' "$STUB/args"
 
 # ------------------------------------------------------------------------------------------
 echo "the test inventory and the smoke-tag parser (scripts/spec-links.sh) — and every reader of them"

@@ -514,8 +514,7 @@ delete them to make the toolkit sound more complete than it is.
   the plugin's template, else the plugin's own, with one `WARN` naming the resync. Byte equality,
   not "the call failed": every other helper's exit code is an answer, so an old copy cannot be told
   from a correct "no" by running it. The fallback is safe only because those helpers write nothing;
-  `prod-guard*` and anything that writes always run the project's copy, and doctor Check 1 still
-  runs the project's `check-last-run.sh` directly. Compatibility still matters where a stamped
+  `prod-guard*` and anything that writes always run the project's copy. Compatibility still matters where a stamped
   helper calls another (`post-run-checks.sh` → `bug-status.sh`, so `post-run-checks.sh` falls back
   only while the project's `bug-status.sh` is current) and where a skill calls one directly
   (`/qa-warden:report`). `prod-guard-core.mjs` is the case where a stamp can
