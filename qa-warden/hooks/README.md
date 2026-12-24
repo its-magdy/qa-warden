@@ -75,20 +75,22 @@ For an assertion that existed before the edit, any of these is denied:
 
 | Form | Example |
 |---|---|
-| swallowed | inside a new `try` that has a `catch`, or a new `Promise.allSettled` / `race` / `any` |
+| swallowed | inside a new `try` that has a `catch` (or a `finally` that jumps out), a `.catch()` on the `test.step` around it, a new `Promise.allSettled` / `race` / `any`, or a `test.step` / `Promise.all` that lost its `await` |
 | conditional | inside a new `if`, `else`, loop, `switch` or `catch` block, braces or not; `cond &&` or `? :` in front of it |
 | jumped over | a new `return` before it in the same function, or `break` / `continue` in the same loop |
-| not run | in a block comment or a template string; in a function no test, hook or `test.step` runs; in `expect(async () => …)` without `.toPass()` |
+| not run | in a block comment or a template string; in a function no test, hook or `test.step` runs, or a generator; in `expect(async () => …)` without `.toPass()` |
 | skipped | `test.skip`, `.fixme` or `.fail` on its test or `describe`, in its body before it, or in a hook; `test.skip('reason')` skips too |
-| moved | dropped from one test and repeated in another |
-| constant | its `expect(...)` argument replaced by a literal |
+| moved | dropped from one test and repeated in another, also when the edit renames one of them |
+| constant | its `expect(...)` argument, or what `expect.poll` returns, replaced by a constant expression |
 
 Removing one of these passes, and so does everything the agents are told to do:
 
 - both may add `test.fixme(true, 'bugs/…')`, and the healer `test.fail(<condition>, 'bugs/…')`,
   **inside the body of the test it parks**. At `describe` or file level the same marker parks the
   sibling tests too, so it is denied there;
-- the verifier's step 8b probe, multi-line or not, goes in and comes out;
+- the verifier's step 8b probe (a `page.route` or `page.evaluate` call), multi-line or not, goes in
+  and comes out, also inside an `expect(async () => …).toPass()` body. Every other statement in
+  such a body is part of the assertion, and the verifier may not change it;
 - a wrapper around an optional *action* (`if (dialog is visible) close it`, a `try` around a cookie
   banner), a `try … finally`, a `test.step`, a barrier assert, a wider matcher `timeout`.
 
@@ -181,6 +183,8 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   - changing the *condition* of an `if` or a `test.skip(<condition>)` that was already there, or
     parking a test with `test.fail(<condition>, 'bugs/…')` where the condition is always true. The
     hook does not check that the `bugs/` file exists either (agents write the two in either order);
+  - changing what an `expect.poll` or `toPass` callback computes, as long as it does not return a
+    constant (masked for the healer, who may need to re-point a locator there);
   - retyping a value the assertion only *names*: a `const EXPECTED = '…'` in the spec, or the
     argument of an `expect…()` helper, which is masked for the healer like any locator;
   - re-pointing a locator at something that always matches (the healer's locators are masked);
@@ -189,6 +193,10 @@ healer comment that merely *names* `page.route(`. All three must come back empty
     for the call on the page or the context;
   - making the test exit or skip through a helper, a fixture, or the Playwright config;
   - in an oracle module, inserting a line into the middle of an existing multi-line value.
+- **A test function with an unusual name.** The hook knows `test`, `it`, `setup`, any name ending in
+  `test`/`Test`, and a name the same file gives to `test.extend(…)`, `mergeTests(…)` or
+  `import { test as … }`. For another name it cannot tell a test body from a `describe`, so a
+  sanctioned parking marker is denied there.
 - **Bash writes are invisible.** The matcher is `Edit|Write`. A `python3 - <<EOF`, `node -e`,
   `perl -i` or `cat > tests/x.spec.ts <<EOF` rewrite never reaches this hook, and the last one
   needs no permission prompt either: Claude Code checks a redirect target against the `Edit`

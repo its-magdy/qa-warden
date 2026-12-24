@@ -49,22 +49,18 @@ hook_find_jq() {
   return 1
 }
 
-# hook_require_jq <payload> <hook name> [agent regex] — routes every later `jq` call to a working
+# hook_require_jq <payload> <hook name> <covers function> — routes every later `jq` call to a working
 # one. With none, the write still proceeds, but the USER is told the gate is off: `systemMessage`
 # is the hook output field shown to the user, and printing it without a permissionDecision leaves
-# the normal permission flow alone. Only for a file the hook would have looked at, because this
-# runs on every Edit and Write in every repository.
+# the normal permission flow alone. Only for an edit the hook would have looked at, which it asks
+# the hook itself (`covers <abs path> <agent_type>`), because this runs on every Edit and Write in
+# every repository.
 hook_require_jq() {
-  local fp cwd abs agent
+  local fp cwd abs
   if HOOK_JQ=$(hook_find_jq); then return 0; fi
   fp=$(hook_raw_field "$1" file_path); cwd=$(hook_raw_field "$1" cwd)
   abs=$(hook_abs_path "$fp" "$cwd") || exit 0
-  case "$abs" in *.ts) : ;; *) exit 0 ;; esac
-  hook_qa_root "$abs" >/dev/null || exit 0
-  if [ -n "${3:-}" ]; then
-    agent=$(hook_raw_field "$1" agent_type | tr '[:upper:]' '[:lower:]')
-    printf '%s\n' "$agent" | grep -qE "(^|[:/])($3)\$" || exit 0
-  fi
+  "$3" "$abs" "$(hook_raw_field "$1" agent_type)" || exit 0
   # A fixed string: with no jq there is nothing here that could escape a path safely.
   printf '{"systemMessage":"QA Warden: the %s hook is OFF. It needs jq, and no jq on PATH (or /usr/bin/jq) runs on this machine, so this edit was NOT checked. Install a jq built for this CPU (macOS: brew install jq), then run /qa-warden:doctor."}\n' "$2"
   exit 0
