@@ -4,7 +4,7 @@
 
 > AI writes your Playwright E2E tests from plain-language specs, with guards against the AI loosening a test just to turn it green.
 
-**Who it's for:** anyone who wants AI to write the end-to-end browser tests for their web app, without having to trust the AI not to cheat.
+**Who it's for:** anyone who wants AI to write the end-to-end browser tests for their web app, with checks on the AI's own work.
 
 **The problem.** When an AI-written test fails, the quickest "fix" for an AI is to weaken the check: change the expected value or delete the assertion. The test turns green and the bug ships.
 
@@ -19,7 +19,7 @@ You review a short Markdown spec, not TypeScript. Its "what counts as correct" p
 **What the guards do not do:**
 
 - **Nothing blocks a merge by itself.** The reviewer runs in your Claude Code session when you or Claude run `/qa-warden:review`, not in CI. To make a review mandatory, require a person's approval with branch protection.
-- **The hook that protects assertions covers the healer and the verifier only.** It sees their file edits, not shell commands, and it does not catch every way to weaken a test ([known limits](qa-warden/hooks/README.md)). One example: the healer may change how the test finds an element, and for a "this text is visible" check that can include the text itself. There, the healer's instructions are the main protection. Your own Claude Code session can edit any test. Look twice at a PR that changes an expected value in `tests/` but not in `specs/`.
+- **The hook that protects assertions covers the healer and the verifier only.** It sees their file edits, not shell commands, and it does not catch every way to weaken a test ([known limits](qa-warden/hooks/README.md)). One example: the healer may change how the test finds an element, and for a "this text is visible" check that can include the text itself. No hook stops that, so read the healer's diff. Your own Claude Code session can edit any test. Look twice at a PR that changes an expected value in `tests/` but not in `specs/`.
 - **The verifier simulates only the defects the spec lists** under `must_fail_when` (or `fail_if`). For everything else, the reviewer judges by reading whether the check is strong enough.
 - **No tool can tell whether the spec itself is right or complete.** That is the part you review.
 

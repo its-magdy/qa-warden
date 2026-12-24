@@ -41,7 +41,7 @@
 8. [Agent reference (7 subagents)](#8-agent-reference)
 9. [Skill reference (6 skills)](#9-skill-reference)
 10. [Key concept — the closed oracle vocabulary (16 keys)](#10-the-closed-oracle-vocabulary)
-11. [Key concept — the oracle defenses (why tests can't fake green)](#11-the-oracle-defenses)
+11. [Key concept — the oracle defenses (how the plugin fights fake green)](#11-the-oracle-defenses)
 12. [Key concept — three-tier context](#12-three-tier-context)
 13. [Key concept — CLI vs MCP](#13-cli-vs-mcp)
 14. [Key concept — the page-object reuse layer](#14-the-page-object-reuse-layer)

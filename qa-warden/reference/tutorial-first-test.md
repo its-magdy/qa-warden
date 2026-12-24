@@ -126,8 +126,8 @@ defects listed there.
 
 **This is your one job:** read the oracle and ask *"would this actually catch the bug I care about?"*
 You can do that without ever reading the TypeScript. For example, this oracle notices when the tasks
-page does not appear. It would *not* notice an empty list under a "My tasks" heading; for that, also
-check for a task you know is there. (Notice the password is never written in the spec —
+page does not appear. It would *not* notice an empty list under a "My tasks" heading; for that, ask
+Claude to add a check for a task you know is there. (Notice the password is never written in the spec —
 it comes from `QA_USER_PASSWORD` in your `.env`.)
 
 ## Step 4 — compile it and run it green
@@ -141,10 +141,13 @@ second AI — the *verifier*, which did not write the test — checks that the g
 For every `must_fail_when` (or `fail_if`) rule in the spec, it simulates the defect and confirms
 your test actually turns **red**. It does this inside the test browser, by faking a server response
 or changing the page, and then removes the fake. Your app's code is not changed. Here it makes the
-tasks page fail to appear after sign-in, and the `"My tasks"` check has to fail.
+tasks page fail to appear after sign-in, and a check from your oracle (the `/tasks` address or
+"My tasks") has to fail.
 
 An assertion that stays green even when the thing it checks is broken is the one failure this whole
-toolkit exists to catch, and the AI that wrote the assertion is the last one you'd ask to grade it. The report says **CATCHES** for each defect the test caught. If
+toolkit exists to catch, and the AI that wrote the assertion is the last one you'd ask to grade it.
+
+The report says **CATCHES** for each defect the test caught. If
 it says **BLIND**, the test missed the defect: the verifier files it in `bugs/`, sets the test aside, and
 the spec needs a stronger check.
 
@@ -176,7 +179,8 @@ only matters if it would go *red* on a real problem. Let's prove it does.
 ## Step 7 — prove the test doesn't lie (no code needed)
 
 In Step 4 the verifier faked a broken page and kept the check. Now try the reverse yourself. A
-passing test is worthless if it passes no matter what, so here's how to prove yours is real — by making the check *false* and watching it refuse to stay green:
+passing test is worthless if it passes no matter what, so here's how to prove yours is real — by
+making the check *false* and watching it refuse to stay green:
 
 1. Open `specs/auth/login.md`.
 2. In the `oracle:`, change `text_visible: "My tasks"` to something the app never shows, e.g.
@@ -202,7 +206,7 @@ re-run step 3 (`/qa-warden:gen` again), and it's green again.
 >   **filed in `bugs/`** and the test stays **red on purpose** until the app is fixed, or until *you*
 >   decide to park it as a known failure (reply `park bugs/<slug>.md`);
 > - if your app's wording changed on purpose, it hands the spec back to the planner to update the
->   oracle — it will **not** silently rewrite your check.
+>   oracle — it is told **not** to silently rewrite your check.
 >
 > That boundary — fix the plumbing, never quietly weaken the contract — is why a green suite here
 > means something.

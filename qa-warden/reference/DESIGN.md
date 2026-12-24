@@ -344,7 +344,7 @@ delete them to make the toolkit sound more complete than it is.
 - **Turn budgets are a fail-safe; `maxTurns` is only a runaway ceiling.** Every agent states a
   turn budget in prose, and each one ends in a *behavior*: the healer files a bug and reverts the
   patch, the reviewer leaves its `PARTIAL REVIEW` lead and `FAIL (inconclusive-partial)` verdict standing (§"Fail-closed on inconclusive",
-  `agents/reviewer.md`; CI keys on the FAIL verdict it carries),
+  `agents/reviewer.md`; `/qa-warden:review` records that FAIL),
   exploration and ideation write what they have under an incompleteness banner. The harness
   `maxTurns` field runs **none** of that — it hard-stops and returns output marked PARTIAL. So the
   two are not interchangeable and `maxTurns` must never be set *at* the prose number: pinned at
@@ -354,8 +354,8 @@ delete them to make the toolkit sound more complete than it is.
   (nothing else compared the two: they live in different halves of different files, so a bump to
   either silently inverted the invariant with every check green) (planner 10→16, generator 16→22, verifier 18→24, ideation 20→28, exploration 30→40; reviewer 15→45, the widest gap, because its
   whole-tree fallback is not a wrap-up but a full alternate execution mode DESIGNED to exceed
-  the budget — and because a cut-off there is uniquely dangerous: CI keys on a reviewer FAIL, so
-  a hard-stop before the verdict is written reads as GREEN. The durable guard is the
+  the budget — and because a cut-off there is uniquely dangerous: a hard-stop
+  before the verdict is written leaves no FAIL, which a reader can take for a pass. The durable guard is the
   verdict-first rule (`agents/reviewer.md` §Inputs: write `PARTIAL REVIEW` + `FAIL
   (inconclusive-partial)` BEFORE the judgment pass, then revise N upward), which degrades to a
   truthful under-count instead of a false green; the ceiling only bounds a runaway;
