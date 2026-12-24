@@ -40,7 +40,7 @@ recipes; this skill owns the mode-selection, caveats, and output format below
 **Exit codes (every mode):** `0` = completed cleanly — read the named JSON and
 summarize per the mode section below. `2` = do NOT report a pass; the script
 already printed why (missing/stale/corrupt/zero-test JSON, `NOTHING EXECUTED` — every
-test was skipped, so nothing was checked — a non-zero
+test was skipped, or only setup tests ran, so nothing was checked — a non-zero
 Playwright exit masked by a 0-failure JSON — F-04 — a run interrupted or killed
 before it finished, or bad args). Stop and
 relay that message rather than summarizing.
@@ -86,7 +86,7 @@ sink; `dotenv({quiet:true})` keeps it valid JSON):
   same line.
 - Total / passed / failed / flaky / skipped (`jq '.stats' artifacts/last-run.json`:
   passed = `expected`, failed = `unexpected`). The script's `last-run:` line prints
-  `total=`, `skipped=` and `flaky=` too. A run with some tests skipped is still a
+  `total=`, `skipped=`, `flaky=` and `setup=` (login setup tests in the total) too. A run with some tests skipped is still a
   PASS, but say so in the roll-up: the ratio counts only tests that ran, e.g.
   `SMOKE: PASS (3/3) · 1 skipped · 1 flaky`.
 - For each failure: spec path + first error line + pointer to
@@ -118,7 +118,7 @@ primary use of this mode while fixing one), prefix the run:
 `QA_RUN_QUARANTINE=1 npx playwright test "$TEST" --repeat-each=…` by hand, or
 temporarily drop the tag.
 
-If every repeat was skipped, the script prints `NOTHING EXECUTED` and exits 2: do **not**
+If every repeat was skipped (a passing setup test does not count), the script prints `NOTHING EXECUTED` and exits 2: do **not**
 report stability — relay the reason and stop.
 
 Report:
@@ -163,4 +163,5 @@ What it cannot see, and the script says so rather than staying quiet:
 Report: the selected/passed/failed counts from `reports/changed.json`, per-failure first error
 line + `/qa-warden:heal <dir>` command as in `mode=smoke`, and any listed stale specs. If the script
 printed `NOTHING SELECTED`, report exactly that — **nothing ran, so it is not a pass** — and
-suggest `mode=smoke` if the user wanted a health signal.
+suggest `mode=smoke` if the user wanted a health signal. If it printed `only setup tests were
+selected`, relay that line with the count: the setup passed, but it is **not a pass of the app**.
