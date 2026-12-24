@@ -30,15 +30,16 @@
 //   • the prod marker: `(^|[.-])(prod|production)\d*($|[.-])` on the host, case-insensitive — not a
 //     bare `prod` substring (that false-positives on product/reproduction), but admin-prod,
 //     shop.production.acme and numbered prod1/prod01 do trip.
-//   • QA_ALLOW_PROD=1 (exactly "1") lifts the prod-MARKER check ONLY.
+//   • QA_NON_PROD_HOSTS, for a staging host whose NAME trips the marker (pre-prod.acme.com): a
+//     comma-separated list of exact host names. A listed host passes the marker check, and every
+//     other host is still screened. No wildcards, suffixes, ports, schemes or paths; an entry that is
+//     not a plain host name refuses the whole run, so it can never be read as something wider.
+//   • QA_ALLOW_PROD=1 (exactly "1") lifts the prod-MARKER check ONLY, for every URL at once.
 // Residual limit: a prod host with no telltale name (www.acme.com, an IP literal, `prodapi`) cannot
 // be auto-detected — keep every BASE_URL_* on staging/QA explicitly.
 //
 // Toolkit-owned and edit-denied (.claude/settings.json); /qa-warden:init --resync refreshes it and
 // /qa-warden:doctor Check 8 compares it with the plugin's copy.
-
-import { realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 export const TARGET_NAME_RE = /^(BASE_URL[A-Z0-9_]*|API_URL|[A-Z0-9_]*_API_URL)$/;
 export const PROD_RE = /(^|[.-])(prod|production)\d*($|[.-])/i;
@@ -121,17 +122,50 @@ export function maskUrl(value) {
 }
 
 /**
- * The verdict for ONE value: 'placeholder' | 'prod' | 'ok'.
+ * QA_NON_PROD_HOSTS, parsed. `invalid` holds the 1-based positions of the entries that are not a plain
+ * host name: positions, not values, because an entry pasted as a URL can carry credentials.
+ * @param {string | undefined} list
+ * @returns {{ hosts: Set<string>, invalid: number[] }}
+ */
+export function nonProdHosts(list) {
+  /** @type {Set<string>} */
+  const hosts = new Set();
+  /** @type {number[]} */
+  const invalid = [];
+  // Split on commas only: `a, b` is an invalid entry here because it is one for the shell layer, which
+  // sources .env and would run `b` as a command.
+  const entries = (list ?? '').replace(/\r$/, '').split(',').filter(Boolean);
+  entries.forEach((entry, i) => {
+    // The same parser the screened URLs go through, so case and IDN forms compare equal. It accepts
+    // more than a host (`*.acme.com`, `a@b`, `host/path`), so the entry's own shape is tested first.
+    let host = '';
+    if (!/[/\\@:?#*%\s]/.test(entry)) {
+      try {
+        host = new URL(`http://${entry}`).hostname;
+      } catch {
+        // not a host
+      }
+    }
+    if (/^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?$/.test(host)) hosts.add(host);
+    else invalid.push(i + 1);
+  });
+  return { hosts, invalid };
+}
+
+/**
+ * The verdict for ONE value. 'allowed' is a host with the prod marker that QA_NON_PROD_HOSTS names;
+ * it passes like 'ok', and both layers say so.
  * @param {string} value
  * @param {boolean} allowProd
- * @returns {{ host: string, verdict: 'placeholder' | 'prod' | 'ok' }}
+ * @param {Set<string>} [allowedHosts]
+ * @returns {{ host: string, verdict: 'placeholder' | 'prod' | 'allowed' | 'ok' }}
  */
-export function screenValue(value, allowProd) {
+export function screenValue(value, allowProd, allowedHosts = new Set()) {
   const host = hostOf(value);
   if (PLACEHOLDER_VALUE_RE.test(value) || PLACEHOLDER_HOST_RE.test(host)) {
     return { host, verdict: 'placeholder' };
   }
-  if (!allowProd && PROD_RE.test(host)) return { host, verdict: 'prod' };
+  if (!allowProd && PROD_RE.test(host)) return { host, verdict: allowedHosts.has(host) ? 'allowed' : 'prod' };
   return { host, verdict: 'ok' };
 }
 
@@ -153,21 +187,23 @@ export function targetNames(env) {
  */
 export function screenTargets(env, args = []) {
   const allowProd = env.QA_ALLOW_PROD === '1';
+  const { hosts, invalid: invalidHosts } = nonProdHosts(env.QA_NON_PROD_HOSTS);
   const primary = env.BASE_URL_APP ?? env.BASE_URL ?? '';
   const primaryEmpty = primary === '';
-  /** @type {{ kind: 'target' | 'argument', name: string, value: string, host: string, verdict: 'placeholder' | 'prod' | 'ok' }[]} */
+  /** @type {{ kind: 'target' | 'argument', name: string, value: string, host: string, verdict: 'placeholder' | 'prod' | 'allowed' | 'ok' }[]} */
   const results = [];
   for (const name of targetNames(env)) {
     const value = env[name];
     if (!value) continue;
-    results.push({ kind: 'target', name, value, ...screenValue(value, allowProd) });
+    results.push({ kind: 'target', name, value, ...screenValue(value, allowProd, hosts) });
   }
   args.forEach((value, i) => {
     if (!value) return;
-    results.push({ kind: 'argument', name: String(i + 1), value, ...screenValue(value, allowProd) });
+    results.push({ kind: 'argument', name: String(i + 1), value, ...screenValue(value, allowProd, hosts) });
   });
-  const refused = primaryEmpty || results.some((r) => r.verdict !== 'ok');
-  return { allowProd, primary, primaryEmpty, results, verdict: refused ? 'REFUSED' : 'PASS' };
+  const refused =
+    primaryEmpty || invalidHosts.length > 0 || results.some((r) => r.verdict !== 'ok' && r.verdict !== 'allowed');
+  return { allowProd, primary, primaryEmpty, invalidHosts, results, verdict: refused ? 'REFUSED' : 'PASS' };
 }
 
 // --- CLI mode (what scripts/prod-guard.sh runs) -------------------------------------------------
@@ -177,8 +213,9 @@ export function screenTargets(env, args = []) {
 //     <NAME>                                    one per screened var set in the environment
 //   node prod-guard-core.mjs screen [url ...]
 //     primary   set|empty
-//     target    <NAME>  ok|placeholder|prod  <host>
-//     argument  <N>     ok|placeholder|prod  <host>     N = 1-based position of the url argument
+//     allowlist <N>     invalid  -                      N = 1-based position in QA_NON_PROD_HOSTS
+//     target    <NAME>  ok|allowed|placeholder|prod  <host>
+//     argument  <N>     ok|allowed|placeholder|prod  <host>     N = 1-based position of the url argument
 //     verdict   PASS|REFUSED                            always the LAST line
 // A missing `verdict` line means the core did not finish — the shell guard refuses on that.
 function cli(argv) {
@@ -194,6 +231,7 @@ function cli(argv) {
   if (mode === 'screen') {
     const result = screenTargets(process.env, rest);
     const lines = [`primary\t${result.primaryEmpty ? 'empty' : 'set'}`];
+    for (const n of result.invalidHosts) lines.push(`allowlist\t${n}\tinvalid\t-`);
     for (const r of result.results) {
       lines.push(`${r.kind}\t${r.name}\t${r.verdict}\t${clean(r.host)}`);
     }
@@ -205,17 +243,9 @@ function cli(argv) {
   return 2;
 }
 
-// Run the CLI only when this file is the entry point, never on import from prod-guard.ts.
-// Compared as real paths: Node resolves the entry module through symlinks (macOS /var is
-// /private/var), argv[1] does not.
-function isEntryPoint() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-if (isEntryPoint()) {
+// Run the CLI only when this file is the entry point, never on import from prod-guard.ts. By name, not
+// `import.meta.url`: in a project that is not `"type": "module"` Playwright compiles this file to
+// CommonJS, where `import.meta` is a syntax error and no test could start.
+if (/(^|[\\/])prod-guard-core\.mjs$/.test(process.argv[1] ?? '')) {
   process.exitCode = cli(process.argv.slice(2));
 }

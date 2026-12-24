@@ -9,7 +9,8 @@
 //
 // It decides NOTHING itself. The verdict — the screened var-name set (every BASE_URL_*,
 // API_URL, *_API_URL), WHATWG host extraction with the scheme-less `host:port` fallback,
-// placeholder sentinels, the word-boundary prod marker and the QA_ALLOW_PROD=1 override —
+// placeholder sentinels, the word-boundary prod marker, the QA_NON_PROD_HOSTS exact-host list
+// and the QA_ALLOW_PROD=1 override —
 // lives in scripts/prod-guard-core.mjs, which scripts/prod-guard.sh runs too. One file, so
 // the two layers cannot disagree on what "prod" means; see that file for each rule's why.
 // This module only turns the core's result into the throw Playwright needs.
@@ -65,6 +66,15 @@ export function refuseUnsafeTargets(urls: string[] = []): void {
     );
   }
 
+  // A list that cannot be read as exact hosts is a config error, like a placeholder: no env escape.
+  if (result.invalidHosts.length > 0) {
+    throw new Error(
+      `[prod-guard] REFUSING to run: QA_NON_PROD_HOSTS entry ${result.invalidHosts.join(', ')} is not a plain host name.\n` +
+        'Write exact hosts separated by commas (pre-prod.acme.com,non-prod.acme.com): ' +
+        'no spaces, wildcard, scheme, port or path.',
+    );
+  }
+
   const offenders = result.results
     .filter((r) => r.verdict === 'prod')
     .map((r) => `${label(r)} (host: ${r.host})`);
@@ -72,8 +82,9 @@ export function refuseUnsafeTargets(urls: string[] = []): void {
     throw new Error(
       '[prod-guard] REFUSING to run: a screened URL (BASE_URL_*/API_URL/baseURL) looks like PRODUCTION:\n' +
         offenders.map((o) => `  • ${o}`).join('\n') +
-        '\n\nThis suite mutates data. Point BASE_URL_* at staging/QA, or set ' +
-        'QA_ALLOW_PROD=1 ONLY if you are certain this target is safe to run against.',
+        '\n\nThis suite mutates data. Point BASE_URL_* at staging/QA. If a host above is NOT production ' +
+        'and only its name looks like it, the user can list that exact host in QA_NON_PROD_HOSTS in .env. ' +
+        'Set QA_ALLOW_PROD=1 ONLY if you are certain this target is safe to run against.',
     );
   }
 
@@ -94,4 +105,11 @@ export default function globalProdGuard(): void {
     );
   }
   refuseUnsafeTargets();
+  const listed = screenTargets(process.env).results.filter((r) => r.verdict === 'allowed');
+  if (listed.length > 0) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      '[prod-guard] allowed by QA_NON_PROD_HOSTS: ' + listed.map((r) => `${r.host} (${r.name})`).join(', '),
+    );
+  }
 }

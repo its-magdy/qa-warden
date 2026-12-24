@@ -17,9 +17,10 @@ never carry the same number**, or the second one has no way to announce itself.
 ## [Unreleased]
 
 **Upgrading an existing project:** run `/qa-warden:init --resync` to refresh `scripts/check-last-run.sh`
-and add the `pretest:smoke` and `posttest:smoke` scripts to `package.json`. If you armed the nightly
+and the production guard (`scripts/prod-guard*`), which `QA_NON_PROD_HOSTS` needs, and to add the
+`pretest:smoke` and `posttest:smoke` scripts to `package.json`. If you armed the nightly
 workflow, resync does not touch it: see "Your CI result can change" below. `/qa-warden:run`,
-`/qa-warden:batch-fix` and doctor use the plugin's copy of the script until then. The healer and the
+`/qa-warden:batch-fix` and doctor use the plugin's copy of `check-last-run.sh` until then. The healer and the
 hook change with the plugin. Your `CLAUDE.md` is yours, so copy these rules from the
 template into it: "A red test stays red until a human decides" (§"Escalation rules"), **Status** and
 **Evidence** (§"Bug-report schema": an older file still tells agents to set `fixed` after a green run) and
@@ -152,6 +153,27 @@ a file does not take it out of the git history.
   then `.3`; content that is already backed up is not saved again.
 - **`--resync` says when it changed the Playwright version** and asks you to run
   `npx playwright install chromium`. It runs `npm install`, which downloads no browsers.
+- **Init no longer damages or half-configures a project that already has something in it** (#42). Inside
+  another git repository it creates no nested one, which broke the outer repository's `git add -A`. A
+  `package.json` without `@playwright/test`, `@playwright/cli` or `dotenv` stops init before it writes
+  anything, and says to give the suite a folder of its own; so does `--resync` where init never ran. A
+  Playwright config of your own that does not load the production guard is named, and so is a
+  `playwright.config.js` that the new `.ts` hides. An argument it does not know, such as `--re-sync`, is
+  refused (exit 2) instead of running a plain init. The production guard also loads in a project whose
+  `package.json` is not `"type": "module"`.
+- **The shipped `package-lock.json` is now exactly what `npm install` writes** (#31), so an install does
+  not change it.
+- **`/qa-warden:coverage` and `/qa-warden:impact` read route manifests one at a time** (#43). One malformed
+  manifest hid the valid ones after it, and coverage listed their routes as untested. Both now name every
+  manifest they could not read, an empty one included. Without a `jq` that runs, impact exits 2 instead of
+  printing an empty `### MATCHES`, and coverage marks dimensions 0 and 4 unavailable.
+- **Doctor's prerelease check matches versions, not letters** (#43): `file:../src/helpers` failed over the
+  "rc" in `src`. Its lock check looks only at a test's details, so test data such as
+  `{ lock: 'front-door' }` is no longer reported as a singleton lock.
+- **A staging host such as `pre-prod.acme.com` can be allowed by name** (#45). List it in
+  `QA_NON_PROD_HOSTS` in `.env`: exact hosts, separated by commas, no spaces or wildcards. Every other host is
+  still checked, and an entry that is not a plain host name refuses the run. Until now the only way past
+  the production guard was `QA_ALLOW_PROD=1`, which turns the check off for every URL.
 - Doctor no longer reports lockfile drift after a plain `npm install`, because it compares locked
   versions instead of bytes (the warning in #31).
 

@@ -7,7 +7,9 @@
 # the BASE_URL-only guard — B-3). Extracts each host, and
 # refuses on a word-boundary prod marker. NOT a bare `prod` substring match: that
 # false-positives on `product`/`reproduction` and false-negatives on prod hosts
-# without "prod" in the name. QA_ALLOW_PROD=1 overrides the prod-marker check ONLY;
+# without "prod" in the name. A staging host whose name trips the marker (pre-prod.acme.com) goes in
+# QA_NON_PROD_HOSTS in .env: exact host names, comma-separated, no spaces and no wildcards.
+# QA_ALLOW_PROD=1 overrides the prod-marker check ONLY, but for every URL;
 # placeholder / empty-target refusals are config errors with NO env escape (fix .env).
 #
 # Layer 2 is scripts/prod-guard.ts — the ENFORCED globalSetup that throws before
@@ -122,8 +124,8 @@ rc=0
 # line (see its CLI comment) and `verdict` LAST. The output is accepted only WHOLE, or the run is
 # refused — never read leniently:
 #   • node must exit 0 (a crash after a verdict-shaped line is a crash);
-#   • line 1 is `primary set|empty`; every other line but the last is a well-formed `target` or
-#     `argument` record; the LAST line is exactly `verdict PASS` or `verdict REFUSED`, once;
+#   • line 1 is `primary set|empty`; every other line but the last is a well-formed `allowlist`,
+#     `target` or `argument` record; the LAST line is exactly `verdict PASS` or `verdict REFUSED`, once;
 #   • a PASS verdict next to a non-ok record or an empty primary is a contradiction → refuse.
 # NODE_OPTIONS is cleared for the call (see the `names` call above for why).
 CORE_OUT=$(NODE_OPTIONS='' node "$CORE" screen "$@")
@@ -134,9 +136,14 @@ if [ "$core_rc" -ne 0 ]; then
 fi
 printf '%s\n' "$CORE_OUT" | awk -F'\t' '
   NR == 1 { if ($0 != "primary\tset" && $0 != "primary\tempty") bad = 1; if ($0 == "primary\tempty") refusing = 1; next }
+  $1 == "allowlist" {
+    if (NF != 4 || $2 !~ /^[0-9]+$/ || $3 != "invalid") bad = 1
+    refusing = 1
+    next
+  }
   ($1 == "target" && $2 ~ /^[A-Z0-9_]+$/) || ($1 == "argument" && $2 ~ /^[0-9]+$/) {
-    if (NF != 4 || $3 !~ /^(ok|placeholder|prod)$/) bad = 1
-    if ($3 != "ok") refusing = 1
+    if (NF != 4 || $3 !~ /^(ok|allowed|placeholder|prod)$/) bad = 1
+    if ($3 != "ok" && $3 != "allowed") refusing = 1
     next
   }
   $0 == "verdict\tPASS" || $0 == "verdict\tREFUSED" { verdicts++; last = NR; verdict = $2; next }
@@ -172,6 +179,11 @@ while IFS="$TAB" read -r kind name verdict host; do
     ''|*[!A-Z0-9_]*) continue ;;
   esac
   case "$kind" in
+    allowlist)
+      echo "REFUSING: QA_NON_PROD_HOSTS entry $name is not a plain host name. Write exact hosts separated by commas, no spaces (pre-prod.acme.com,non-prod.acme.com): no wildcard, scheme, port or path."
+      rc=1
+      continue
+      ;;
     target)
       v="$name"
       eval "val=\$$name"
@@ -192,8 +204,11 @@ while IFS="$TAB" read -r kind name verdict host; do
       rc=1
       ;;
     prod)
-      echo "REFUSING: '$host' ($v) looks like production. Set QA_ALLOW_PROD=1 only if you are certain."
+      echo "REFUSING: '$host' ($v) looks like production. If it is NOT, and only its name looks like it, the user can list that exact host in QA_NON_PROD_HOSTS in .env. Set QA_ALLOW_PROD=1 only if you are certain."
       rc=1
+      ;;
+    allowed)
+      echo "allowed: '$host' ($v) is listed in QA_NON_PROD_HOSTS"
       ;;
   esac
 done <<EOF

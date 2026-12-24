@@ -111,6 +111,11 @@
 #                      restored and a Playwright change names the browser command; three resyncs with
 #                      edits in between leave every earlier backup as it was; unreadable JSON is kept
 #  19. parked tests   doctor Check 11d lists every test a marker keeps from failing, @smoke first
+#  20. odd input      init inside another repository, with an unknown argument, a package.json without
+#                      the toolkit's packages or a Playwright config of the project's own; the shipped
+#                      lockfile unchanged by npm install; QA_NON_PROD_HOSTS in both guards; coverage and
+#                      impact with an unreadable manifest or a jq that cannot run; doctor's prerelease
+#                      and lock checks on values that only look like one
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEMPLATES="$here/templates"
 SCAFFOLD="$here/bin/qa-scaffold"
@@ -3646,6 +3651,272 @@ grep -v "test.fail(\|fee === \|fee is \|^    );" "$PK/tests/shop/checkout.spec.t
 mv "$PK/tests/shop/c.new" "$PK/tests/shop/checkout.spec.ts"
 run_doctor "$PK"
 dr_lacks "with no marker left, doctor says nothing about parking" "parked"
+
+echo "== 20. init in a repository or project that already has something, and answers read from odd input"
+echo "  -- init: a folder inside another repository"
+new_dir; OUT20=$DIR
+git -C "$OUT20" init -q
+mkdir -p "$OUT20/qa/deep"
+stamp "$OUT20/qa"
+check_eq "init in a subfolder of a repository exits 0" "0" "$RC"
+check "  creates no nested repository" test ! -e "$OUT20/qa/.git"
+check "  and says so" grep -qF "inside a git repository; no new one was created" <<<"$OUT"
+check "  git add -A in the outer repository works" git -C "$OUT20" add -A
+check "  and stages the project" test -n "$(git -C "$OUT20" ls-files qa/playwright.config.ts)"
+check_eq "  but not .env" "" "$(git -C "$OUT20" ls-files qa/.env)"
+new_dir; D=$DIR; mkdir -p "$D/.git" "$D/qa"   # a repository git cannot read
+stamp "$D/qa"
+check "a parent .git that git cannot read: still no nested repository" test ! -e "$D/qa/.git"
+new_dir; D=$DIR; stamp "$D"
+check "outside any repository one is created" test -d "$D/.git"
+new_dir; D=$DIR; git -C "$D" init -q --bare; mkdir "$D/qa"
+stamp "$D/qa"
+check_eq "a folder in a bare repository is in no work tree: init finishes" "0 yes" "$RC $([ -f "$D/qa/.env" ] && echo yes)"
+
+echo "  -- init: arguments it does not know"
+new_dir; D=$DIR
+for bad_arg in --re-sync --noinstall resync; do
+  OUT=$("$BASH" "$SCAFFOLD" "$D" "$bad_arg" 2>&1); RC=$?
+  check_eq "'$bad_arg' is refused (exit 2)" "2" "$RC"
+  check "  and named" grep -qF "unknown argument '$bad_arg'" <<<"$OUT"
+done
+OUT=$(cd "$D" && "$BASH" "$SCAFFOLD" --resync 2>&1); RC=$?
+check_eq "an option in the directory's place is refused (exit 2)" "2" "$RC"
+check_eq "  and none of them wrote anything" "" "$(ls -A "$D")"
+
+echo "  -- init: a package.json without the toolkit's packages"
+new_dir; D=$DIR
+printf '{ "name": "shop", "dependencies": { "react": "19.0.0", "dotenv": "17.0.0" } }\n' > "$D/package.json"
+before=$(snapshot "$D")
+stamp "$D"
+check_eq "init stops (exit 1), with --no-install too" "1" "$RC"
+check_same "  before it writes anything" "$before" "$(snapshot "$D")"
+check "  names what is missing, and not what is there" grep -qF "(@playwright/test, @playwright/cli)" <<<"$OUT"
+check "  and says to use a folder of its own" grep -qF "make a new folder for it" <<<"$OUT"
+stamp "$D"
+check_same "  as often as it is run" "$before" "$(snapshot "$D")"
+stamp "$D" --resync
+check_eq "--resync where init never ran stops too" "1" "$RC"
+check_same "  and does not write our pins into that package.json" "$before" "$(snapshot "$D")"
+new_dir; NONODE=$DIR   # every command the scaffold may use, except node
+for tool in bash cat chmod cmp cp cut dirname find git grep head jq mkdir mktemp mv pwd rm sed sort tail tr wc; do
+  ln -s "$(command -v "$tool")" "$NONODE/$tool"
+done
+OUT=$(PATH="$NONODE" "$BASH" "$SCAFFOLD" "$D" --no-install 2>&1); RC=$?
+check_eq "without node to read it, init stops as well" "1 1" "$RC $(grep -c 'without node on PATH' <<<"$OUT")"
+check_same "  having written nothing" "$before" "$(snapshot "$D")"
+printf '{ "name": "shop", "type": "commonjs", "devDependencies": { "@playwright/test": "1.63.0", "@playwright/cli": "0.1.17", "dotenv": "17.4.2" } }\n' > "$D/package.json"
+stamp "$D"
+check_eq "one that has them all goes through" "0" "$RC"
+check_eq "the guard core has no import.meta, which cannot load in a CommonJS project" "0" "$(sed 's|//.*||' "$D/scripts/prod-guard-core.mjs" | grep -c 'import\.meta')"
+printf '{ "name": ' > "$D/package.json"
+stamp "$D"
+check_eq "a package.json that is not JSON stops init too" "1" "$RC"
+check "  naming the reason" grep -qF "package.json is not valid JSON" <<<"$OUT"
+
+new_dir; D=$DIR; stamp "$D"
+jq_edit "$D/package.json" 'del(.devDependencies["@playwright/cli"])'
+stamp "$D"
+check_eq "a project init did set up that lost a package is sent to --resync, not to a new folder" "1 1 0" \
+  "$RC $(grep -cF '/qa-warden:init --resync puts them back' <<<"$OUT") $(grep -c 'new folder' <<<"$OUT")"
+stamp "$D" --resync
+check_eq "  which repairs it" "0 $(jq -r '.devDependencies["@playwright/cli"]' "$TEMPLATES/package.json")" "$RC $(jq -r '.devDependencies["@playwright/cli"]' "$D/package.json")"
+
+echo "  -- init: a Playwright config of the project's own"
+own_config() { grep -cF "playwright.config.ts is your own and does not load the production guard" <<<"$OUT"; }
+new_dir; D=$DIR
+printf "// scripts/prod-guard.ts is not used here\nexport default { globalSetup: './mine.ts', use: {} }; // prod-guard\n" > "$D/playwright.config.ts"
+sum=$(cksum < "$D/playwright.config.ts")
+stamp "$D"
+check_eq "a config without the guard is named, on the spot and after the done banner" "2" "$(own_config)"
+check_eq "  and never edited" "$sum" "$(cksum < "$D/playwright.config.ts")"
+for body in "{ timeout: 3 /* globalSetup: './scripts/prod-guard.ts' */ }" "{ globalSetup: './mine.ts' // was './scripts/prod-guard.ts'
+  }" "{ globalSetup: './e2e/prod-guard-disabled.ts' }" "{ metadata: { note: \"globalSetup: './scripts/prod-guard.ts'\" } }"; do
+  printf 'export default %s;\n' "$body" > "$D/playwright.config.ts"
+  stamp "$D"
+  check_eq "nor is a mention of it the guard: ${body%%$'\n'*}" "2" "$(own_config)"
+done
+printf "const globalSetup = './scripts/prod-guard.ts';\nexport default defineConfig({ testMatch: '**/*.x.ts', globalSetup });\n" > "$D/playwright.config.ts"
+stamp "$D"
+check_eq "a config that names it through a constant loads it" "0" "$(own_config)"
+for setup in "'./scripts/prod-guard.ts'" "[
+    './mine.ts',
+    './scripts/prod-guard.ts',
+  ]"; do
+  printf 'export default {\n  globalSetup: %s,\n};\n' "$setup" > "$D/playwright.config.ts"
+  stamp "$D"
+  check_eq "a config that loads the guard is not (globalSetup: ${setup%%$'\n'*})" "0" "$(own_config)"
+done
+new_dir; D=$DIR; stamp "$D"; stamp "$D"
+check_eq "nor is the shipped one" "0" "$(own_config)"
+new_dir; D=$DIR; printf 'module.exports = {};\n' > "$D/playwright.config.js"
+stamp "$D"
+check "a playwright.config.js that the new .ts now hides is named" grep -qF "this project has a playwright.config.js" <<<"$OUT"
+
+echo "  -- the shipped lockfile is what npm itself writes, so an install is not drift"
+new_dir; D=$DIR; new_dir; NPMC=$DIR
+stamp "$D"
+# Offline with an empty cache: npm resolves the tree from the lockfile alone and writes it back.
+check "npm install accepts the stamped project offline" "$BASH" -c \
+  "cd '$D' && npm install --package-lock-only --offline --no-audit --no-fund --cache '$NPMC'"
+check "  and leaves package-lock.json as shipped" cmp -s "$TEMPLATES/package-lock.json" "$D/package-lock.json"
+run_doctor "$D"
+dr_lacks "  so doctor reports no drift" "substrate drift"
+
+echo "  -- the production guard's exact-host list (QA_NON_PROD_HOSTS), in both entry points"
+TABLE20="$PGT/allow-table.txt"
+L=QA_NON_PROD_HOSTS=pre-prod.acme.com,non-prod.acme.com
+cat > "$TABLE20" <<EOF
+# verdict | reason      | label                                              | environment
+REFUSED   | prod        | pre-prod with no list                              | BASE_URL_APP=https://pre-prod.acme.com
+PASS      | -           | a listed host                                      | $L BASE_URL_APP=https://pre-prod.acme.com/login
+PASS      | -           | the second listed host, any port, case and scheme  | $L BASE_URL_APP=HTTP://Non-Prod.ACME.com:8080
+PASS      | -           | listed in capitals                                 | QA_NON_PROD_HOSTS=PRE-PROD.acme.com BASE_URL_APP=https://pre-prod.acme.com
+PASS      | -           | scheme-less listed host                            | $L BASE_URL_APP=pre-prod.acme.com:3000
+REFUSED   | prod        | another host is still screened                     | $L BASE_URL_APP=https://pre-prod.acme.com API_URL=https://api.prod.acme.com
+REFUSED   | prod        | the parent domain is not listed                    | QA_NON_PROD_HOSTS=pre-prod.acme.com BASE_URL_APP=https://prod.acme.com
+REFUSED   | prod        | a subdomain of a listed host                       | $L BASE_URL_APP=https://prod.pre-prod.acme.com
+REFUSED   | prod        | a listed host as a prefix                          | $L BASE_URL_APP=https://pre-prod.acme.com.prod.evil.dev
+REFUSED   | prod        | a listed host as userinfo                          | $L BASE_URL_APP=https://pre-prod.acme.com@prod.acme.com
+REFUSED   | prod        | a listed host after a backslash                    | $L BASE_URL_APP=https://prod.acme.com\\@pre-prod.acme.com
+REFUSED   | prod        | a listed host in the path                          | $L BASE_URL_APP=https://prod.acme.com/pre-prod.acme.com
+REFUSED   | other       | a wildcard refuses the run                         | QA_NON_PROD_HOSTS=*.acme.com BASE_URL_APP=https://pre-prod.acme.com
+REFUSED   | other       | even beside a target that needs no list            | QA_NON_PROD_HOSTS=pre-prod.acme.com,* BASE_URL_APP=https://staging.acme.dev
+REFUSED   | other       | a suffix                                           | QA_NON_PROD_HOSTS=.acme.com BASE_URL_APP=https://staging.acme.dev
+REFUSED   | other       | a whole URL                                        | QA_NON_PROD_HOSTS=https://pre-prod.acme.com BASE_URL_APP=https://pre-prod.acme.com
+REFUSED   | other       | a port                                             | QA_NON_PROD_HOSTS=pre-prod.acme.com:443 BASE_URL_APP=https://pre-prod.acme.com
+REFUSED   | other       | another separator                                  | QA_NON_PROD_HOSTS=pre-prod.acme.com;non-prod.acme.com BASE_URL_APP=https://pre-prod.acme.com
+REFUSED   | other       | QA_ALLOW_PROD=1 does not excuse a broken list      | QA_ALLOW_PROD=1 QA_NON_PROD_HOSTS=*.acme.com BASE_URL_APP=https://staging.acme.dev
+PASS      | -           | an empty list is no list                           | QA_NON_PROD_HOSTS= BASE_URL_APP=https://staging.acme.dev
+REFUSED   | placeholder | a list does not excuse a placeholder               | QA_NON_PROD_HOSTS=staging.example.com BASE_URL_APP=https://staging.example.com
+EOF
+TS_OUT=$(cd "$PGT/ts" && node --experimental-strip-types --no-warnings driver.mjs "$TABLE20" "$PGT/ts/scripts/prod-guard.ts" 2>/dev/null)
+rows=0
+while IFS='|' read -r want reason label assigns; do
+  trim want
+  case "$want" in ''|'#'*) continue ;; esac
+  trim reason; trim label
+  rows=$((rows+1))
+  read -r -a envs <<<"${assigns//\\/\\\\}"
+  PG_OUT=$(env -i PATH="$PATH" CLAUDE_PROJECT_DIR="$EMPTY" "${envs[@]}" /bin/sh "$PROD_GUARD" 2>&1)
+  if [ $? -eq 0 ]; then sh_got="PASS -"
+  # The shell guard prints every refusal, the .ts throws the first: a broken list, before the marker.
+  elif grep -qF "is not a plain host name" <<<"$PG_OUT"; then sh_got="REFUSED other"
+  else sh_got="REFUSED $(sh_reason)"; fi
+  check_eq "sh  $label" "$want $reason" "$sh_got"
+  check_eq "ts  $label" "$want $reason" "$(sed -n "${rows}p" <<<"$TS_OUT" | tr '\t' ' ')"
+done < <(sed 's/\\\\/\\/g' "$TABLE20")
+check_nonzero "the list's table has rows" "$rows"
+pg 0 "a list from a .env with CRLF line ends" "QA_NON_PROD_HOSTS=pre-prod.acme.com$(printf '\r')" BASE_URL_APP=https://pre-prod.acme.com
+pg 0 "a listed host passes" QA_NON_PROD_HOSTS=pre-prod.acme.com BASE_URL_APP=https://pre-prod.acme.com
+has_out "  and the guard says why" "allowed: 'pre-prod.acme.com' (BASE_URL_APP) is listed in QA_NON_PROD_HOSTS"
+pg 0 "  also for a URL given as an argument" QA_NON_PROD_HOSTS=pre-prod.acme.com BASE_URL_APP=https://staging.acme.dev -- https://pre-prod.acme.com
+pg 1 "an entry pasted as a URL is refused by its position" QA_NON_PROD_HOSTS=non-prod.acme.com,https://u:hunter2@pre-prod.acme.com BASE_URL_APP=https://staging.acme.dev
+has_out "  which is 2" "QA_NON_PROD_HOSTS entry 2 is not a plain host name"
+lacks_out "  and its password is not printed" "hunter2"
+
+echo "  -- coverage and impact: a manifest that cannot be read, and a jq that cannot run"
+new_dir; M=$DIR
+stamp "$M"
+mkdir -p "$M/artifacts/route-manifests/shop" "$M/specs/_context/app"
+printf -- '- path: "/cart"\n- path: "/pay"\n- path: "/refund"\n' > "$M/specs/_context/app/shop.md"
+# One jq over every file stops at the malformed one and never reads what follows it. `find` lists files
+# in directory order, which differs per file system, so sort it: `a-…` then always comes first.
+printf '#!/bin/sh\n%s "$@" | sort\n' "$(command -v find)" > "$M/find"; chmod +x "$M/find"
+printf '{"routes": ["/refund"\n' > "$M/artifacts/route-manifests/shop/a-broken.json"
+printf '{"routes":["/cart"],"area":"shop","spec":"specs/shop/cart.md"}\n' > "$M/artifacts/route-manifests/shop/cart.json"
+printf '{"routes":["/pay"],"area":"shop","spec":"specs/shop/pay.md"}\n' > "$M/artifacts/route-manifests/shop/pay.json"
+: > "$M/artifacts/route-manifests/shop/z-empty.json"
+printf '{"routes":"/cart"}\n' > "$M/artifacts/route-manifests/shop/z-string.json"
+CV_OUT=$(cd "$M" && PATH="$M:$PATH" "$BASH" "$COVERAGE" "" 2>&1)
+untested() { sed -n '/^-- declared in an area file/,/^-- touched by tests/p' <<<"$CV_OUT" | grep '⚠' | tr -d ' ⚠' | tr '\n' ' '; }
+check_eq "coverage: only the malformed manifest's route reads as untested" "/refund " "$(untested)"
+check_eq "  and dim 0 names every manifest it could not read" \
+  "a-broken.json z-empty.json z-string.json " \
+  "$(sed -n '/^-- UNREADABLE manifests/,/^==/p' <<<"$CV_OUT" | sed -n 's|^  ⚠ .*/||p' | tr '\n' ' ')"
+check "  dim 4 counts the readable ones" grep -qxF "distinct routes: 2" <<<"$CV_OUT"
+check "  as a floor" grep -qF "FLOOR, not the total: 3 manifest(s) could not be read" <<<"$CV_OUT"
+IM_OUT=$(cd "$M" && "$BASH" "$IMPACT" route=/pay 2>"$M/im.err"); IM_RC=$?
+check_eq "impact: the match after the malformed manifest is found" "0 specs/shop/pay.md" "$IM_RC $(grep -oF 'specs/shop/pay.md' <<<"$IM_OUT")"
+check_eq "  and stderr names each manifest it could not read" "3" \
+  "$(grep -cE '^\[jq parse error — malformed manifest\] artifacts/route-manifests/shop/(a-broken|z-empty|z-string)\.json' "$M/im.err")"
+new_dir; NOJQ=$DIR
+printf '#!/bin/sh\nexit 126\n' > "$NOJQ/jq"; chmod +x "$NOJQ/jq"
+IM_OUT=$(cd "$M" && PATH="$NOJQ:$PATH" "$BASH" "$IMPACT" route=/pay 2>&1); IM_RC=$?
+check_eq "impact with a jq that cannot run exits 2" "2" "$IM_RC"
+check "  and says it is the jq" grep -qF "ERROR: jq at $NOJQ/jq does not run" <<<"$IM_OUT"
+check_eq "  with no MATCHES section and no blame on a manifest" "0" "$(grep -cE '### MATCHES|malformed' <<<"$IM_OUT")"
+CV_OUT=$(cd "$M" && PATH="$NOJQ:$PATH" "$BASH" "$COVERAGE" "" 2>&1)
+check_eq "coverage with a jq that cannot run: dims 0 and 4 are UNAVAILABLE" "2" "$(grep -c 'UNAVAILABLE: jq at' <<<"$CV_OUT")"
+check_eq "  and no route is called untested" "" "$(untested)"
+
+echo "  -- doctor Check 7: a prerelease is a version, not the letters 'rc'"
+new_dir; D=$DIR
+stamp "$D"
+jq_edit "$D/package.json" '.devDependencies += { helpers: "file:../src/helpers", arc: "github:search-org/alphabet#main",
+  docs: "file:../docs-1.0.0", arch: "npm:marc-beta@1.0.0", build: "1.0.0+beta", other: "1.0.0-arc.1" }'
+run_doctor "$D"
+dr_lacks "src, alphabet, a build tag and an alias are not prereleases" "non-stable pin"
+for v in 1.0.0-rc.1 '^2.0.0-beta1' 1.62.0-alpha-1783623505000 'npm:x@3.0.0-0.rc.2' beta npm:@s/x@rc 'file:../x-1.0.0-beta.1.tgz'; do
+  jq_edit "$D/package.json" ".devDependencies.pre = \"$v\""
+  run_doctor "$D"
+  check "'$v' is" grep -qF "'pre'" <<<"$(grep -A8 'non-stable pin' <<<"$DR_OUT")"
+done
+jq_edit "$D/package.json" 'del(.devDependencies.pre)'
+jq_edit "$D/package-lock.json" '.packages["node_modules/playwright-core"].version = "1.64.0-alpha-1"'
+run_doctor "$D"
+dr_has "a prerelease core in the lockfile is" "'lockfile node_modules/playwright-core', '1.64.0-alpha-1'"
+
+echo "  -- doctor Check 9l: a lock belongs to a test's details, not to test data"
+new_dir; D=$DIR
+stamp "$D"
+mkdir -p "$D/tests/shop"
+cat > "$D/tests/shop/door.spec.ts" <<'TS'
+import { test } from '../../fixtures/test';
+const shared: TestDetails = { lock: 'kept-in-a-const' };
+// test('old', { lock: 'in-a-comment' }, async () => {});
+test('opens (the door)', { tag: ['@regression', '@site:app'], lock: 'paired' }, async ({ page }) => {
+  await addRoom(page, { lock: 'front-door' }, () => {});
+  const quote = /it's "lock: 'in-a-regex'/;
+  await page.evaluate(`x ${JSON.stringify({ a: "it's" })} lock: 'in-a-template'`);
+});
+test('second', shared, async () => {});
+test('third', { annotation: { type: 'issue', lock: 'nested-data' } }, async () => {});
+TS
+# A path with a space, quotes inside a regex inside a template, and tests under other names.
+cat > "$D/tests/shop/my flow.spec.ts" <<'TS'
+import { mergeTests } from '@playwright/test';
+import { adminTest } from '../../fixtures/test';
+const both = mergeTests(a, b);
+const base = { lock: 'spread' };
+test('one', async ({ page }) => {
+  await page.locator(`text=${name.replace(/"/g, '\\"').replace(/'/g, "\\'")}`).click();
+  if (ok) /`/.test(name);
+});
+test('two', { lock: 'paired' }, async () => {});
+both('m', { lock: 'merged' }, async () => {});
+test('s', { ...base }, async () => {});
+adminTest('a', { lock: 'admin' }, async () => {});
+const { describe } = test;
+describe('d', { lock: 'destructured' }, () => {});
+for (const id of ['1', '2']) test(`edits ${id}`, { lock: [`room-${id}`, `user-${id}`] }, async () => {});
+TS
+cat > "$D/tests/shop/pair.spec.ts" <<'TS'
+import { test } from '../../fixtures/test';
+test.describe('pair', { lock: ["paired", 'alone'] }, () => {});
+TS
+run_doctor "$D"
+check_eq "only the real singletons are reported, each with its file" \
+  "'admin' tests/shop/my flow.spec.ts 'alone' tests/shop/pair.spec.ts 'destructured' tests/shop/my flow.spec.ts 'kept-in-a-const' tests/shop/door.spec.ts 'merged' tests/shop/my flow.spec.ts 'spread' tests/shop/my flow.spec.ts " \
+  "$(sed -n "s/^❌ lock \('[^']*'\) is declared at exactly ONE site (\([^)]*\)).*/\1 \2/p" <<<"$DR_OUT" | LC_ALL=C sort | tr '\n' ' ')"
+printf 'jobs:\n  t:\n    steps:\n      - run: npx playwright test --shard=1/2\n' > "$D/.github/workflows/ci.yml"
+run_doctor "$D"
+dr_has "a sharded run with locks is still reported" "shards the run"
+printf "test('data only', async () => { add({ lock: 'front-door' }); });\n" > "$D/tests/shop/door.spec.ts"
+rm "$D/tests/shop/pair.spec.ts" "$D/tests/shop/my flow.spec.ts"
+run_doctor "$D"
+dr_lacks "  and with test data only, it is not" "shards the run"
+dr_lacks "  nor is any lock" "❌ lock"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi

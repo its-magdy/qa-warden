@@ -58,6 +58,7 @@ jobs:
           BASE_URL_APP: ${{ secrets.QA_BASE_URL_APP }}
           QA_USER_EMAIL: ${{ secrets.QA_USER_EMAIL }}
           QA_USER_PASSWORD: ${{ secrets.QA_USER_PASSWORD }}
+          # QA_NON_PROD_HOSTS: add it here too if your .env sets it (there is no .env in CI).
           # BASE_URL_ADMIN / QA_ADMIN_* / seed-API vars: add here if your suite uses them.
         run: bash scripts/prod-guard.sh
       - run: npm ci

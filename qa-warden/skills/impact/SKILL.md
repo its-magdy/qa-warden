@@ -43,7 +43,7 @@ slash-command, but when this skill is reached via the Skill tool / a subagent it
 (`bash "${CLAUDE_SKILL_DIR}/scripts/impact.sh" route=/login`) — otherwise you get a usage
 error, not a result.
 
-**Exit codes:** `2` = usage error or a missing `scripts/spec-links.sh` (relay the ERROR line), `3` = no manifests on disk (run `/qa-warden:gen` on a spec
+**Exit codes:** `2` = usage error, a missing `scripts/spec-links.sh`, or a `jq` that is missing or does not run (relay the ERROR line), `3` = no manifests on disk (run `/qa-warden:gen` on a spec
 first). **Neither is a zero-match result** — never report either as "not impacted".
 
 For the five manifest-backed keys the script emits two sections. `### MATCHES` is
@@ -51,7 +51,7 @@ For the five manifest-backed keys the script emits two sections. `### MATCHES` i
 compiled tests that have **no manifest** and are therefore invisible to the query. If BLIND
 SPOTS is non-empty the result is INCOMPLETE — report those specs as "possibly affected but
 unanalyzed" alongside the matches; do not present the table as exhaustive. If stderr carries
-`[jq parse error …]`, a manifest is corrupt — report it and do not treat the (possibly
+`[jq parse error …]`, the manifest it names is corrupt — report it and do not treat the (possibly
 short) match list as complete. A leading `WARN:` line (a stamped `scripts/spec-links.sh` that
 differs from the plugin's) does not change the result; relay its `/qa-warden:init --resync` hint.
 
