@@ -41,7 +41,7 @@
 8. [Agent reference (7 subagents)](#8-agent-reference)
 9. [Skill reference (6 skills)](#9-skill-reference)
 10. [Key concept — the closed oracle vocabulary (16 keys)](#10-the-closed-oracle-vocabulary)
-11. [Key concept — the oracle defenses (why tests can't fake green)](#11-the-oracle-defenses)
+11. [Key concept — the oracle defenses (how the plugin fights fake green)](#11-the-oracle-defenses)
 12. [Key concept — three-tier context](#12-three-tier-context)
 13. [Key concept — CLI vs MCP](#13-cli-vs-mcp)
 14. [Key concept — the page-object reuse layer](#14-the-page-object-reuse-layer)
@@ -93,7 +93,7 @@ green build.** The healer is invoked *only* on a failing test.
 Four terms of art you will meet throughout, glued to plain English once here:
 the **oracle** — the definition of what "correct" means for a test (the term of art:
 the *oracle*); the **closed vocabulary** — assertions from a fixed menu of 16
-checkable kinds — an assertion that can't quietly assert nothing; **metamorphic
+checkable kinds, so a vague "looks right" is not allowed; **metamorphic
 twins** — checks that don't need to know the right answer — they verify an invariant
 instead (reorder the cart ⇒ same total); and the **healer** — on a red test, AI reads
 the trace and fixes the locator, never the assertion.
@@ -293,8 +293,8 @@ former "drop `--strict`" advice applied only while `version` was omitted).
 /qa-warden:gen      specs/<area>/<f>.md generator → tests/<area>/<feature>.spec.ts, runs green
    │
    ▼
-/qa-warden:review   [spec-or-diff]      reviewer  → BLOCKS green-but-empty/-wrong tests
-   │                             (the load-bearing gate — run on every PR)
+/qa-warden:review   [spec-or-diff]      reviewer  → FAILs green-but-empty/-wrong tests
+   │                             (the load-bearing check — run it locally on every PR)
    ▼
 /qa-warden:run mode=smoke                    run @smoke suite (no LLM)
    │   on failure
@@ -401,7 +401,7 @@ What *is* new is that each skill declares **who may invoke it** — see
 | **`/qa-warden:retire`** | `<area/feature>` | Retire a feature coherently — a dry-run plan of every linked artifact (spec, test, twins, route manifest, basis/cases), shared page-objects/fixtures deleted only when nothing else uses them, then `tsc` + `--list` verification. Git history is the archive. | — |
 | **`/qa-warden:new-spec`** | `<area/feature> [site=<id>] [basis=<area>/<feature>]` | Draft one feature's Markdown spec with a closed-vocab YAML oracle → `specs/<area>/<feature>.md`. **Never emits `.spec.ts`.** | **planner** |
 | **`/qa-warden:gen`** | `<spec-path or area/feature> [site=<id>] [keep-video]` | Compile a spec → `tests/<area>/<feature>.spec.ts`; run it once and leave it green for the caller to commit. Keeps a confirmation `.webm` on new specs. | **generator** |
-| **`/qa-warden:review`** | `[spec-or-path — default: working diff]` | Run the **load-bearing reviewer** over the diff (or a named path). The shipped trigger for the full assertion-contract check suite. Any FAIL blocks the PR. Read-only. | **reviewer** |
+| **`/qa-warden:review`** | `[spec-or-path — default: working diff]` | Run the **load-bearing reviewer** over the diff (or a named path). The shipped trigger for the full assertion-contract check suite. Reports PASS or FAIL locally; it does not run in CI or block a merge by itself. Read-only. | **reviewer** |
 | **`/qa-warden:run mode=smoke`** | *(none)* | Run the `@smoke` suite, print a pass/fail summary. Sets `QA_RUN_OF_RECORD=1` so it refreshes `last-run.json`. No LLM, no auto-heal. | — |
 | **`/qa-warden:run mode=single`** | `<spec-path-or-test-path>` | CI-shaped single-shot run of one spec → `reports/headless-<name>.json`. Does **not** refresh `last-run.json`. | — |
 | **`/qa-warden:heal`** | `<failing-test-id>` | Triage one failing test from its trace; patch **selectors/waits only, never assertions**; file a `bugs/*.md` on a product defect. | **healer** |
@@ -433,7 +433,7 @@ not operator guidance; `CLAUDE.md`'s "Subagent roster" mirrors them.
 | **planner** | `model: opus` (pinned — it authors the oracle, and nothing downstream compares an oracle to reality) + CLI | Translate a story/bug into one spec + YAML oracle. **Owns the assertion contract.** | `/qa-warden:new-spec` | `specs/**` |
 | **generator** | `model: sonnet` (pinned) + CLI | Compile spec → deterministic `.spec.ts`, run it once to green, hand off. **Does not grade its own output.** Runs **serially in the main working tree**. | `/qa-warden:gen` (1st of 2) | `tests/**`, `page-objects/**`, `fixtures/**`, `bugs/**` |
 | **verifier** | `model: opus` (pinned — a wrong CATCHES verdict produces no red test, only a `// verified:` comment Check 2b trusts) | Grade the generator's green, as an agent that did **not** write it: author the metamorphic twins, fault-inject each declared `must_fail_when` to prove the `expect` goes RED (CATCHES vs BLIND), rename scenarios that overclaim, keep the confirmation `.webm`, and emit the route manifest only once all of that is clear. **May not edit any `expect(...)`.** | `/qa-warden:gen` (2nd of 2) | `tests/**` (twins + annotations), `bugs/**`, `artifacts/route-manifests/**` |
-| **reviewer** | `model: opus` (pinned — Checks 2b/2c/2d/2e/14 are LLM judgment and this is the sole assertion-contract gate) | **Read-only PR gatekeeper.** Blocks green-but-empty / -under-asserted / -wrong tests via its full check suite. The sole *judgment* enforcement of the assertion contract; the two `PreToolUse` hooks are a floor, not a gate ([§11](#11-the-oracle-defenses)). | `/qa-warden:review` (both modes) | *nothing (read-only)* |
+| **reviewer** | `model: opus` (pinned — Checks 2b/2c/2d/2e/14 are LLM judgment and this is the sole assertion-contract gate) | **Read-only gatekeeper.** FAILs green-but-empty / -under-asserted / -wrong tests via its full check suite. The sole *judgment* enforcement of the assertion contract; the two `PreToolUse` hooks are a floor, not a gate ([§11](#11-the-oracle-defenses)). | `/qa-warden:review` (both modes) | *nothing (read-only)* |
 | **healer** | `model: sonnet` (pinned) + MCP | Triage a failure into one of **10 buckets**; patch selectors/waits or file a bug. **Never touches assertions.** Logs every triage to `artifacts/heal-log.jsonl`. | `/qa-warden:heal`, `/qa-warden:batch-fix`, CI failure | `tests/**`, `page-objects/**`, `bugs/**`, `artifacts/heal-log.jsonl`, `artifacts/.healer-needs-*` |
 
 ### 8.1 planner — owns the assertion contract
@@ -502,7 +502,9 @@ selectors/waits."** It is the only agent with Playwright **MCP** `browser_*` too
 ### 8.4 reviewer — the load-bearing gate
 
 Read-only. For each new/modified `.spec.ts` (plus its spec and every imported page
-object) it runs a battery of deterministic checks. **Any FAIL blocks the PR**;
+object) it runs a battery of checks, some deterministic and some LLM judgment. **Any FAIL fails the
+review**, but nothing blocks the merge by itself: Claude does not run in CI, and `.reviewed` markers can
+be forged, so enforcement needs a required human approval in branch protection;
 Checks 2c/2e/7/12/14/15 are WARN-level (2c has two mechanically-decidable FAIL sub-cases). Check numbering is frozen — new checks append
 (14, 15, …) or sub-letter (2b–2e); existing numbers are never reused or renumbered.
 
@@ -661,7 +663,8 @@ Every defense below answers *that* problem:
   backstops are now also enforced at write time. The `hooks/` layer (2026-09-20) denies
   the four *lexical* reviewer FAILs (assert-on-a-literal, `waitForTimeout`/`networkidle`,
   raw CSS/XPath, `.only`) and — the one that matters — denies the **healer** and the
-  **verifier** any edit that removes or rewrites an existing assertion. A check earns a
+  **verifier** edits that remove, rewrite or disarm an existing assertion (its gaps are listed in the
+  hooks README). A check earns a
   hook only if it is decidable from the proposed text alone; everything needing repository
   state or judgment stays with the reviewer, which is most of it. **Keep it on a capable
   model.** See `qa-warden/hooks/README.md`.
@@ -787,7 +790,7 @@ every test that uses it.
   referenced as `password_env`, never as literals; secrets are never logged.
 - **`/qa-warden:batch-fix` has high blast radius** — it proposes one pattern and waits for
   explicit confirmation before applying across many files.
-- **The reviewer fails closed** (blocks the PR) on inconclusive runs.
+- **The reviewer fails closed** (reports FAIL) on inconclusive runs.
 
 ---
 

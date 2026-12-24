@@ -49,16 +49,19 @@ covers the case you care about** — trust it. If any of those feels off, ask.
 
 ## What the plugin already checks for you
 
-Your judgment is the last line, not the only one. Before a test can merge, automated gates run.
+Your judgment is the last line, not the only one. While a test is written and reviewed in Claude
+Code, these checks run. None of them runs in CI or blocks a merge by itself.
 Treat them as a **first-line filter, not a replacement for your eyes**:
 
-- the **[reviewer](glossary.md)** blocks any test with a step that isn't asserted, an assertion
-  checking the *wrong value*, or an out-of-vocabulary "should look right" check;
-- **[must_fail_when](glossary.md)**: the verifier deliberately breaks the feature at authoring
-  time and refuses to ship a test that stays green on the bug;
+- the **[reviewer](glossary.md)** fails any test with a step that isn't asserted, an assertion
+  checking the *wrong value*, or an out-of-vocabulary "should look right" check. It runs when someone
+  starts `/qa-warden:review`, so ask whether that happened and what it said;
+- **[must_fail_when](glossary.md)**: the verifier simulates each listed defect in the test browser
+  at authoring time, and sets aside a test that stays green on it. Your app's code is not changed, and a
+  defect that is not listed is not tried;
 - **[metamorphic twins](glossary.md)**: extra tests that catch a spec that's subtly wrong.
 
-So the common weak-test patterns are caught mechanically. What's left for you is the one thing a
+So the common weak-test patterns usually get caught. What's left for you is the one thing a
 machine can't judge: *is this checking the thing that matters?*
 
 ## When you must stop and decide — the gates
@@ -72,17 +75,17 @@ at each. Everything in the right-hand column waits for your call:
 | adds a wait for a slow page | it would **delete or retire** a test/feature (`/qa-warden:retire` lists everything and waits) |
 | retries a failed test a couple of times in CI, flagging it **flaky** if it only passes on a retry | a **batch fix** would edit many tests at once (`/qa-warden:batch-fix` shows the one pattern and waits) |
 | replays the whole suite nightly, with no AI | it's deciding **what to test** — you approve the checklist (`/qa-warden:approve`) |
-| — | it hits a **real product bug** — it files a bug you'll see and marks the test as a known, tracked failure; it never quietly "fixes" the test to hide the bug |
+| — | it hits a **real product bug** — it files a bug you'll see and leaves the test **red**. The test is parked as a known failure only if you reply `park bugs/<slug>.md` |
 
 The **[healer](glossary.md)** is the clearest example: a teammate who fixes routine drift on its
 own but **asks before anything significant**. It re-points a moved button — but shows you the
 diff and never commits it for you (*zero silent commits*); a genuine bug becomes a filed report
-you see; an intentional wording change goes back to update the spec. It **never** quietly weakens
-what a test checks.
+you see; an intentional wording change goes back to update the spec. It is **not allowed** to weaken
+what a test checks, and a hook denies many such edits, not all, so do read the diff it shows you.
 
 ## The honest limits — when to bring in a developer
 
-- **Completeness can't be automated.** The gates prove a test isn't *empty* or *wrong-valued*;
+- **Completeness can't be automated.** The gates look for *empty* and *wrong-valued* tests;
   they can't prove it covers *every* case that matters. That coverage judgment is yours (the
   habit above).
 - **The sharpest oracles sometimes need a developer.** Pinning an exact error message or a
@@ -90,11 +93,16 @@ what a test checks.
   gets *working* tests; a developer can make the checks *stronger*. If a test feels vague
   ("it just checks the page loaded"), that's a good moment to ask one to enrich the oracle —
   show them the `oracle:` block in `specs/<area>/<feature>.md` (and, if it's failing, the trace).
+- **Nothing blocks a merge by itself.** To make a review mandatory, have a developer require a person's
+  approval on every pull request (branch protection).
+- **The assertion guard is not airtight.** The hook covers the healer and the verifier, not other Claude
+  Code sessions or shell commands ([its known limits](../hooks/README.md)). If a pull request changes
+  what a test expects but not its spec, ask why.
 - **You own "what to test."** The AI proposes; you approve. A checklist it generated is a plan,
   not a guarantee.
 
 ## In one line
 
 **Read the oracle, watch the video, and for each test ask *"would this catch the bug I care
-about?"*** — the plugin handles the mechanical checks and stops for you at the moments that
-matter; judging whether a test covers *enough* stays your call.
+about?"*** — the plugin handles the mechanical checks and stops for you at the moments listed
+above; judging whether a test covers *enough* stays your call.

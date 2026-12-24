@@ -1,5 +1,5 @@
 ---
-description: "Runs the load-bearing reviewer subagent over the current diff or a named spec/path — the full assertion-contract check suite. With url=<x>, audits a live URL instead (a11y + visual + closed vocab). Use before committing or merging a test, or when the user asks whether a test can actually fail."
+description: "Runs the load-bearing reviewer subagent over the current diff or a named spec/path — the full assertion-contract check suite. With url=<x>, audits a live URL instead (a11y + visual + closed vocab). Use before committing or merging a test, or when the user asks whether a test really checks what its spec says."
 argument-hint: "[spec-or-path — default: the working diff vs origin/main] | url=<url> [site=<id>]"
 allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/scripts/review-marker.sh" *)
 ---
@@ -54,8 +54,8 @@ hot-tier `sites:` table (8), locator policy across `tests/**` **and**
 `page-objects/**` (9), factory enforcement (10), hygiene (11), POM-abstraction
 sanity (12, WARN), parallel-safety (13), approved-case traceability (14, WARN —
 green-but-incomplete: an approved `.cases.md` row with no scenario and no
-waiver), healed-locator drift (15, WARN). **Any FAIL blocks the PR**
-(2e/7/12/14/15 are WARN-level; 2c is WARN except its two mechanically-decidable
+waiver), healed-locator drift (15, WARN). **Any FAIL fails the review**:
+fix it before merging, since nothing blocks the merge by itself (2e/7/12/14/15 are WARN-level; 2c is WARN except its two mechanically-decidable
 FAIL sub-cases — otherwise surfaced, not blocking).
 
 **Read-only.** The reviewer has no Write/Edit tools: it runs the checks

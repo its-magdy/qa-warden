@@ -38,6 +38,20 @@ a human decides" rule from the template's §"Escalation rules" into it.
   the smoke gate passes over its bug; so is one whose tag comes from a variable ("maybe @smoke"). The
   others are listed for information.
 
+### Documentation
+
+- **The README and guides now promise only what the plugin enforces (#35).** They said the reviewer blocks
+  the merge, that no AI can quietly loosen a test, and that the verifier breaks your app. In fact the
+  reviewer reports PASS or FAIL in your Claude Code session, the assertion hook covers the healer's and
+  verifier's file edits and has documented gaps, and the verifier simulates each defect in the test
+  browser. Both READMEs now state these limits near the top or in "What it can't do". The plugin and
+  marketplace descriptions changed to match, and so did the 0.7.0 heading below.
+- **The first-test tutorial shows the main feature.** Its example spec has a `must_fail_when`, so the
+  verifier has a defect to simulate. It also states the real time and cost, about 40 minutes and $6,
+  where `/qa-warden:new-spec` said about 10 minutes.
+- `reviewing-without-code.md` no longer says a product bug is marked as a known failure: the test stays
+  red unless you park it (#51).
+
 ### Fixed
 
 - **A run where every test was skipped is no longer reported as green (#30).** Skipped tests counted
@@ -91,7 +105,7 @@ a human decides" rule from the template's §"Escalation rules" into it.
 
 ---
 
-## 0.7.0 — no quiet way around an assertion, safer init and deletes, a logo (2026-12-24)
+## 0.7.0 — stricter assertion hooks, safer init and deletes, a logo (2026-12-24)
 
 **Upgrading an existing project:** run `/qa-warden:init --resync`. It adds the missing ignore rules and
 the new guard file, then prints an `ATTENTION` list of what only you can change: the old delete
