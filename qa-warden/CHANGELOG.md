@@ -41,6 +41,25 @@ a file does not take it out of the git history.
   `.github/workflows/qa-assertion-diff.yml.example`. Rename it and set your plugin version to arm it. It
   needs no Claude, API key or secret.
 
+### The spec says what "correct" means, and you approve it (#36, #37, #44)
+
+- **`/qa-warden:new-spec <area/feature> "<what should happen>"`.** The planner used to take the expected
+  behaviour from the running app, so a bug could become the expected result. Say what is correct in the
+  command; leave it out and you get 1-3 questions, one of them "what must always be true?".
+- **Every new spec starts with a plain "This test fails if…" list**, about 8 lines. That is what you approve. The
+  YAML below it is labelled as machine detail, and the list wins: `/qa-warden:gen` stops when the two differ, and
+  reviewer Check 2b FAILs it.
+- **Each line is marked `[human]` or `[observed]`, and `gen` stops on `[observed]`.** Those lines only say what the
+  app does today. Reply `confirm all` or `confirm 2 4`, or change the mark in the file, then run `gen` again; or say what should
+  happen instead. In a headless or batch run nobody is asked: the spec is drafted, its lines stay `[observed]`, and `gen` stops.
+- **A total or count checked only by its change is reported**, by the planner and by reviewer Check 2c.
+- **Shared rules are written once.** The new optional `always:` list holds oracle items that every scenario asserts.
+  Oracle items that serve no line, such as `no_order_created` in an app without orders, are left out.
+- **`gen` checks the spec before it starts an agent.** A missing spec used to cost about a minute of model time.
+  `new-spec` and `gen` now both end with the next command to run.
+- **Your existing specs keep working.** They have no list, so there is nothing to confirm. `/qa-warden:doctor` suggests
+  adding one, as information only. No `--resync` is needed.
+
 ### A product bug stays red until you decide (#51)
 
 - **The healer no longer parks a test.** For a product bug the spec did not list in `must_fail_when`, it
@@ -101,6 +120,17 @@ a file does not take it out of the git history.
 - **The heal-log command no longer gets denied in headless runs**, and it takes the time from the clock
   instead of a guess. Agents call project scripts by relative path, so
   those calls match their allow rules.
+
+### Reviewer evals cover the rare-case rules (part of #47)
+
+For maintainers; nothing changes in your project.
+
+- **25 cases instead of 5.** New cases plant defects for the fault-proof and undeclared-assert rules of
+  Check 2, Checks 2b, 2c and 2e, more of 2d, and Checks 3, 4, 5, 6, 8, 9, 10, 11, 13 and 14. Four new
+  controls hold the correct version of the same constructs, barriers included.
+- **The graders read only the report.** They matched any text in the trace, and the project's `CLAUDE.md`
+  contains "reviewer Check 5 FAILs both", so a case could pass while the report said PASS.
+- `evals/README.md` lists what each case noticed when its rule was removed, and what is still uncovered.
 
 ### Documentation
 

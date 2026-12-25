@@ -55,7 +55,7 @@ Safety: never bypass MFA on a live IdP; minted state is gitignored and treated a
 
 ## File layout
 
-- Specs: `specs/<area>/<feature>.md` — Markdown narrative + fenced YAML blocks. Not pure YAML; a `.md` file with a ```yaml fenced block inside.
+- Specs: `specs/<area>/<feature>.md` — a plain "This test fails if…" list a person approves, then a fenced ```yaml block for the agents. Only a person's own reply turns an `[observed]` line into `[human]`.
 - Context (three-tier):
   - **Hot** — `specs/_context/app.context.md` (~80 lines, hand-edited, always loaded): `sites:` table, auth, env vars, naming, oracle-vocab pointer, `staleness_tiers:` map. No selectors, no sitemap.
   - **Specialist** — `specs/_context/<site>/<area>.md`: routes in scope, domain vocab, observed flakes for one product area on one site. Written by the **exploration** subagent (`/qa-warden:explore mode=area …`) — the planner cannot write it; on a missing/stale area it STOPs and hands off (see §Subagent roster). `last_verified:` date + `volatility:` tier (`critical`/`reference`/`stable`) required; reviewer flags when older than that tier's threshold (`staleness_tiers:` in the hot tier).

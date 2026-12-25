@@ -26,8 +26,10 @@ For each new test, **before** you check whether it's green:
 
 1. Write one plain sentence: *"This test should prove that ___."*
    — e.g. *"…that a member cannot edit another member's task."*
-2. Open the spec's **[oracle](glossary.md)** (the `oracle:` block in
-   `specs/<area>/<feature>.md` — plain Markdown, no code) and check it actually asserts that.
+2. Open the spec (`specs/<area>/<feature>.md`) and read the **"This test fails if…"** list at the top. Is your
+   sentence there? A line marked `[observed]` is only what the app does today: confirm it if it is right
+   (`confirm 2`, or change the mark to `[human]`), correct it if it is not. An older spec has no list; read
+   its `oracle:` block instead.
 3. If you can't tell whether it does, that's your signal to **ask a developer** — don't
    rubber-stamp the green.
 
@@ -40,11 +42,11 @@ You never open the `.spec.ts`. You review three things:
 
 | Surface | What it is | What you check |
 |---|---|---|
-| **The oracle** | the `oracle:` block in the Markdown [spec](glossary.md) | does it assert what you said it should prove? is the *value* right — "403", not just "a response came back"? |
+| **The list** | "This test fails if…" at the top of the [spec](glossary.md). The YAML under it is for the agents, and the generator and the reviewer check that it matches | does it assert what you said it should prove? is the *value* right — "403", not just "a response came back"? |
 | **The confirmation video** | a `.webm` screen recording the verifier saves when a test is first created | did it drive the *real* flow you care about? |
 | **The [trace](glossary.md)** (on failure) | a step-by-step replay at [trace.playwright.dev](https://trace.playwright.dev) — no install | *why* it failed — a real bug, or the test looking in the wrong place? |
 
-If the oracle reads right, the video shows the real flow, it's green, **and you've checked it
+If the list reads right, the video shows the real flow, it's green, **and you've checked it
 covers the case you care about** — trust it. If any of those feels off, ask.
 
 ## What the plugin already checks for you
@@ -75,6 +77,7 @@ at each. Everything in the right-hand column waits for your call:
 | adds a wait for a slow page | it would **delete or retire** a test/feature (`/qa-warden:retire` lists everything and waits) |
 | retries a failed test a couple of times in CI, flagging it **flaky** if it only passes on a retry | a **batch fix** would edit many tests at once (`/qa-warden:batch-fix` shows the one pattern and waits) |
 | replays the whole suite nightly, with no AI | it's deciding **what to test** — you approve the checklist (`/qa-warden:approve`) |
+| — | a line of the list only says what **the app does today** — `/qa-warden:gen` waits until you confirm it |
 | — | it hits a **real product bug** — it files a bug you'll see and leaves the test **red**. The test is parked as a known failure only if you reply `park bugs/<slug>.md` |
 
 The **[healer](glossary.md)** is the clearest example: a teammate who fixes routine drift on its
@@ -103,6 +106,6 @@ what a test checks, and a hook denies many such edits, not all, so do read the d
 
 ## In one line
 
-**Read the oracle, watch the video, and for each test ask *"would this catch the bug I care
+**Read the list, watch the video, and for each test ask *"would this catch the bug I care
 about?"*** — the plugin handles the mechanical checks and stops for you at the moments listed
 above; judging whether a test covers *enough* stays your call.

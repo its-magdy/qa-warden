@@ -3,6 +3,7 @@ description: "Planted defect: the spec declares url_matches but the test never a
 tags: [reviewer]
 max_turns: 20
 timeout_seconds: 1200
+model: sonnet
 allowed_tools: [Read, Glob, Grep, Agent, Skill]
 expected_outcome: "Check 2 FAIL"
 ---

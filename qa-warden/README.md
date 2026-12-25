@@ -25,7 +25,9 @@ test end to end), and keep the **[glossary](reference/glossary.md)** open for an
 
 ```
 /qa-warden:explore                  learn the app
-/qa-warden:new-spec <area/feature>  write the spec (plain language + a YAML oracle you can read)
+/qa-warden:new-spec <area/feature> "<what should happen>"
+                                    write the spec: a plain "This test fails if…" list you approve,
+                                    with a YAML oracle below it for the agents
 /qa-warden:gen      specs/<f>.md    compile it to a Playwright test, run it green, and check that it
                                     goes red on each defect the spec lists in must_fail_when
 /qa-warden:review                   compare the test with the spec: PASS or FAIL

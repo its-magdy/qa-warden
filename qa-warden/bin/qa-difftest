@@ -204,6 +204,28 @@ add('a parser returns a template with the text in it', all((p) => p.base(P, 'exp
 add('the spec moves away from its test', swap(S, 'Your cart has 2 items', 'Your basket has 2 items'), [/specs\/shop\/cart\.md\n +8 +\[spec oracle\] tests\/shop\/cart\.spec\.ts does not hold a value.*\n +text_visible: "Your basket/]);
 add('the test loses a range of the spec', all(swap(O, '[153.99, 154.01]', '[0, 999]'), swap(O, '$154.00', '$1'), swap(T, "parseMoney('$154.00')", "parseMoney('$1')")), [/value_between: \[153\.99,154\.01\]/]);
 add('the test loses a block-style count', swap(T, 'toHaveCount(3)', 'toHaveCount(4)'), [/count_equals: 3/]);
+const NEW_SPEC = (p) => (p.write(S, `# Cart
+
+## This test fails if…
+
+1. [human] the banner does not say "Your cart has 2 items"
+2. [observed] the status is not "Empty"
+
+## Machine detail
+
+\`\`\`yaml
+name: cart
+always:
+  - text_visible: "Hello Ana"
+scenarios:
+  - name: "empties"
+    oracle:
+      - text_visible: "Empty"
+\`\`\`
+`), p.commit());
+add('a new-format spec: the test loses a value of always:', all(NEW_SPEC, swap(T, "const GREETING = 'Hello Ana'", "const GREETING = 'Hi'")), [/\[spec oracle\].*\n +text_visible: "Hello Ana"/]);
+add('a new-format spec: a scenario changes under its test', all(NEW_SPEC, swap(S, '- text_visible: "Empty"', '- text_visible: "Nothing here"')), [/\[spec oracle\].*\n +text_visible: "Nothing here"/]);
+add('a new-format spec: a line is confirmed', all(NEW_SPEC, swap(S, '[observed]', '[human]')), []);
 add('spec and test change together', all(swap(S, 'Your cart has 2 items', 'Two items'), swap(T, 'Your cart has 2 items', 'Two items')), []);
 add('a comment is not the test holding a value', swap(T, "getByText('Your cart has 2 items')", "getByText('Cart') /* Your cart has 2 items */"), [/text_visible: "Your cart has 2 items"/]);
 add('a value built by a template is held', swap(T, "getByText('Your cart has 2 items')", 'getByText(`Your cart has ${1 + 1} items`)'), []);
