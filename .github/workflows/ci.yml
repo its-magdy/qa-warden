@@ -24,7 +24,8 @@ jobs:
         # users run, and selfcheck 9m plus the parse loop below only bite there.
         os: [ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    # The macOS runner took 8 minutes on 2026-12-24, most of it qa-scaffoldtest.
+    timeout-minutes: 15
     steps:
       # Pinned to commit SHAs; Dependabot (.github/dependabot.yml) bumps the SHA and the comment.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,6 +82,18 @@ jobs:
         run: |
           claude plugin validate --strict ./qa-warden
           claude plugin validate --strict .
+  install:
+    # The other jobs stub npm and Playwright. This one installs a scaffolded project from the shipped
+    # lockfile, type-checks it and runs one test in Chromium on a page it serves itself.
+    name: install and run a scaffolded project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: qa-installtest
+        run: /bin/bash qa-warden/bin/qa-installtest
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-24.04
