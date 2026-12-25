@@ -30,6 +30,17 @@ the video delete `artifacts/review-video/`, not `artifacts/`, and `HEALER_TURN_B
 reports "bug evidence committed to git", untrack those files and rotate any token that was pushed: ignoring
 a file does not take it out of the git history.
 
+### A pull request that weakens a test says so (#40)
+
+- **`/qa-warden:review` starts with an assertion diff.** A script compares the branch with its merge base
+  and warns about every assertion removed or loosened, every test deleted, skipped or parked, every
+  changed expected value, a helper that now always returns a constant, and every spec oracle value the test
+  no longer holds. It covers tests, page objects, fixtures and `.oracle.ts` files, and it does not matter
+  who made the edit or how. No model call. It only warns; making it blocking is a later step.
+- **The same check for pull requests.** `/qa-warden:init` and `--resync` add
+  `.github/workflows/qa-assertion-diff.yml.example`. Rename it and set your plugin version to arm it. It
+  needs no Claude, API key or secret.
+
 ### The spec says what "correct" means, and you approve it (#36, #37, #44)
 
 - **`/qa-warden:new-spec <area/feature> "<what should happen>"`.** The planner used to take the expected

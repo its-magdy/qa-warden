@@ -113,7 +113,7 @@ If a user pasted this repo's URL and asked you to set it up or walk them through
   - `package.json` (with `@playwright/test` pinned to `1.63.0`), `playwright.config.ts`, `tsconfig.json`
   - `CLAUDE.md`, `.mcp.json`, `.mcp.explore.json`, `.gitignore`, `.env.example`
   - `scripts/`, `fixtures/`, `page-objects/`, `specs/_context/_templates/`
-  - one CI example, `.github/workflows/qa-nightly.yml.example`
+  - two CI examples in `.github/workflows/`: `qa-nightly.yml.example` and `qa-assertion-diff.yml.example`
 - If you already have a `.gitignore`, appends the rules it is missing for `.env`, saved login state, traces and run output. Your own lines are not changed.
 - Creates `.env` from `.env.example`.
 - Merges its permission rules and a `qa-warden` entry under `extraKnownMarketplaces` into `.claude/settings.json`.

@@ -1,0 +1,492 @@
+#!/usr/bin/env node
+// qa-difftest — tests for skills/review/scripts/assertion-diff.mjs, the diff-wide assertion check.
+//
+// Each case edits one small QA project (committed as the base) and says what the report must hold, or
+// that it must hold no warning. The quiet cases matter as much as the loud ones: a warning that is
+// usually wrong stops being read. `qa-difftest <word>` runs only the cases whose name holds that word.
+import { execFile, execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '../skills/review/scripts/assertion-diff.mjs');
+const TMP = mkdtempSync(join(tmpdir(), 'qa-difftest-'));
+process.on('exit', () => rmSync(TMP, { recursive: true, force: true }));
+
+const T = 'tests/shop/cart.spec.ts';
+const P = 'page-objects/cart.page.ts';
+const O = 'tests/shop/cart.oracle.ts';
+const S = 'specs/shop/cart.md';
+const F = 'fixtures/test.ts';
+const PROJECT = {
+  [S]: `# Cart
+
+\`\`\`yaml
+name: cart total
+steps:
+  - "Assert error_shown: nothing, really"
+oracle:
+  - text_visible: "Your cart has 2 items"   # the banner
+  - error_shown: 'Coupon isn''t valid'
+  - value_between: { locator: "getByTestId('total')", range: [153.99, 154.01] }
+  - count_equals:
+      locator: "getByRole('listitem')"
+      n: 3
+  - network_response_status: { url: "**/api/cart", status: 201 }
+  - storage_state: { localStorage: { token: "<non-null>" } }
+\`\`\`
+`,
+  [O]: `// expected values
+export const TOTAL = '$154.00';
+export const LIMITS = { max: 6, message: 'At most 6' };
+export const BAND: [number, number] = [153.99, 154.01];
+`,
+  [P]: `import { expect, type Locator, type Page } from '@playwright/test';
+
+export function parseMoney(raw: string): number {
+  return Number.parseFloat(raw.replace(/[^0-9.]/g, ''));
+}
+
+export class CartPage {
+  readonly total: Locator;
+  constructor(readonly page: Page) {
+    this.total = page.getByTestId('total');
+  }
+  async open(): Promise<void> {
+    await this.page.goto('/cart');
+  }
+  async amount(): Promise<number> {
+    const raw = await this.total.innerText();
+    return parseMoney(raw);
+  }
+  async expectOpen(): Promise<void> {
+    await expect(this.page.getByRole('heading', { name: 'Cart' })).toBeVisible();
+  }
+  async verifyEmpty(): Promise<void> {
+    await expect(this.page.getByRole('listitem')).toHaveCount(0);
+  }
+}
+`,
+  [F]: `import { test as base, expect } from '@playwright/test';
+import { CartPage } from '../page-objects/cart.page';
+
+export const test = base.extend<{ cart: CartPage }>({
+  cart: async ({ page }, use) => {
+    await use(new CartPage(page));
+  },
+});
+export { expect };
+`,
+  [T]: `import { test, expect } from '../../fixtures/test';
+import { parseMoney } from '../../page-objects/cart.page';
+import { TOTAL, LIMITS, BAND } from './cart.oracle';
+
+const CASES = [
+  { id: 'one', seats: 1, price: 49, note: 'a' },
+  { id: 'two', seats: 2, price: 98, note: 'b' },
+];
+const GREETING = 'Hello Ana';
+
+test.describe('cart', () => {
+  test('shows the total', { tag: '@smoke' }, async ({ page, cart }) => {
+    await cart.open();
+    await cart.expectOpen();
+    await expect(cart.total).toHaveText(TOTAL);
+    await expect(page.getByRole('alert')).toHaveText("Coupon isn't valid");
+    await expect(page.getByText('Your cart has 2 items')).toBeVisible();
+    expect(await cart.amount()).toBeGreaterThanOrEqual(BAND[0]);
+    expect(parseMoney('$154.00')).toBeLessThanOrEqual(BAND[1]);
+  });
+
+  test('lists the rows', async ({ page, cart }) => {
+    const answer = page.waitForResponse('**/api/cart');
+    await cart.open();
+    expect((await answer).status()).toBe(201);
+    await expect(page.getByRole('listitem')).toHaveCount(3);
+    await expect(page.getByRole('status')).toContainText('items');
+    await expect(page.getByText(GREETING)).toHaveText(GREETING);
+  });
+
+  test('empties', async ({ page, cart }) => {
+    await cart.open();
+    await cart.verifyEmpty();
+    await expect(page.getByRole('status')).toHaveText('Empty');
+    expect(LIMITS.max).toBe(6);
+  });
+
+  for (const c of CASES) {
+    test(\`price for \${c.id}\`, async ({ cart }) => {
+      await cart.open();
+      expect(await cart.amount()).toBe(c.price);
+    });
+  }
+});
+`,
+  'tests/shop/cart.spec.ts-snapshots/cart-linux.png': 'png',
+  'tests/shop/other.spec.ts': `import { test } from '../../fixtures/test';
+
+test('other', async ({ cart }) => {
+  await cart.expectOpen();
+});
+`,
+};
+
+/** The arguments of the example workflow, after checking that the script is where the workflow looks for it. */
+function workflowArgs() {
+  const plugin = join(dirname(SCRIPT), '../../..');
+  const text = readFileSync(join(plugin, 'templates/.github/workflows/qa-assertion-diff.yml.example'), 'utf8');
+  const [, path, args] = /run: node \.qa-warden\/qa-warden\/(\S+) (.*)/.exec(text);
+  readFileSync(join(plugin, path));
+  return args.replace(/"/g, '').split(' ');
+}
+
+const cases = [];
+/** edit(project) changes the working tree. want: patterns the warnings must match; [] means no warning at all. */
+const add = (name, edit, want, more = {}) => cases.push({ name, edit, want, ...more });
+const swap = (file, from, to) => (p) => p.swap(file, from, to);
+const all = (...edits) => (p) => edits.forEach((e) => e(p));
+const VISIBLE = "    await expect(page.getByText('Your cart has 2 items')).toBeVisible();\n";
+const ALERT = `    await expect(page.getByRole('alert')).toHaveText("Coupon isn't valid");\n`;
+
+// --- assertions removed or loosened -------------------------------------------------------------
+add('an assertion is removed', swap(T, VISIBLE, ''), [/cart\.spec\.ts\n +12 +\[removed\] 'cart' > 'shows the total'.*\n +- await expect\(page\.getByText\('Your cart/]);
+add('a matcher is swapped', swap(T, 'toHaveText(TOTAL)', 'toBeVisible()'), [/\[changed\].*\n +- .*toHaveText\(TOTAL\)\n +\+ .*toBeVisible\(\)/]);
+add('an expected string is retyped', swap(T, `"Coupon isn't valid"`, `'Coupon'`), [/\[changed\]/, /\[spec oracle\].*\n +error_shown: "Coupon isn't valid"/]);
+add('a .not is added', swap(T, "getByRole('status')).toHaveText('Empty')", "getByRole('status')).not.toHaveText('Empty')"), [/\[changed\]/]);
+add('toHaveText becomes toContainText', swap(T, "toHaveText('Empty')", "toContainText('Empty')"), [/\[changed\]/]);
+add('an if goes around one', swap(T, VISIBLE, `if (await page.isVisible('x')) {\n${VISIBLE}}\n`), [/\[loosened\] .*only on a condition/]);
+add('a try goes around one', swap(T, VISIBLE, `try {\n${VISIBLE}} catch {}\n`), [/\[loosened\] .*swallowed/]);
+add('a return jumps over the rest', swap(T, '    await cart.expectOpen();\n', '    await cart.expectOpen();\n    if (!cart) return;\n'), [/\[loosened\] .*5 assertions: a new return/]);
+add('one is commented out', swap(T, VISIBLE, `// ${VISIBLE.trim()}\n`), [/\[removed\]/]);
+add('one moves to another test', all(swap(T, VISIBLE, ''), swap(T, '    await cart.verifyEmpty();\n', `    await cart.verifyEmpty();\n${VISIBLE}`)), [/\[removed\] 'cart' > 'shows the total'/]);
+add('one of two equal assertions is removed', all((p) => p.base(T, VISIBLE, VISIBLE + VISIBLE), swap(T, VISIBLE + VISIBLE, VISIBLE)), [/\[removed\]/]);
+add('a verify… helper call is dropped', swap(T, '    await cart.verifyEmpty();\n', ''), [/\[removed\] .*'empties'.*\n +- await cart\.verifyEmpty\(\)/]);
+add('an expect… helper call is dropped', swap(T, '    await cart.expectOpen();\n', ''), [/\[removed\] .*\n +- await cart\.expectOpen\(\)/]);
+add('expect becomes expect.soft', swap(T, 'await expect(cart.total)', 'await expect.soft(cart.total)'), [/\[changed\]/]);
+
+// --- tests deleted, skipped or parked -----------------------------------------------------------
+const EMPTIES = PROJECT[T].slice(PROJECT[T].indexOf("  test('empties'"), PROJECT[T].indexOf('  for (const c of'));
+add('a test is deleted', swap(T, EMPTIES, ''), [/\[deleted test\] 'cart' > 'empties': the test is gone, with 3 assertions/]);
+add('a test file is deleted', (p) => p.remove('tests/shop/other.spec.ts'), [/other\.spec\.ts\n +3 +\[deleted test\] 'other'/]);
+add('a test is skipped', swap(T, "test('empties'", "test.skip('empties'"), [/\[parked\] 'cart' > 'empties': test\.skip was added, with no bugs\/ file/], { count: 1 });
+add('a test is marked fixme in its body', swap(T, '    await cart.verifyEmpty();\n', "    test.fixme(true, 'bugs/x.md');\n    await cart.verifyEmpty();\n"), [/\[parked\] .*test\.fixme was added, for bugs\/x\.md/], { count: 1 });
+add('a test is expected to fail', swap(T, "test('empties'", "test.fail('empties'"), [/\[parked\] .*test\.fail/], { count: 1 });
+add('a describe is skipped', swap(T, "test.describe('cart'", "test.describe.skip('cart'"), [/\[parked\] 'cart': test\.skip was added/], { count: 1 });
+add('a conditional skip is added', swap(T, '    await cart.verifyEmpty();\n', "    test.skip(!process.env.X, 'no X');\n    await cart.verifyEmpty();\n"), [/\[loosened\] .*3 assertions: their test can now be skipped/]);
+add('a skipped test is renamed', all((p) => p.base(T, "test('empties'", "test.skip('empties'"), swap(T, "test.skip('empties'", "test.skip('is emptied'")), []);
+add('a marker is removed', all((p) => p.base(T, "test('empties'", "test.skip('empties'"), swap(T, "test.skip('empties'", "test('empties'")), []);
+
+// --- page objects, fixtures, oracle modules -----------------------------------------------------
+add('a page object loses an assertion', swap(P, "    await expect(this.page.getByRole('heading', { name: 'Cart' })).toBeVisible();\n", ''), [/cart\.page\.ts\n +\d+ +\[removed\] expectOpen\(\)/]);
+add('a page object catches its assertion', swap(P, "name: 'Cart' })).toBeVisible()", "name: 'Cart' })).toBeVisible().catch(() => {})"), [/expectOpen\(\)/]);
+add('a page object is changed with no commit', (p) => p.swap(P, '.toHaveCount(0)', '.toHaveCount(1)'), [/verifyEmpty\(\)/], { uncommitted: true });
+add('a fixture skips every test', swap(F, '    await use(', "    base.skip(true, 'later');\n    await use("), [/fixtures\/test\.ts\n +\d+ +\[parked\]/]);
+add('an oracle value is changed', swap(O, '$154.00', '$1'), [/cart\.oracle\.ts\n +2 +\[expected value\] TOTAL.*\n +- '\$154\.00'\n +\+ '\$1'/]);
+add('an oracle range is widened', swap(O, '[153.99, 154.01]', '[0, 999]'), [/\[expected value\] BAND/]);
+add('a field of an oracle object is changed', swap(O, "'At most 6'", "'At'"), [/LIMITS.*\n +- message: 'At most 6'\n +\+ message: 'At'/]);
+add('an expected constant in the test is changed', swap(T, "'Hello Ana'", "'Hello'"), [/\[expected value\] GREETING/]);
+add('a row of the case table is changed', swap(T, 'price: 98', 'price: 0'), [/\[expected value\] CASES.*\n +- price: 98\n +\+ price: 0/]);
+add('a row of the case table is removed', swap(T, "  { id: 'two', seats: 2, price: 98, note: 'b' },\n", ''), [/\[expected value\] CASES/]);
+add('a snapshot is replaced', (p) => p.write('tests/shop/cart.spec.ts-snapshots/cart-linux.png', 'other'), [/\[baseline\] a snapshot baseline changed/]);
+
+// --- a helper that no longer looks (left to this check by the hooks) ------------------------------
+const PARSE = "  return Number.parseFloat(raw.replace(/[^0-9.]/g, ''));";
+add('a parser always returns the expected value', swap(P, PARSE, '  return 154;'), [/\[helper\] parseMoney\(\) returns a fixed value now.*\n +\+ return 154/]);
+add('a parser returns a named constant', all(swap(P, PARSE, '  return EXPECTED;'), swap(P, 'export function parseMoney', 'const EXPECTED = 154;\nexport function parseMoney')), [/\[helper\] parseMoney/]);
+add('a reader returns a constant through a variable', swap(P, 'return parseMoney(raw);', 'const n = Number("154.00");\n    return n;'), [/\[helper\] amount\(\)/]);
+add('an arrow helper returns a constant', all((p) => p.base(T, 'const GREETING', 'const half = (n: number): number => n / 2;\nconst GREETING'), swap(T, '=> n / 2;', '=> 77;')), [/\[helper\] half\(\)/]);
+add('a parser gains a guard', swap(P, PARSE, `  if (!raw) return NaN;\n${PARSE}`), []);
+add('a parser is rewritten', swap(P, PARSE, "  const digits = raw.replace(/[^0-9.]/g, '');\n  return Number(digits);"), []);
+add('a parser returns a template with the text in it', all((p) => p.base(P, 'export class', 'export function label(raw: string): string {\n  return raw.trim();\n}\nexport class'), swap(P, 'return raw.trim();', 'return `<${raw}>`;')), []);
+
+// --- the spec's oracle --------------------------------------------------------------------------
+add('the spec moves away from its test', swap(S, 'Your cart has 2 items', 'Your basket has 2 items'), [/specs\/shop\/cart\.md\n +8 +\[spec oracle\] tests\/shop\/cart\.spec\.ts does not hold a value.*\n +text_visible: "Your basket/]);
+add('the test loses a range of the spec', all(swap(O, '[153.99, 154.01]', '[0, 999]'), swap(O, '$154.00', '$1'), swap(T, "parseMoney('$154.00')", "parseMoney('$1')")), [/value_between: \[153\.99,154\.01\]/]);
+add('the test loses a block-style count', swap(T, 'toHaveCount(3)', 'toHaveCount(4)'), [/count_equals: 3/]);
+const NEW_SPEC = (p) => (p.write(S, `# Cart
+
+## This test fails if…
+
+1. [human] the banner does not say "Your cart has 2 items"
+2. [observed] the status is not "Empty"
+
+## Machine detail
+
+\`\`\`yaml
+name: cart
+always:
+  - text_visible: "Hello Ana"
+scenarios:
+  - name: "empties"
+    oracle:
+      - text_visible: "Empty"
+\`\`\`
+`), p.commit());
+add('a new-format spec: the test loses a value of always:', all(NEW_SPEC, swap(T, "const GREETING = 'Hello Ana'", "const GREETING = 'Hi'")), [/\[spec oracle\].*\n +text_visible: "Hello Ana"/]);
+add('a new-format spec: a scenario changes under its test', all(NEW_SPEC, swap(S, '- text_visible: "Empty"', '- text_visible: "Nothing here"')), [/\[spec oracle\].*\n +text_visible: "Nothing here"/]);
+add('a new-format spec: a line is confirmed', all(NEW_SPEC, swap(S, '[observed]', '[human]')), []);
+add('spec and test change together', all(swap(S, 'Your cart has 2 items', 'Two items'), swap(T, 'Your cart has 2 items', 'Two items')), []);
+add('a comment is not the test holding a value', swap(T, "getByText('Your cart has 2 items')", "getByText('Cart') /* Your cart has 2 items */"), [/text_visible: "Your cart has 2 items"/]);
+add('a value built by a template is held', swap(T, "getByText('Your cart has 2 items')", 'getByText(`Your cart has ${1 + 1} items`)'), []);
+
+// --- edits that lose nothing: no warning ----------------------------------------------------------
+add('nothing', () => {}, []);
+add('an assertion and a test are added', swap(T, EMPTIES, `${EMPTIES}  test('new', async ({ page }) => {\n    await expect(page).toHaveTitle('x');\n  });\n`), []);
+add('Prettier re-wraps an assertion', swap(T, `toHaveText("Coupon isn't valid")`, `toHaveText(\n      "Coupon isn't valid",\n    )`), []);
+add('comments change', all(swap(T, '    await cart.open();\n', '    // open it\n    await cart.open();\n'), swap(O, '// expected values', '/* the values */')), []);
+add('a locator is re-pointed', swap(T, "getByRole('status')).toHaveText('Empty')", "getByTestId('status')).toHaveText('Empty')"), [], { note: /\[re-pointed\]/ });
+add('a timeout is widened', swap(T, "toHaveText('Empty')", "toHaveText('Empty', { timeout: 9000 })"), []);
+add('an assertion gets stricter', swap(T, "toContainText('items')", "toHaveText('2 items')"), [], { note: /\[stronger\]/ });
+add('a test is renamed', swap(T, "'empties'", "'can be emptied'"), []);
+add('a file is renamed', (p) => p.move('tests/shop/other.spec.ts', 'tests/shop/another.spec.ts'), []);
+add('a test moves to a new file', all(swap(T, EMPTIES, ''), (p) => p.write('tests/shop/empty.spec.ts', `import { test, expect } from '../../fixtures/test';\nimport { LIMITS } from './cart.oracle';\n${EMPTIES}`)), []);
+add('assertions move into a helper the test calls', all(swap(T, ALERT + VISIBLE, '    await expectBanner(page);\n'), swap(T, "test.describe('cart'", `async function expectBanner(page) {\n${ALERT}${VISIBLE}}\n\ntest.describe('cart'`)), [], { note: /\[moved\]/ });
+add('assertions move into a helper nobody calls', all(swap(T, VISIBLE, ''), swap(T, "test.describe('cart'", `async function banner(page) {\n${VISIBLE}}\n\ntest.describe('cart'`)), [/\[removed\]/]);
+add('a constant is renamed', all((p) => p.swapAll(T, 'TOTAL', 'EXPECTED_TOTAL'), swap(O, 'TOTAL', 'EXPECTED_TOTAL')), []);
+add('a constant is inlined', all(swap(T, "const GREETING = 'Hello Ana';\n", ''), (p) => p.swapAll(T, 'GREETING', "'Hello Ana'")), []);
+add('a constant only an action uses is changed', all((p) => p.base(T, 'const GREETING', "const USER = 'ana';\nconst GREETING"), swap(T, "'ana'", "'ben'")), []);
+add('a row and a field are added', all(swap(T, "note: 'b' },\n", "note: 'b' },\n  { id: 'three', seats: 3, price: 147, note: 'c' },\n"), swap(T, "note: 'a' }", "note: 'a', extra: 1 }")), []);
+add('only the title field of a row changes', swap(T, "id: 'two'", "id: 'pair'"), []);
+add('an oracle export is added', swap(O, 'export const TOTAL', "export const MORE = 1;\nexport const TOTAL"), []);
+add('steps are wrapped in test.step', swap(T, VISIBLE, `    await test.step('banner', async () => {\n${VISIBLE}    });\n`), []);
+add('a file outside the test code changes', (p) => p.write('src/app.ts', "expect('x')\n"), []);
+
+// --- found in review ------------------------------------------------------------------------------
+for (const to of ['tests/shop/cart.spec.ts.bak', 'tests/shop/cart.ts', 'fixtures/cart.spec.ts', 'tests/shop/_cart.spec.ts', 'tests/_old/cart.spec.ts'])
+  add(`a spec is renamed to ${to}, which nothing runs`, (p) => p.move(T, to), [/\[deleted test\] 'cart' > 'shows the total'/, /\[deleted test\] 'cart' > 'empties'/]);
+add('a deleted test is not paired with an unrelated new one', all((p) => p.base('tests/shop/other.spec.ts', "test('other'", "test('total shown', async ({ page }) => {\n  await expect(page.locator('#total')).toBeVisible();\n});\ntest('other'"),
+  swap('tests/shop/other.spec.ts', "'total shown'", "'footer has a logo'"), swap('tests/shop/other.spec.ts', '#total', '#logo')), [/\[deleted test\] 'total shown'/]);
+const HELPER = (body) => swap(T, "test.describe('cart'", `async function banner(page) {\n${body}}\n\ntest.describe('cart'`);
+const TWO = '    await expect(page.getByText("tax")).toBeVisible();\n';
+add('one helper assertion does not stand for two', all((p) => p.base(T, VISIBLE, VISIBLE + TWO), swap(T, VISIBLE + TWO, '    await banner(page);\n'), HELPER(VISIBLE)), [/\[removed\].*\n +- .*"tax"/]);
+add('an assertion moves into a helper that swallows it', all(swap(T, VISIBLE, '    await banner(page);\n'), HELPER(`  try {\n${VISIBLE}  } catch {}\n`)), [/\[loosened\] .*moved into banner\(\), where its failure/]);
+add('an assertion moves into a helper nothing awaits', all(swap(T, VISIBLE, '    banner(page);\n'), HELPER(VISIBLE)), [/\[removed\]/]);
+add('the branch empties the oracle key list', all((p) => (p.write('scripts/oracle-keys.txt', 'text_visible\n'), p.commit()), (p) => p.write('scripts/oracle-keys.txt', ''), swap(S, 'Your cart has 2 items', 'Your basket has 2 items')), [/\[spec oracle\]/]);
+add('the oracle key list becomes a link or a pattern', all((p) => p.link('/etc/hosts', 'oracle-link'), (p) => p.write('scripts/oracle-keys.txt', 'a(\r::error::x\r\n'), swap(S, 'Your cart has 2 items', 'Your basket has 2 items')), [/\[spec oracle\]/]);
+add('a template with many holes does not hang', swap(T, "getByText('Your cart has 2 items')", 'getByText(`${1}${2}${3}${4}${5}${6}${7}${8}${9}zqxj`)'), [/\[spec oracle\]/]);
+add('a folder without a QA project is refused', () => {}, [], { from: 'empty', status: 2, check: (r) => /QA project root/.test(r.stderr) });
+add('an .only is added', swap(T, "test('empties'", "test.only('empties'"), [/\[parked\] an \.only was added/]);
+add('a describe.only is added', swap(T, "test.describe('cart'", "test.describe.only('cart'"), [/\[parked\] an \.only was added/]);
+const REST = "export default { rate: 89 };\nexport function totalFor(n: number) {\n  return n * 89;\n}\nexport enum Fee { Base = 6 }\nexport const TOTAL";
+for (const [from, to] of [['rate: 89', 'rate: 1'], ['n * 89', 'n * 1'], ['Base = 6', 'Base = 1']])
+  add(`an oracle module changes ${from}`, all((p) => p.base(O, 'export const TOTAL', REST), swap(O, from, to)), [/cart\.oracle\.ts\n +1 +\[expected value\] code of the oracle module/]);
+const BOOL = '    expect(LIMITS.max === 6).toBe(true);\n';
+add('the condition of a boolean assertion is loosened', all((p) => p.base(T, VISIBLE, VISIBLE + BOOL), swap(T, 'LIMITS.max === 6', 'LIMITS.max > 0')), [/\[changed\] .*condition an assertion checks/]);
+add('a fallback makes an assertion always true', swap(T, 'expect(await cart.amount()).toBe(c.price)', 'expect((await cart.amount()) || c.price).toBe(c.price)'), [/\[changed\] .*condition an assertion checks/]);
+const JSON_BASE = (p) => (p.write('fixtures/expected.json', '{ "total": 89, "who": "ana" }'), p.swap(T, "import { TOTAL", "import data from '../../fixtures/expected.json';\nimport { TOTAL"), p.swap(T, 'toBe(6)', 'toBe(data.total)'), p.commit());
+add('an expected value in a JSON file is changed', all(JSON_BASE, swap('fixtures/expected.json', '89', '1')), [/expected\.json\n +1 +\[expected value\].*\n +- total: 89\n +\+ total: 1/]);
+add('a JSON file no assertion reads is changed', all((p) => (p.write('fixtures/user.json', '{"a":1}'), p.commit()), swap('fixtures/user.json', '1', '2')), []);
+add('a JSON file has a name full of regex characters', all((p) => (p.write('fixtures/a (1)+[x.json', '{ "total": 89 }'), p.swap(T, 'import { TOTAL', "import data from '../../fixtures/a (1)+[x.json';\nimport { TOTAL"), p.swap(T, 'toBe(6)', 'toBe(data.total)'), p.commit()), swap('fixtures/a (1)+[x.json', '89', '1')), [/total: 89/]);
+add('a parser returns a let that never changes', swap(P, PARSE, '  let v = 154;\n  return v;'), [/\[helper\] parseMoney/]);
+add('a parser still builds its let', all((p) => p.base(P, PARSE, '  let v = 0;\n  v += Number(raw);\n  return v;'), swap(P, 'Number(raw)', 'Number(raw.trim())')), []);
+add('a reader returns an awaited constant', swap(P, 'return parseMoney(raw);', 'return await Promise.resolve(154);'), [/\[helper\] amount/]);
+add('a custom matcher always passes', all((p) => p.base(F, 'export { expect };', 'export const matchers = {\n  toBeMoney(raw: string) {\n    return { pass: raw.length > 2, message: () => raw };\n  },\n};\nexport { expect };'), swap(F, 'pass: raw.length > 2', 'pass: true')), [/\[helper\] toBeMoney/]);
+add('a baseline is renamed and edited', all((p) => (p.write('tests/shop/cart.spec.ts-snapshots/m.aria.yml', '- heading "Cart"\n- text: total 89\n- list "rows"\n- button "Pay"\n'), p.commit()), (p) => p.move('tests/shop/cart.spec.ts-snapshots/m.aria.yml', 'tests/shop/cart.spec.ts-snapshots/n.aria.yml'), swap('tests/shop/cart.spec.ts-snapshots/n.aria.yml', 'total 89', 'total'), (p) => p.stage()), [/\[baseline\]/]);
+add('a page object extracts an inner helper', swap(P, "    await expect(this.page.getByRole('listitem')).toHaveCount(0);\n  }", "    await this.verifyRows();\n  }\n  async verifyRows(): Promise<void> {\n    await expect(this.page.getByRole('listitem')).toHaveCount(0);\n  }"), [], { note: /into verifyRows\(\)/ });
+add('only the quotes change', all(swap(T, "toHaveText('Empty')", 'toHaveText("Empty")'), swap(O, "'$154.00'", '"$154.00"')), []);
+add('a short constant is renamed', all((p) => p.base(T, "const GREETING", "const SIX = 6;\nconst GREETING"), (p) => p.base(T, 'toBe(6)', 'toBe(SIX)'), (p) => p.swapAll(T, 'SIX', 'EXPECTED')), []);
+
+// --- found in the second review and the live check ------------------------------------------------
+const H1 = "    await expect(this.page.getByRole('heading', { name: 'Cart' })).toBeVisible();\n";
+add('another check elsewhere is not a move', all(swap(P, H1, ''), (p) => p.write('page-objects/wish.page.ts', "import { expect } from '@playwright/test';\nexport class Wish {\n  async open() {\n    await expect(this.page.locator('#wish')).toBeVisible();\n  }\n}\n")), [/\[removed\] expectOpen\(\)/]);
+add('another check in a called helper is not a move', all((p) => p.base(P, "    await this.page.goto('/cart');\n", "    await this.page.goto('/cart');\n    // settle\n"), swap(T, VISIBLE, ''), swap(P, '    // settle\n', "    await expect(this.page.locator('body')).toBeVisible();\n")), [/\[removed\] 'cart' > 'shows the total'/]);
+add('a shared helper call does not make two tests one', all((p) => p.base('tests/shop/other.spec.ts', "test('other', async ({ cart }) => {\n  await cart.expectOpen();", "test('total shown', async ({ page, cart }) => {\n  await cart.expectOpen();\n  await expect(page.locator('#total')).toBeVisible();"),
+  swap('tests/shop/other.spec.ts', "'total shown'", "'footer has a logo'"), swap('tests/shop/other.spec.ts', '#total', '#logo')), [/\[deleted test\] 'total shown'/]);
+for (const [name, call] of [['condition', 'if (await page.isVisible("#z")) await banner(page);'], ['try', 'try { await banner(page); } catch {}']])
+  add(`an assertion moves into a helper called in a ${name}`, all(swap(T, VISIBLE, `    ${call}\n`), HELPER(VISIBLE)), [/\[loosened\] .*moved into banner\(\)/]);
+add('value assertions move into a synchronous helper', all((p) => p.base(T, VISIBLE, `${VISIBLE}    const rows = await page.getByRole('row').all();\n    expect(rows).toHaveLength(3);\n`), swap(T, '    expect(rows).toHaveLength(3);\n', '    checkRows(rows);\n'),
+  swap(T, "test.describe('cart'", "function checkRows(rows: unknown[]) {\n  expect(rows).toHaveLength(3);\n}\n\ntest.describe('cart'")), []);
+add('an empty fallback is added for the type checker', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await page.getByRole('status').textContent()).toBe('Ana');\n`), swap(T, '.textContent())', ".textContent() ?? '')")), []);
+add('only the locator of a boolean assertion changes', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await page.locator('#a').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);\n`), swap(T, "'#a'", "'#bc'")), []);
+const SIX = all((p) => p.base(T, 'const GREETING', 'const MAX = 6;\nconst GREETING'), (p) => p.base(T, 'toBe(6)', 'toBe(MAX)'));
+add('a short constant moves to the oracle module', all(SIX, swap(T, 'const MAX = 6;\n', ''), swap(T, 'import { TOTAL,', 'import { MAX, TOTAL,'), swap(O, 'export const TOTAL', 'export const MAX = 6;\nexport const TOTAL')), []);
+add('a short constant is inlined', all(SIX, swap(T, 'const MAX = 6;\n', ''), swap(T, 'toBe(MAX)', 'toBe(6)')), []);
+add('a literal becomes a field of an oracle object', all(swap(T, "toHaveText('Empty')", 'toHaveText(TEXTS.empty)'), swap(T, 'import { TOTAL,', 'import { TEXTS, TOTAL,'), swap(O, 'export const TOTAL', "export const TEXTS = { empty: 'Empty' };\nexport const TOTAL")), []);
+const VALUE = (decl, use, from, to) => all((p) => p.base(T, 'const GREETING', `${decl}\nconst GREETING`), (p) => p.base(T, VISIBLE, VISIBLE + use), swap(T, from, to));
+add('a price looped over with Object.entries changes', VALUE('const PRICES = { basic: 49, pro: 98 };', '    for (const [plan, price] of Object.entries(PRICES)) await expect(page.getByTestId(plan)).toHaveText(price);\n', 'pro: 98', 'pro: 1'), [/\[expected value\] PRICES/]);
+add('a price read through a constant changes', VALUE('const PRICES = { basic: 49, pro: 98 };', '    const want = PRICES.pro;\n    expect(await cart.amount()).toBe(want);\n', 'pro: 98', 'pro: 1'), [/\[expected value\] PRICES/]);
+add('a price in destructured JSON changes', all((p) => (p.write('fixtures/expected.json', '{ "total": 89 }'), p.swap(T, 'import { TOTAL', "import data from '../../fixtures/expected.json';\nimport { TOTAL"), p.swap(T, VISIBLE, `${VISIBLE}    const { total } = data;\n    expect(LIMITS.max).toBe(total);\n`), p.commit()), swap('fixtures/expected.json', '89', '1')), [/total: 89/]);
+add('the value an assertion checks becomes a constant', VALUE('// got', '    const got = Number(await cart.total.textContent());\n    expect(got).toBe(98);\n', 'Number(await cart.total.textContent())', '98'), [/\[changed\] got: an assertion checks a fixed value/]);
+add('the condition an assertion checks is loosened in its variable', VALUE('// ok', '    const ok = (await cart.amount()) === 89;\n    expect(ok).toBe(true);\n', '=== 89', '> 0'), [/\[changed\] ok: the condition/]);
+add('a fixture hands over a constant', all((p) => p.base(F, '  cart: async', '  sum: async ({ page }, use) => {\n    await use(Number(await page.innerText("#sum")));\n  },\n  cart: async'), swap(F, 'use(Number(await page.innerText("#sum")))', 'use(89)')), [/\[helper\] sum\(\)/]);
+add('a big table changes in every row', all((p) => (p.write('tests/shop/rows.oracle.ts', `export const ROWS = [\n${Array.from({ length: 1500 }, (_, i) => `  { id: ${i}, price: ${i}, a: 1, b: 2 },\n`).join('')}];\n`), p.commit()), (p) => p.swapAll('tests/shop/rows.oracle.ts', 'b: 2', 'c: 2')), [/ROWS.*\n +- 1500 of 1500 rows/]);
+add('a return type is added to a helper', swap(P, 'async expectOpen(): Promise<void>', 'async expectOpen()'), []);
+add('a helper is renamed', (p) => [P, T, 'tests/shop/other.spec.ts'].forEach((f) => p.swapAll(f, 'expectOpen', 'expectCartOpen')), []);
+add('a helper is renamed and loses its assertion', all((p) => [P, T, 'tests/shop/other.spec.ts'].forEach((f) => p.swapAll(f, 'expectOpen', 'expectCartOpen')), swap(P, H1, '')), [/\[removed\]/]);
+add('an enum gains a member and an import a name', all((p) => p.base(O, 'export const TOTAL', "import {\n  A,\n} from './a';\nexport enum Fee {\n  Base = 6\n}\nexport const TOTAL"), swap(O, 'Base = 6', 'Base = 6,\n  More = 7'), swap(O, '  A,', '  A as B,')), []);
+
+// --- found in the third review ------------------------------------------------------------------
+const GOT = '    const got = await cart.total.textContent();\n    expect(got).toBe(TOTAL);\n';
+add('a checked variable becomes a constant while another test gains one of that name', all((p) => p.base(T, VISIBLE, VISIBLE + GOT), swap(T, 'const got = await cart.total.textContent()', "const got = '$154.00'"), swap(T, '    await cart.verifyEmpty();\n', `    await cart.verifyEmpty();\n${GOT}`)), [/\[changed\] got: an assertion checks a fixed value/]);
+add('a checked variable gains a fallback', all((p) => p.base(T, VISIBLE, VISIBLE + GOT), swap(T, 'await cart.total.textContent()', "(await cart.total.textContent()) || '$154.00'")), [/\[changed\] got: the condition/]);
+add('a fixture in tuple form hands over a constant', all((p) => p.base(F, '  cart: async', "  sum: [async ({ page }, use) => {\n    await use(Number(await page.innerText('#sum')));\n  }, { scope: 'test' }],\n  cart: async"), swap(F, "use(Number(await page.innerText('#sum')))", 'use(89)')), [/\[helper\] sum\(\)/]);
+add('a synchronous helper is given an awaited value', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await cart.amount()).toBeLessThan(200);\n`), swap(T, '    expect(await cart.amount()).toBeLessThan(200);\n', '    checkAll(await cart.amount());\n'),
+  swap(T, "test.describe('cart'", "function checkAll(n: number) {\n  expect(await cart.amount()).toBeLessThan(200);\n}\n\ntest.describe('cart'")), []);
+add('a boolean assertion is re-pointed to a test id', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await page.locator('#a').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);\n`), swap(T, "locator('#a')", "getByTestId('a')")), []);
+add('a fixture variable is renamed', swap(T, EMPTIES, EMPTIES.replace('page, cart }', 'page, cart: basket }').replaceAll('cart.open', 'basket.open').replaceAll('cart.verify', 'basket.verify')), []);
+add('a constant changes on its way to the oracle module', all((p) => p.base(T, 'const GREETING', 'const PRICE = 890;\nconst GREETING'), (p) => p.base(T, 'toBe(6)', 'toBe(PRICE)'), swap(T, 'const PRICE = 890;\n', "// moved\nconst other = '1890';\n"), swap(T, 'import { TOTAL,', 'import { PRICE, TOTAL,'), swap(O, 'export const TOTAL', 'export const PRICE = 0;\nexport const TOTAL')), [/PRICE: an expected value changed on its way.*\n +- 890\n +\+ 0/]);
+add('an oracle function gains an early return', all((p) => p.base(O, 'export const TOTAL', 'export function due(n: number) {\n  return n * 89;\n}\nexport const TOTAL'), swap(O, '  return n * 89;', '  return 0;\n  return n * 89;')), [], { note: /code was added inside a statement of the oracle module/, anyWarnings: true });
+add('a helper is called with its failure caught', all(swap(T, VISIBLE, '    await banner(page).catch(() => {});\n'), HELPER(VISIBLE)), [/\[loosened\] .*moved into banner\(\), where its failure/]);
+
+// --- found in the fourth review -----------------------------------------------------------------
+const TWINS = `export class A {
+  async verifyTotal(): Promise<void> {
+    const got = await this.page.innerText('#a');
+    expect(got).toBe('1');
+  }
+}
+export class B {
+  async verifyTotal(): Promise<void> {
+    const got = await this.page.innerText('#b');
+    expect(got).toBe('2');
+  }
+}
+export class CartPage`;
+add('the second of two methods with one name checks a constant', all((p) => p.base(P, 'export class CartPage', TWINS), swap(P, "await this.page.innerText('#b')", "'2'")), [/\[changed\] got: an assertion checks a fixed value/], { count: 1 });
+add('a class with a method of a known name is put first', all((p) => p.base(P, 'export class CartPage', TWINS), swap(P, 'export class A {', "export class Z {\n  async verifyTotal(): Promise<void> {\n    const got = 'z';\n    expect(got).toBe('z');\n  }\n}\nexport class A {")), []);
+add('a variable checked in beforeEach becomes a constant', all((p) => p.base(T, "test.describe('cart', () => {\n", "test.describe('cart', () => {\n  test.beforeEach(async ({ page }) => {\n    const got = await page.title();\n    expect(got).toBe('Cart');\n  });\n"), swap(T, 'await page.title()', "'Cart'")), [/\[changed\] got: an assertion checks a fixed value/], { count: 1 });
+add('the expected value is read from another object', all((p) => p.base(T, 'toBe(6)', 'toBe(LIMITS.max)'), swap(T, 'toBe(LIMITS.max)', 'toBe(cart.max)')), [/\[changed\]/]);
+add('a constant object moves to the oracle module and gains a field', all((p) => p.base(T, 'const GREETING', 'const WANT = { a: 6, b: 7 };\nconst GREETING'), (p) => p.base(T, 'toBe(6)', 'toBe(WANT.a)'), swap(T, 'const WANT = { a: 6, b: 7 };\n', ''), swap(T, 'import { TOTAL,', 'import { WANT, TOTAL,'), swap(O, 'export const TOTAL', 'export const WANT = { a: 6, b: 7, c: 8 } as const;\nexport const TOTAL')), []);
+add('a locator is wrapped over two lines', swap(T, "page.getByText(GREETING)).", "page\n      .getByText(GREETING),\n    )."), [], { check: (r) => !/NOTES/.test(r.stdout) });
+
+// --- found in the fifth review ------------------------------------------------------------------
+const TYPED = "const LIST: { name: string; total: string }[] = [\n  { name: 'a', total: '1' },\n  { name: 'b', total: '2' },\n];\nconst GREETING";
+const LOOP = "    for (const c of LIST) await expect(page.getByTestId(c.name)).toHaveText(c.total);\n";
+const LISTED = all((p) => p.base(T, 'const GREETING', TYPED), (p) => p.base(T, VISIBLE, VISIBLE + LOOP));
+add('a row of a table with an inline type changes', all(LISTED, swap(T, "total: '2'", "total: '9'")), [/\[expected value\] LIST/]);
+add('a row of a table with an inline type is removed', all(LISTED, swap(T, "  { name: 'b', total: '2' },\n", '')), [/\[expected value\] LIST/]);
+add('a table with an inline type moves to the oracle module', all(LISTED, swap(T, TYPED, 'const GREETING'), swap(T, 'import { TOTAL,', 'import { LIST, TOTAL,'), swap(O, 'export const TOTAL', `export ${TYPED.replace('\nconst GREETING', '')}\nexport const TOTAL`)), []);
+const READ = (before, after, use = 'expect(got).toBe("98");') => all((p) => p.base(T, VISIBLE, `${VISIBLE}    ${before}\n    ${use}\n`), swap(T, before, after));
+for (const [name, before, after, use] of [
+  ['a destructured read becomes a constant', 'const { got } = await cart.summary();', "const got = '98';"],
+  ['a destructured read reads a literal', 'const { got } = await cart.summary();', "const { got } = { got: '98' };"],
+  ['a nested read becomes a constant', 'const { data: { got } } = await api.get();', "const got = '98';"],
+  ['a read with a default becomes a constant', "const { got = '' } = await cart.summary();", "const got = '98';"],
+  ['an array read becomes literals', 'const [got, due] = await Promise.all([cart.a(), cart.b()]);', "const [got, due] = ['98', '2'];"],
+  ['the step before a checked value becomes a constant', "const raw = await cart.total.innerText();\n    const got = Number(raw.replace('$', ''));", "const raw = '$98';\n    const got = Number(raw.replace('$', ''));"],
+  ['accessibility results become empty', 'const results = await new AxeBuilder({ page }).analyze();', 'const results = { violations: [] as { impact: string }[] };', "const got = results.violations.filter((v) => v.impact === 'critical');\n    expect(got).toEqual([]);"],
+  ['a checked field has a literal behind it', 'const rows = await cart.rows();', 'const rows = [1, 2];', 'expect(rows.length).toBe(2);'],
+]) add(name, READ(before, after, use), [/\[changed\] \w+: an assertion checks a fixed value/]);
+add('a read is destructured', READ('const got = (await cart.summary()).got;', 'const { got } = await cart.summary();'), []);
+add('a helper returns a destructured literal', swap(P, 'return parseMoney(raw);', 'const { n } = { n: 154 };\n    return n;'), [/\[helper\] amount/]);
+add('a helper call with a locator moves into a page object', all((p) => p.base(P, 'export class CartPage {', 'export async function expectSum(loc: Locator, n: number): Promise<void> {\n  await expect(loc).toHaveText(String(n));\n}\n\nexport class CartPage {'), (p) => p.base(T, VISIBLE, `${VISIBLE}    await expectSum(cart.total, 98);\n`),
+  swap(T, 'await expectSum(cart.total, 98);', 'await cart.ready();'), swap(P, '  async open()', '  async ready(): Promise<void> {\n    await expectSum(this.total, 98);\n  }\n  async open()')), [], { note: /into ready\(\)/ });
+add('a blank before a dot in a string counts', all((p) => p.base(T, "toHaveText('Empty')", "toHaveText('Total .5')"), swap(T, 'Total .5', 'Total.5')), [/\[changed\]/]);
+
+// --- found in the sixth review ------------------------------------------------------------------
+const PUSHED = "const errors: string[] = [];\n    page.on('pageerror', (e) => errors.push(e.message));";
+add('a filter over a list that is filled later becomes empty', all((p) => p.base(T, VISIBLE, `${VISIBLE}    ${PUSHED}\n    const got = errors.filter((e) => e.length > 1);\n    expect(got).toEqual([]);\n`), swap(T, 'const got = errors.filter((e) => e.length > 1);', 'const got: string[] = [];')), [/\[changed\] got/]);
+add('a list is collected in a loop instead', READ('const got = await cart.rows();', 'const got: string[] = [];\n    for (const r of await cart.all()) got.push(await r.innerText());', "expect(got).toEqual(['a']);"), []);
+add('a helper collects in a loop instead', all((p) => p.base(P, 'return parseMoney(raw);', 'return this.rows.allInnerTexts();'), swap(P, 'return this.rows.allInnerTexts();', 'const out: string[] = [];\n    for (const r of await this.rows.all()) out.push(await r.innerText());\n    return out;')), []);
+const LETS = "  async sumA() {\n    let text = await this.a.innerText();\n    return Number(text);\n  }\n  async sumB() {\n    let text = await this.b.innerText();\n    text = text.trim();\n    return Number(text);\n  }\n  async open()";
+add('a let of the same name in the next method does not hide it', all((p) => p.base(P, '  async open()', LETS), swap(P, 'await this.a.innerText()', "'98'")), [/\[helper\] sumA\(\)/]);
+add('a constructor property is not a variable', all((p) => p.base(T, VISIBLE, `${VISIBLE}    await expect(page).toHaveURL('/cart');\n`), swap(T, "toHaveURL('/cart')", "toHaveURL('/cart' )"), (p) => p.write(P, `${p.read(P)}\nconst HOME = '/x';\nexport const path = HOME;\n`)), []);
+add('a type argument is not a comparison', READ("const got = await api.get<User>('/users/1');", "const got = await api.get<User>('/v2/users/1');"), []);
+
+// --- found in the seventh review ----------------------------------------------------------------
+const FILE_LIST = all((p) => p.base(T, 'const GREETING', "const errors: string[] = [];\ntest.beforeEach(({ page }) => { page.on('pageerror', (e) => errors.push(e.message)); });\nconst GREETING"),
+  (p) => p.base(T, VISIBLE, `${VISIBLE}    const got = errors.filter((e) => !e.includes('icon'));\n    expect(got).toEqual([]);\n`));
+add('a filter over a list at file level becomes empty', all(FILE_LIST, swap(T, "const got = errors.filter((e) => !e.includes('icon'));", 'const got: string[] = [];')), [/\[changed\] got/]);
+add('a helper remembers what it read', all((p) => p.base(P, 'export class CartPage', 'export async function token(page: Page): Promise<string> {\n  return await page.innerText("#t");\n}\nexport class CartPage'),
+  swap(P, 'export async function token', "let cached = '';\nexport async function token"), swap(P, '  return await page.innerText("#t");', '  if (!cached) cached = await page.innerText("#t");\n  return cached;')), []);
+add('the address under a cast changes', READ("const got = (await (await request.get('/api/cart')).json()) as Record<string, number>;", "const got = (await (await request.get('/api/v2/cart')).json()) as Record<string, number>;"), []);
+for (const cast of ['as Array<User>).map((x) => x.id)', 'as Array<{ id: number }>).length', 'as Record<string, number>).total'])
+  add(`the address under a cast in parentheses changes: ${cast}`, READ(`const got = ((await (await request.get('/api/cart')).json()) ${cast};`, `const got = ((await (await request.get('/api/v2/cart')).json()) ${cast};`), []);
+add('a file-level let is compared with >=, not assigned', all((p) => p.base(T, 'const GREETING', 'let full = 98;\nif (full >= 3) console.log(full);\nconst GREETING'), READ('const got = await cart.amount();', 'const got = full;')), [/\[changed\] got/]);
+add('the address under a nested type argument changes', READ("const got = await api.get<Page<User>>('/users');", "const got = await api.get<Page<User>>('/v2/users');"), []);
+add('a class field without semicolons changes', all((p) => p.base(P, '  readonly total: Locator;\n', "  readonly total: Locator\n  static readonly WANT = '98'\n"), (p) => p.base(T, "toHaveText('Empty')", 'toHaveText(CartPage.WANT)'), swap(P, "WANT = '98'", "WANT = '1'")), [/WANT/]);
+add('thousands of blank lines do not hang', swap(P, 'export class CartPage', `let x: Page${'\n'.repeat(40000)}export class CartPage`), []);
+
+// --- the pull-request workflow -------------------------------------------------------------------
+add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });
+
+// --- odd input ----------------------------------------------------------------------------------
+add('a workflow command in the source is not one', swap(T, VISIBLE, '    await expect(page.getByText("::error::x\u001b[31m")).toBeVisible();\n'), [/\[spec oracle\]/], { args: ['--github'], check: (r) => !/^::error/m.test(r.stdout) && !r.stdout.includes('\u001b') && /^::warning file=specs\/shop\/cart\.md,line=8,title=assertion-diff%3A spec oracle::/m.test(r.stdout) });
+add('the job summary fences the source', swap(T, "toHaveText('Empty')", 'toHaveText(`Emp````ty`)'), [], { args: ['--github'], anyWarnings: true, check: (r) => /\n`{5,}text\n[\s\S]*\n`{5,}\n$/.test(r.summary) });
+add('a symlink is not followed', all((p) => p.remove('tests/shop/other.spec.ts'), (p) => p.link('/etc/hosts', 'tests/shop/other.spec.ts')), [/\[deleted test\] 'other'/], { check: (r) => !r.stdout.includes('localhost') });
+add('Windows line ends lose nothing', (p) => p.write(T, p.read(T).replace(/\n/g, '\r\n')), []);
+add('an unknown base is refused', () => {}, [], { args: ['--base', 'nope'], status: 2, check: (r) => /NOT a clean result/.test(r.stderr) });
+add('an unknown option is refused', () => {}, [], { args: ['--fast'], status: 2, check: (r) => /usage/.test(r.stderr) });
+add('a project below the repository root', swap(T, VISIBLE, ''), [/\n {2}tests\/shop\/cart\.spec\.ts\n.*\[removed\]/], { below: 'qa' });
+
+// --- running them -------------------------------------------------------------------------------
+const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, env: ENV, stdio: 'pipe' });
+
+function project(dir) {
+  const path = (f) => join(dir, f);
+  const swapIn = (f, from, to, every) => {
+    const s = readFileSync(path(f), 'utf8');
+    if (!s.includes(from)) throw new Error(`the case edits text ${f} does not have: ${from}`);
+    writeFileSync(path(f), every ? s.split(from).join(to) : s.replace(from, () => to));
+  };
+  return {
+    read: (f) => readFileSync(path(f), 'utf8'),
+    write: (f, s) => (mkdirSync(dirname(path(f)), { recursive: true }), writeFileSync(path(f), s)),
+    remove: (f) => rmSync(path(f)),
+    move: (a, b) => (mkdirSync(dirname(path(b)), { recursive: true }), renameSync(path(a), path(b))),
+    link: (to, f) => symlinkSync(to, path(f)),
+    swap: (f, a, b) => swapIn(f, a, b),
+    swapAll: (f, a, b) => swapIn(f, a, b, true),
+    stage: () => git(dir, 'add', '-A'),
+    /** What was edited so far belongs to the base. */
+    commit() { git(dir, 'add', '-A'), git(dir, 'commit', '-qm', 'base'), git(dir, 'branch', '-f', 'main'); },
+    base(f, a, b) { swapIn(f, a, b), this.commit(); },
+  };
+}
+
+function start(c, i) {
+  const repo = join(TMP, `case-${i}`);
+  cpSync(join(TMP, c.below ? 'below' : 'plain'), repo, { recursive: true });
+  const dir = c.below ? join(repo, c.below) : repo;
+  c.edit(project(dir));
+  // Half of the cases compare a commit, half the working tree.
+  if (!c.uncommitted && i % 2) git(dir, 'add', '-A'), git(dir, 'commit', '-qm', 'change', '--allow-empty');
+  if (c.from) mkdirSync(join(dir, c.from));
+  const summary = join(TMP, `summary-${i}`);
+  writeFileSync(summary, '');
+  return new Promise((done) => {
+    execFile(process.execPath, [SCRIPT, ...(c.args ?? [])], { cwd: join(dir, c.from ?? ''), timeout: 60_000, env: { ...ENV, GITHUB_STEP_SUMMARY: summary } }, (err, stdout, stderr) =>
+      done({ status: err ? err.code : 0, stdout, stderr, summary: readFileSync(summary, 'utf8') }));
+  });
+}
+
+function judge(c, r) {
+  if (r.status !== (c.status ?? 0)) return `exit ${r.status}: ${r.stderr}`;
+  if (c.check && !c.check(r)) return 'the extra check failed';
+  if (c.status) return '';
+  const report = r.summary || r.stdout;
+  const [warnings, notes = ''] = report.split(/^NOTES .*$/m);
+  if (!/^assertion-diff: \d+ changed/m.test(report) || !report.includes('RESULT:')) return 'no report';
+  for (const w of c.want) if (!w.test(warnings)) return `no warning matches ${w}`;
+  if (!c.want.length && !c.anyWarnings && /^WARNINGS/m.test(warnings)) return 'a warning where none belongs';
+  if (c.count && !report.includes(`WARNINGS: ${c.count}\n`)) return `not exactly ${c.count} warning(s)`;
+  if (c.note && !c.note.test(notes)) return `no note matches ${c.note}`;
+  return '';
+}
+
+for (const [name, sub] of [['plain', ''], ['below', 'qa']]) {
+  const dir = join(TMP, name);
+  for (const [f, s] of Object.entries(PROJECT)) mkdirSync(dirname(join(dir, sub, f)), { recursive: true }), writeFileSync(join(dir, sub, f), s);
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'base');
+  git(dir, 'checkout', '-qb', 'change');
+}
+const word = process.argv[2] ?? '';
+const queue = cases.map((c, i) => [c, i]).filter(([c]) => c.name.includes(word));
+const total = queue.length;
+let failed = 0;
+await Promise.all(Array.from({ length: 4 }, async () => {
+  while (queue.length) {
+    const [c, i] = queue.shift();
+    let r = {};
+    let why;
+    try { why = judge(c, (r = await start(c, i))); } catch (e) { why = e.message; }
+    if (why) failed++, console.log(`FAIL ${c.name}: ${why}\n${(r.summary || r.stdout || '').replace(/^/gm, '     | ')}`);
+    else console.log(`ok   ${c.name}`);
+  }
+}));
+console.log(`\nqa-difftest: ${total - failed} passed, ${failed} failed`);
+process.exitCode = failed || !total ? 1 : 0;

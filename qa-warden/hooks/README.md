@@ -4,8 +4,8 @@
 `assertion-contract.sh` guards the healer and the verifier, `spec-lint.sh` guards writes
 into `tests/**` and `page-objects/**`. It also registers `session-check.sh` on `SessionStart`: it
 denies nothing and only tells the user when the other two cannot run (no working `jq`).
-`hook-lib.sh` holds what they share, and `assertion-scan.awk` is the tokenizer both gates read the
-code with: which statements are assertions, what governs each one, and which banned calls are there.
+`hook-lib.sh` holds what they share, and `assertion-scan.awk` is the tokenizer both gates (and the
+diff-wide check below) read the code with: which statements are assertions, what governs each one, and which banned calls are there.
 
 ## Why this exists, and why it did not until now
 
@@ -171,6 +171,36 @@ hook does not fire and the contract is prose again. It is **defence in depth for
 agents, never the backstop.** `bin/qa-selfcheck` Check 9h guards the wiring; nothing can guard
 the field's presence from inside a hook.
 
+## The diff-wide check
+
+The hooks judge one edit by one of two agents. `skills/review/scripts/assertion-diff.mjs` judges the
+result: it compares the working tree with the merge base, so it does not matter who made an edit or with
+which tool. `/qa-warden:review` runs it, and `qa-assertion-diff.yml.example` runs it on a pull request.
+It reads assertions with the same `assertion-scan.awk` (`mode=list`), and it **only warns**.
+
+| It warns about | How |
+|---|---|
+| An assertion removed, rewritten or loosened | The healer's reading (locators masked, but not a condition such as `expect(total === 89).toBe(true)`), per test, plus page objects, fixtures and helpers per function. A test keeps its identity through a rename or a move to another file |
+| A helper call dropped | `expect…()`, and `assert… / verify… / check… / should… / ensure… / validate…()` when the function holds an `expect` |
+| A test deleted, or given `test.skip` / `fixme` / `fail` | Also on a `describe` or in a fixture, a spec renamed to something Playwright does not run, and an added `.only`. A sanctioned marker is listed too, with its `bugs/` file |
+| An expected value changed | Everything in an `.oracle.ts`; elsewhere, a constant, a table of cases or an imported JSON file that an assertion compares with; a snapshot baseline |
+| A helper that stopped looking | A function, a fixture's `use(…)` or the variable in `expect(got)` whose value came from the page or its arguments and now is always a constant |
+| A spec oracle value the test lost | `scripts/oracle-keys.txt` names the keys. A value counts as held when the test, or a file it imports, has it in code. It warns when this branch lost it, or changed the spec and not the test |
+
+Notes, printed apart, are changes that lose no assertion: a re-pointed locator, a move into a helper the
+test calls, a stricter matcher, a loop around an assertion, an oracle value a new test may compute.
+
+What it does **not** see: a locator that now always matches (a note at most), the condition of an `if` or
+a skip that was already there, a helper that returns the expected value on one path only (a note), through
+arithmetic, `? :` or `.then()`, an assertion helper whose name starts with none of the words above, a `let`
+that is assigned later, a list another function fills or that is filled with literals, a replaced `expect` import, a new network stub, `testIgnore` or `grepInvert` in the
+Playwright config, a condition around a helper's own call of another helper, and whether an oracle value is asserted on the right element. It reads names, not scopes.
+
+Where it warns for nothing: a test that gets a new title and a new locator in one edit counts as deleted;
+the same URL pattern written another way counts as rewritten; an oracle value the test used to spell out
+and now computes counts as lost; an assertion moved into `beforeEach`, tests split or merged, and the call of an
+`expect…` helper that was inlined count as removed. The reviewer stays the judge.
+
 ## Testing a change here
 
 The hooks are pure stdin→stdout filters, so table-test them directly rather than by
@@ -184,7 +214,8 @@ jq -nc '{tool_name:"Edit",agent_type:"healer",cwd:"'$PWD'",
   | ./hooks/assertion-contract.sh | jq .
 ```
 
-Empty output = allowed. Run the same case with the edit inverted (nothing removed) and
+Empty output = allowed. `bin/qa-hooktest` tests the hooks and `bin/qa-difftest` the diff-wide check; run
+both after a change to `assertion-scan.awk`. Run the same case with the edit inverted (nothing removed) and
 confirm it comes back empty — a gate that never allows is as broken as one that never denies.
 
 For the healer stub/clock arm specifically, the ALLOW cases are the ones worth keeping in a
@@ -214,8 +245,8 @@ healer comment that merely *names* `page.route(`. All three must come back empty
     arithmetic, a name from the oracle module or, when it is the only one, a name starting with
     `expected`;
   - changing what a helper *does*, such as a text-to-number parser that now always returns the expected
-    value. The change is in a function that holds no assertion, often in a page object, so it needs the
-    comparison across the whole diff that issue #40 proposes;
+    value. The change is in a function that holds no assertion, often in a page object. The diff-wide
+    check below warns about it;
   - re-pointing a locator at something that always matches (the healer's locators are masked);
   - weakening an `expect…()` helper in `page-objects/**`, or replacing the imported `expect`;
   - introducing a stub or a clock through an alias (`const { clock } = page`): the healer arm looks
@@ -229,7 +260,7 @@ healer comment that merely *names* `page.route(`. All three must come back empty
   `test`/`Test`, and a name the same file gives to `test.extend(…)`, `mergeTests(…)` or
   `import { test as … }`. For another name it cannot tell a test body from a `describe`, so the
   verifier's own marker is denied there.
-- **Bash writes are invisible.** The matcher is `Edit|Write`. A `python3 - <<EOF`, `node -e`,
+- **Bash writes are invisible to the hooks** (the diff-wide check sees their result). The matcher is `Edit|Write`. A `python3 - <<EOF`, `node -e`,
   `perl -i` or `cat > tests/x.spec.ts <<EOF` rewrite never reaches this hook, and the last one
   needs no permission prompt either: Claude Code checks a redirect target against the `Edit`
   allow rules, and the scaffold allows `Edit(tests/**)`. The agents are told to touch `tests/**`

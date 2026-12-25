@@ -1,7 +1,7 @@
 ---
 description: "Runs the load-bearing reviewer subagent over the current diff or a named spec/path — the full assertion-contract check suite. With url=<x>, audits a live URL instead (a11y + visual + closed vocab). Use before committing or merging a test, or when the user asks whether a test really checks what its spec says."
 argument-hint: "[spec-or-path — default: the working diff vs origin/main] | url=<url> [site=<id>]"
-allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/scripts/review-marker.sh" *)
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/assertion-diff.mjs" *) Bash(bash "${CLAUDE_SKILL_DIR}/scripts/review-marker.sh" *)
 ---
 
 **Two modes, same command.** No `url=` argument → diff-review mode (below, the default).
@@ -33,6 +33,23 @@ a single spec/test or an explicit path:
 # Only with an argument: a bare <area>/<feature> prints its spec path (same resolver as /qa-warden:gen).
 bash scripts/resolve-spec-path.sh spec "$ARGUMENTS"
 ```
+
+**First, the assertion diff.** A script compares every test, page object, fixture and `.oracle.ts` file
+with the merge base and lists the assertions that are gone, rewritten or loosened, the tests deleted or
+parked, the expected values changed, and the spec oracle values a test no longer holds. It sees every
+edit, also the ones the hooks cannot (Bash writes, a human's). Run it from the project root, as its own
+Bash call, exactly like this (pre-approved by `allowed-tools`):
+
+```bash
+node "${CLAUDE_SKILL_DIR}/scripts/assertion-diff.mjs"
+```
+
+It always covers the whole branch, also when `$ARGUMENTS` names one spec. Paste its `WARNINGS` section
+into the reviewer's prompt (leave out files outside `<target>`), and ask it to say for each one whether
+it is a wanted contract change or a weakened test, with the evidence. Then show the user the warnings
+too, under "Assertion diff", before the reviewer's report, those outside `<target>` included. They are
+warnings: they do not change the reviewer's PASS or FAIL. On exit 2 nothing was compared: say so with
+its message, never call it clean, and go on with the review.
 
 Tell the reviewer explicitly: *"Use the `reviewer` subagent to review `<target>` and its imported
 page objects."* `<target>` is the printed path, the argument itself if the call printed nothing, or

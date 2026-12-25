@@ -1,0 +1,42 @@
+# qa-assertion-diff — warns on a pull request that removes or loosens an assertion, deletes or parks a
+# test, changes an expected value, or lets a test drift from its spec's oracle. Whoever made the edit.
+# No model call, no API key, no secret, and no code of the pull request runs: it reads files and git.
+#
+# To arm it: rename this file to qa-assertion-diff.yml and set `ref:` below to the QA Warden version you
+# use (`claude plugin list` prints it). The check needs a version newer than 0.7.0. If your org
+# requires SHA pins, use the commit of that tag instead. Bump it when you update the plugin.
+#
+# WARNING ONLY: findings do not fail the job. It goes red only when nothing could be compared.
+# Read the report in the job summary; the first ten warnings also show as annotations on the diff.
+# Run the same check locally with /qa-warden:review.
+name: qa-assertion-diff
+on:
+  pull_request:
+    paths: ['tests/**', 'page-objects/**', 'fixtures/**', 'specs/**']   # prefix these if the QA project is in a subfolder
+permissions:
+  contents: read
+concurrency:
+  group: qa-assertion-diff-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  assertion-diff:
+    name: Assertions compared with the base branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0               # the merge base has to be there
+          persist-credentials: false
+      # The script comes from the plugin at a pinned version, never from the pull request it judges.
+      - uses: actions/checkout@v7
+        with:
+          repository: its-magdy/qa-warden
+          ref: qa-warden--vX.Y.Z       # SET THIS; until then the checkout fails
+          path: .qa-warden
+          persist-credentials: false
+      - name: Compare the assertions
+        # Add `working-directory: <folder>` and use ../.qa-warden/… if the QA project is in a subfolder.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node .qa-warden/qa-warden/skills/review/scripts/assertion-diff.mjs --github --base "origin/$BASE_REF"

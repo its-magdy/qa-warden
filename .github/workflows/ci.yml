@@ -38,6 +38,8 @@ jobs:
       - name: qa-hooktest
         # /bin/bash on purpose: on macOS that is 3.2, the shell the hooks meet on a stock Mac.
         run: /bin/bash qa-warden/bin/qa-hooktest
+      - name: qa-difftest
+        run: qa-warden/bin/qa-difftest
       - name: qa-spectest
         run: /bin/bash qa-warden/bin/qa-spectest
       - name: awk version (Linux only)
@@ -64,6 +66,7 @@ jobs:
           export QA_EXPECT_AWK=mawk
           /bin/bash qa-warden/bin/qa-scaffoldtest
           /bin/bash qa-warden/bin/qa-hooktest
+          qa-warden/bin/qa-difftest
           /bin/bash qa-warden/bin/qa-spectest
       - name: Shell scripts parse
         run: |
