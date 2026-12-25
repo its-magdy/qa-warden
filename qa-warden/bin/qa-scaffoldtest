@@ -117,7 +117,7 @@
 #                      impact with an unreadable manifest or a jq that cannot run; doctor's prerelease
 #                      and lock checks on values that only look like one
 #  21. faults that    each case fails on a fault once injected on purpose that this suite let through
-#      went unnoticed  (#46): init and --resync going on after a failed backup, copy, install or browser;
+#      went unnoticed  (#46): init and --resync going on after a failed backup, copy, ignore rule, install or browser;
 #                      coverage's route spellings and approved-case count; impact's matching, both ways;
 #                      doctor's manifest staleness and Playwright version skew. The real install is
 #                      bin/qa-installtest
@@ -3905,7 +3905,7 @@ test('one', async ({ page }) => {
   await page.locator(`text=${name.replace(/"/g, '\\"').replace(/'/g, "\\'")}`).click();
   if (ok) /`/.test(name);
 });
-test('two', { lock: 'paired' }, async () => {});
+test('two', { lock: ['paired', 'two sites'] }, async () => {});
 both('m', { lock: 'merged' }, async () => {});
 test('s', { ...base }, async () => {});
 adminTest('a', { lock: 'admin' }, async () => {});
@@ -3915,7 +3915,7 @@ for (const id of ['1', '2']) test(`edits ${id}`, { lock: [`room-${id}`, `user-${
 TS
 cat > "$D/tests/shop/pair.spec.ts" <<'TS'
 import { test } from '../../fixtures/test';
-test.describe('pair', { lock: ["paired", 'alone'] }, () => {});
+test.describe('pair', { lock: ["paired", 'alone', 'two sites'] }, () => {});
 TS
 run_doctor "$D"
 check_eq "only the real singletons are reported, each with its file" \
@@ -3970,6 +3970,12 @@ check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_line
 faulty '*/playwright.config.ts' '' "$D" --resync
 check    "a failed copy: the file is named" grep -qxF -e '  - playwright.config.ts' <<<"$OUT"
 check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
+# git does not read a symlinked .gitignore, so the rules cannot be added.
+mv "$D/.gitignore" "$D/ignore.saved"; ln -s ignore.saved "$D/.gitignore"
+faulty '' '' "$D" --resync
+check    "ignore rules that cannot be written: named" grep -qxF -e '  - .gitignore(ignore-rules-not-added)' <<<"$OUT"
+check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
+rm "$D/.gitignore"; mv "$D/ignore.saved" "$D/.gitignore"; printf '// my edit\n' >> "$D/playwright.config.ts"
 faulty '' '' "$D" --resync
 check_eq "control: with cp working again it finishes and installs" "0 'npm install' 1" "$RC '$CALLS' $(done_lines)"
 
@@ -3987,6 +3993,10 @@ playwright-cli does not resolve: the same|npx playwright-cli --version|1 0 npx p
 no browser launches: the same|npx playwright-cli open*|1 0 npx playwright-cli close
 control, nothing fails: exit 0 and the done line||0 1 npx playwright-cli close
 EOF
+new_dir
+faulty '*/scripts/prod-guard.ts' '' "$DIR"
+check    "init, a template cannot be copied: the file is named" grep -qxF -e '  - scripts/prod-guard.ts' <<<"$OUT"
+check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
 
 echo "  -- coverage: one route in three spellings, and the approved cases"
 new_dir; D=$DIR
@@ -3995,7 +4005,7 @@ mkdir -p "$D/artifacts/route-manifests/shop" "$D/specs/shop" "$D/specs/_context/
 printf -- '- path: "%s"\n' /rooms/:id '/orders/{orderId}/items/[item]' /never/:id /cart > "$D/specs/_context/app/shop.md"
 printf '{"routes":["/rooms/{id}","/orders/:order/items/:item","/cart","/extra/[x]"],"area":"shop","spec":"specs/shop/cart.md"}\n' \
   > "$D/artifacts/route-manifests/shop/cart.json"
-# 2 approved rows of 5, and a legend that holds a ☑ of its own.
+# 2 approved rows of 6, one approved and then pruned, and a legend that holds a ☑ of its own.
 cat > "$D/specs/_context/app/shop/cart.cases.md" <<'EOF'
 # cases: shop/cart
 ☐ = pending approval · ☑ = approved · ~~strike~~ = pruned.
@@ -4004,16 +4014,17 @@ cat > "$D/specs/_context/app/shop/cart.cases.md" <<'EOF'
   ☐ [Data/invalid]     quantity of -1   → oracle: error_shown    risk: med   @regression
   ⏸ [Time/concurrency] two tabs         → oracle: count_equals   risk: low   @regression
   ~~☐ [Platform/print] prints the cart  → oracle: text_visible   risk: low   @regression~~
+  ~~☑ [Data/format]    a long name      → oracle: text_visible   risk: low   @regression~~
 EOF
-sed -n '/☐ \[/p; /# cases/s/cart/pay/p' "$D/specs/_context/app/shop/cart.cases.md" > "$D/specs/_context/app/shop/pay.cases.md"
+sed -n '/☐ /p; /# cases/s/cart/pay/p' "$D/specs/_context/app/shop/cart.cases.md" > "$D/specs/_context/app/shop/pay.cases.md"
 printf 'scenarios:\n  - name: adds\n  - name: zero\n  - name: extra\n' > "$D/specs/shop/cart.md"
 CV_OUT=$(cd "$D" && "$BASH" "$COVERAGE" "" 2>&1)
 check_eq "a route tested under another spelling of its parameter is not a gap" "/never/:param " "$(untested)"
 check_eq "  nor undeclared" "/extra/:param" \
   "$(sed -n '/^-- touched by tests/,/^==/s/^  ⚠ //p' <<<"$CV_OUT")"
 check "only the ☑ rows count as approved, not the pending, deferred, pruned or legend lines" \
-  grep -qxF "shop/cart${TAB}approved_cases≈2 (of 5 ideated)${TAB}spec_scenarios≈3" <<<"$CV_OUT"
-check "a file with no ☑ counts every case and says so" \
+  grep -qxF "shop/cart${TAB}approved_cases≈2 (of 6 ideated)${TAB}spec_scenarios≈3" <<<"$CV_OUT"
+check "a file whose only ☑ is in its legend counts every case and says so" \
   grep -qxF "shop/pay${TAB}all-ideated(no ☑)_cases≈2 (of 2 ideated)${TAB}spec=NO (uncovered)" <<<"$CV_OUT"
 
 echo "  -- impact: what matches, and what must not"
@@ -4043,7 +4054,7 @@ route=/rooms none
 route=/v1.0/rooms specs/shop/room.md
 EOF
 
-echo "  -- doctor: a manifest older than its spec, and Playwright pins out of step"
+echo "  -- doctor: a manifest older than its spec, and pins that are out of step or a prerelease"
 new_dir; D=$DIR
 stamp "$D"
 mkdir -p "$D/artifacts/route-manifests/shop" "$D/specs/shop"
@@ -4072,6 +4083,8 @@ playwright and playwright-core on two versions|package.json|.overrides["playwrig
 a range on the runner|package.json|.devDependencies["@playwright/test"] = "^$pw"|must be EXACT
 the exploration browser on another version|.mcp.explore.json|.mcpServers.playwright.args[1] = "playwright@1.62.1"|package.json overrides pin $pw but .mcp.explore.json launches 1.62.1
 the exploration browser on no version|.mcp.explore.json|.mcpServers.playwright.args[1] = "playwright"|launches an UNPINNED
+a prerelease pin|package.json|.devDependencies.pre = "1.0.0-rc.1"|'pre', '1.0.0-rc.1'
+a prerelease override|package.json|.overrides.pre = "1.0.0-rc.1"|'overrides.pre', '1.0.0-rc.1'
 EOF
 
 echo "---"

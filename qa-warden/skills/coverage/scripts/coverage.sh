@@ -319,8 +319,10 @@ find specs/_context -name '*.cases.md' 2>/dev/null | grep -E "$COV_FILTER" | whi
   # sequence is a fixed UTF-8 match — locale-independent in practice; the old ASCII-only rationale
   # traded correctness for a portability concern that grep -E handles fine on the UTF-8 .cases.md files.)
   ncases_all=$(grep -cE 'oracle:.*risk:' "$cases" 2>/dev/null)
-  ncases_appr=$(grep -E 'oracle:.*risk:' "$cases" 2>/dev/null | grep -c '☑')
-  if [ "${ncases_appr:-0}" -gt 0 ]; then ncases="$ncases_appr"; cbasis="approved"; else ncases="$ncases_all"; cbasis="all-ideated(no ☑)"; fi
+  # A row pruned after its approval can keep the ☑ inside the ~~strike~~: it is not approved, but it
+  # does show that the file uses the boxes.
+  boxed=$(grep -E 'oracle:.*risk:' "$cases" 2>/dev/null | grep '☑')
+  if [ -n "$boxed" ]; then ncases=$(printf '%s\n' "$boxed" | grep -vc '~~'); cbasis="approved"; else ncases="$ncases_all"; cbasis="all-ideated(no ☑)"; fi
   # Canonical + fanned spec files (shared resolver); scenario counts aggregate across all of them.
   allspecs=$(specfiles_for "$feat")
   if [ -n "$allspecs" ]; then

@@ -108,10 +108,12 @@ a file does not take it out of the git history.
 ### Tests and CI (#46)
 
 - **The test suite now fails on faults it used to miss.** Init and `--resync` that go on after a failed
-  backup, copy, `npm install` or browser install; coverage that takes `/rooms/:id` and `/rooms/{id}` for
+  backup, copy, ignore rule, `npm install` or browser install; coverage that takes `/rooms/:id` and `/rooms/{id}` for
   two routes or counts every case as approved; impact that matches the wrong tests; doctor missing a stale
   route manifest or Playwright versions out of step; `/qa-warden:run mode=repeat` with retries on, which
-  hides a flaky test. None of these was wrong in the plugin: only the tests changed.
+  hides a flaky test. The plugin did all of these right; the tests now hold it to that.
+- **Coverage no longer counts a struck-out case as approved.** A case approved with ☑ and later pruned as
+  `~~☑ …~~` was still in the approved count, which showed a gap that is not there.
 - **CI installs a scaffolded project for real.** The new `bin/qa-installtest` runs `npm ci` on the shipped
   lockfile, type-checks, runs init with its real install, then runs one test in Chromium on a local page.
   It also checks that the production guard refuses the placeholder address and that a wrong expectation
