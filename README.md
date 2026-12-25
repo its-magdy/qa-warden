@@ -427,6 +427,7 @@ qa-warden/                        the plugin
 ├── bin/qa-hooktest      hook regression tests (not stamped into projects)
 ├── bin/qa-spectest      tests for the check that lets `/qa-warden:gen` start (not stamped into projects)
 ├── bin/qa-scaffoldtest  scaffold, --resync, doctor and prod-guard tests (not stamped into projects)
+├── bin/qa-installtest   installs a scaffolded project for real and runs one test (not stamped into projects)
 └── evals/             behavioural evals for the reviewer (`claude plugin eval`)
 ```
 
@@ -434,13 +435,14 @@ Agents, skills, hooks and `reference/` update automatically with the plugin. Eve
 
 ### Running the checks
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs all of these except the evals, plus shellcheck, on every pull request and push to `main`, on Ubuntu and on macOS (the macOS job is the one that parses every script with bash 3.2). It makes no model calls and needs no secrets; the Claude Code CLI is installed only for `claude plugin validate`. Run them locally before every plugin commit anyway:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs all of these except the evals, plus shellcheck, on every pull request and push to `main`, on Ubuntu and on macOS (the macOS job is the one that parses every script with bash 3.2; `qa-installtest` runs on Ubuntu only). It makes no model calls and needs no secrets; the Claude Code CLI is installed only for `claude plugin validate`. Run them locally before every plugin commit anyway:
 
 ```bash
 qa-warden/bin/qa-selfcheck                    # 15 consistency checks over the plugin's own source
 qa-warden/bin/qa-hooktest                     # real payloads through the two PreToolUse hooks
 qa-warden/bin/qa-spectest                     # which specs /qa-warden:gen may compile: the "This test fails if…" list and its marks
 qa-warden/bin/qa-scaffoldtest                 # qa-scaffold stamp, settings merge, --resync and doctor in temp dirs, one prod-guard URL table through both guards (needs node), run.sh's run verdicts, the symlink-containment table, and doctor vs qa-selfcheck on a scratch copy of the plugin
+qa-warden/bin/qa-installtest                  # needs the network: npm ci from the shipped lockfile, tsc, the real /qa-warden:init install, then one test in Chromium on a local page
 claude plugin validate --strict ./qa-warden   # mandatory after any frontmatter edit
 ```
 
@@ -451,6 +453,7 @@ qa-selfcheck: ✅ plugin is self-consistent — all 15 checks passed
 qa-hooktest: ✅ all N cases passed
 qa-spectest: ✅ all N cases passed
 qa-scaffoldtest: ✅ all N cases passed
+qa-installtest: ✅ all N steps passed
 ```
 
 CI runs `qa-scaffoldtest`, `qa-hooktest` and `qa-spectest` a second time on Linux with `mawk` first on `PATH`, the
