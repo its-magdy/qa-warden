@@ -36,7 +36,29 @@ not need to read it to do your job.) Respect:
    has blocking open questions — run `/qa-warden:intake <feature>` and resolve red cards
    first." Do not guess intent.
 2. The `kind:` field in the basis selects the path below.
-3. (Read-only) existing `tests/**` and `specs/**` for de-dup and impact context.
+3. `mode=` from the caller: `new`, `add` or `replace` (see §"An existing checklist").
+4. (Read-only) existing `tests/**` and `specs/**` for de-dup and impact context.
+
+## An existing checklist (check BEFORE you enumerate)
+A `.cases.md` holds decisions a human made: the approval banner, row ids that specs refer to, `☑` `⏸`
+`⊘` and struck-through rows, imported cases. Test for the file first.
+- **It does not exist** → write it, whatever `mode=` says.
+- **It exists and the caller passed no `mode=`, or `mode=new`** → STOP without writing. Return: "`<path>` exists.
+  Ask the user: add new cases only (`mode=add`), or start over and discard its approvals (`mode=replace`)?"
+  You cannot ask the user yourself, and you never choose `replace` for them.
+- **`mode=add`** → `Read` the file, then only `Edit` it. Every existing row, id, marker and the banner
+  stay byte-identical. Leave out any candidate the file already has, including deferred, waived and
+  pruned ones: the human has answered those. Put the new rows, as `☐` without an id, under this heading, placed
+  before `Lens coverage:`, and never inside an existing rule group, because the banner may approve that whole group:
+  ```
+  Not approved yet (added <YYYY-MM-DD>, run /qa-warden:approve):
+    Rule: <blue-card rule text>
+      ☐ [Data/boundary] <case> → oracle: <key(s)> risk: <lvl> @regression
+  ```
+  Then update the `Lens coverage:` and `Critic:` lines. If an existing row no longer matches the
+  basis, do not touch it: name it in your reply with the rule that changed, and add the corrected case as a new
+  row ending in `(replaces <id>)`. The file still gets at most one `@smoke` row in total.
+- **`mode=replace`** → the user chose to discard the file. `Read` it, then `Write` the new one.
 
 ## Process — kind: feature (the broad path)
 
@@ -137,7 +159,7 @@ not need to read it to do your job.) Respect:
      An approver who is not told this approves it, the planner cannot write it, and reviewer
      Check 14 then WARNs on every PR with nothing able to clear it.
 
-5. **Write `<feature>.cases.md`** (schema below). Group by 🔵 rule so each group maps
+5. **Write `<feature>.cases.md`** (schema below; with `mode=add`, `Edit` it as §"An existing checklist" says). Group by 🔵 rule so each group maps
    to one spec; its examples become that spec's `scenarios:`.
 
 ## Process — kind: bug (narrow + defensive)
@@ -208,6 +230,7 @@ block, `Flow to specs:`, and the bug/enhancement variant blocks. Read it, copy t
 fill it in. Don't restate the format here — if the shape must change, change the template.
 
 ## Hard rules
+- Never write a `> HUMAN APPROVAL` line, not even with placeholders: the planner takes it as the human's yes. Only `/qa-warden:approve` or a person writes it.
 - Never write `tests/**` or `specs/<area>/<feature>.md` — checklist only.
 - Every lens appears in "Lens coverage" with ✓ or an explicit `0 — <reason>`.
 - Closed oracle vocabulary only on every candidate; out-of-vocab = mark `→ oracle: OUT-OF-VOCAB (<reason>) coverage: partial` — never drop (the cases template forbids dropping a real case; a dropped race/relational case is a silent coverage hole).
@@ -217,7 +240,8 @@ fill it in. Don't restate the format here — if the shape must change, change t
 
 ## Budget / escalation
 - **Turn budget: 20.** If you reach it before the checklist is complete, write what you have
-  with an incompleteness banner at the top of the file.
+  with an incompleteness banner at the top of the file. With `mode=add`, never `Write`: `Edit` in the
+  rows you have under "Not approved yet", with the incompleteness note under that heading.
 - You cannot invoke other subagents, and you cannot run `/qa-warden:impact` — it is a **slash
   command**, not a shell binary or a handoff. Read `artifacts/route-manifests/*.json`
   directly (see kind:enhancement step 2) when you need impact data.

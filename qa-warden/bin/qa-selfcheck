@@ -847,15 +847,22 @@ fi
 # `--probe` form, which the script limits to the untracked tests/probe.*.spec.ts files the generator
 # and verifier must be able to clean up. The settings
 # template once allowed `retire-delete.sh*`, which handed every agent an unprompted delete.
+# heal and batch-fix pre-approve one narrower form, to close a sentinel they acted on.
 if [ -n "$TMPL" ] && [ -f "$TMPL/settings.json" ] && command -v jq >/dev/null 2>&1; then
   while IFS= read -r rd_rule; do
     case "$rd_rule" in ''|'Bash(bash scripts/retire-delete.sh --probe *)') continue ;; esac
-    echo "❌ templates/settings.json allows \"$rd_rule\" — every agent in the project could delete files with it unprompted. Only skills/retire/SKILL.md may pre-approve the script without --probe"; fail=$((fail+1))
+    echo "❌ templates/settings.json allows \"$rd_rule\" — every agent in the project could delete files with it unprompted. Only skills/retire/SKILL.md may pre-approve the script on any path (heal and batch-fix: artifacts/.healer-needs-* only)"; fail=$((fail+1))
   done < <(jq -r '.permissions.allow[]? | strings | select(contains("retire-delete"))' "$TMPL/settings.json" 2>/dev/null)
   rd_fm=$(awk '/^---$/{c++; next} c==1' "$TMPL/../skills/retire/SKILL.md" 2>/dev/null)
   if ! grep -qxF 'allowed-tools: Bash(bash scripts/retire-delete.sh *)' <<<"$rd_fm" || ! grep -qxF 'disable-model-invocation: true' <<<"$rd_fm"; then
     echo "❌ skills/retire/SKILL.md must keep both 'allowed-tools: Bash(bash scripts/retire-delete.sh *)' (else each delete prompts) and 'disable-model-invocation: true' (else an agent can start it and get the pre-approval)"; fail=$((fail+1))
   fi
+fi
+# Arm 6: who may record an approval. The planner takes a `> HUMAN APPROVAL` line in a .cases.md as the
+# human's yes, so the template /qa-warden:ideate copies must not hold one: until #44 it did, with
+# placeholders, and an unreviewed checklist could pass the planner's gate.
+if [ -n "$TMPL" ] && grep -qiE '^[[:space:]]*>[[:space:]]*HUMAN APPROVAL' "$TMPL/specs/_context/_templates/cases.md" 2>/dev/null; then
+  echo "❌ templates/specs/_context/_templates/cases.md holds a '> HUMAN APPROVAL' line — a checklist copied from it looks approved before any human read it. Only /qa-warden:approve or a person writes that line"; fail=$((fail+1))
 fi
 
 # 9g. The /qa-warden:gen compiler -> verifier chain, and the manifest gate that rides on it. The

@@ -2,6 +2,7 @@
 description: Triage a failing Playwright test via the healer subagent; patch selectors/waits or file a bug.
 argument-hint: <failing-test-id>
 disable-model-invocation: true
+allowed-tools: Bash(bash scripts/retire-delete.sh artifacts/.healer-needs-*)
 ---
 
 **No argument given?** If `$ARGUMENTS` is empty, do **NOT** proceed — an empty id resolves to
@@ -84,9 +85,11 @@ running `/qa-warden:heal` is not a go-ahead. When the user replies that they wan
 is fixed. Only on their yes set the bug's Status to `fixed`.
 
 **Close the sentinel loop (YOU are the orchestrator the healer hands off to).**
-If the healer returns with a sentinel under `artifacts/`, perform its action and
+If the healer returns with a sentinel under `artifacts/`, perform its action, check that it worked, close
+the sentinel with `bash scripts/retire-delete.sh artifacts/.healer-needs-<kind>`, and only then
 re-invoke the healer. When the action is a user-only command (`/qa-warden:gen`, `/qa-warden:new-spec`),
-give the user that exact command instead and leave the sentinel in place. Never delete a sentinel
+give the user that exact command instead, leave the sentinel in place, and offer to close it once they
+say the command has run. Never delete a sentinel
 without acting on it (`/qa-warden:doctor` check 4 flags orphans). The sentinel→action table is single-sourced in
 `${CLAUDE_PLUGIN_ROOT}/reference/sentinel-actions.md` — read it and follow the row
-matching the sentinel you got.
+matching the sentinel you got, then its §"Closing a sentinel".

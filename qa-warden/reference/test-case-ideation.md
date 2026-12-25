@@ -310,8 +310,8 @@ The human approval gate on `.cases.md` is only load-bearing if an approved case 
 test is *caught*. Two signals do this today:
 
 - **reviewer Check 14 (WARN, per-case)** — reads the `.cases.md` `> HUMAN APPROVAL` banner + rows,
-  derives the in-approved-scope set (named approved in the banner, row not `~~struck~~`, group
-  approved), and judges each against the spec's `scenarios:`. WARNs on any approved case with no
+  derives the in-approved-scope set (named approved in the banner, row not `~~struck~~` and not
+  under "Not approved yet", group approved), and judges each against the spec's `scenarios:`. WARNs on any approved case with no
   covering scenario and no waiver. A conscious drop is waived by naming the case under
   "Deferred"/"pruned" in the banner, or a `# waived: <case> — <reason>` note in the spec.
 - **`/qa-warden:coverage` dim-5 (coarse, suite-wide)** — the approved-case COUNT vs the scenario COUNT per
