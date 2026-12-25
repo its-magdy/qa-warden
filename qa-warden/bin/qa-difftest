@@ -369,6 +369,9 @@ add('a filter over a list at file level becomes empty', all(FILE_LIST, swap(T, "
 add('a helper remembers what it read', all((p) => p.base(P, 'export class CartPage', 'export async function token(page: Page): Promise<string> {\n  return await page.innerText("#t");\n}\nexport class CartPage'),
   swap(P, 'export async function token', "let cached = '';\nexport async function token"), swap(P, '  return await page.innerText("#t");', '  if (!cached) cached = await page.innerText("#t");\n  return cached;')), []);
 add('the address under a cast changes', READ("const got = (await (await request.get('/api/cart')).json()) as Record<string, number>;", "const got = (await (await request.get('/api/v2/cart')).json()) as Record<string, number>;"), []);
+for (const cast of ['as Array<User>).map((x) => x.id)', 'as Array<{ id: number }>).length', 'as Record<string, number>).total'])
+  add(`the address under a cast in parentheses changes: ${cast}`, READ(`const got = ((await (await request.get('/api/cart')).json()) ${cast};`, `const got = ((await (await request.get('/api/v2/cart')).json()) ${cast};`), []);
+add('a file-level let is compared with >=, not assigned', all((p) => p.base(T, 'const GREETING', 'let full = 98;\nif (full >= 3) console.log(full);\nconst GREETING'), READ('const got = await cart.amount();', 'const got = full;')), [/\[changed\] got/]);
 add('the address under a nested type argument changes', READ("const got = await api.get<Page<User>>('/users');", "const got = await api.get<Page<User>>('/v2/users');"), []);
 add('a class field without semicolons changes', all((p) => p.base(P, '  readonly total: Locator;\n', "  readonly total: Locator\n  static readonly WANT = '98'\n"), (p) => p.base(T, "toHaveText('Empty')", 'toHaveText(CartPage.WANT)'), swap(P, "WANT = '98'", "WANT = '1'")), [/WANT/]);
 add('thousands of blank lines do not hang', swap(P, 'export class CartPage', `let x: Page${'\n'.repeat(40000)}export class CartPage`), []);

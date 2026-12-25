@@ -291,7 +291,7 @@ const notes = [];
 /** <code> without its type arguments and arrows, so that `<` and `>` left in it compare. */
 const untyped = (code) => {
   let t = code.replace(/=>/g, '');
-  for (let was; was !== t;) t = (was = t).replace(/(?<=\w)<(?:(?!&&|\|\|)[^<>()])*>(?=[(>,[]|$)/g, '');
+  for (let was; was !== t;) t = (was = t).replace(/(?<=\w)<(?:(?!&&|\|\|)[^<>()])*>(?=\s*(?:[()>,[\]{};|&]|$))/g, '');
   return t.replace(/\bas\s+[\w$.]+\s*<[^<>]*$/, ''); // the value ends at the comma of Record<string, …
 };
 /** <s> as the literal text of a regex: names and file names come from the branch under review. */
@@ -655,7 +655,7 @@ function compareValues(b, h, relevant, where, texts, constants) {
   const titles = [...b.text.matchAll(/\b(?:test|it)\s*\(\s*(?:[\w$]+\.(\w+)|`[^`]*`)/g)].flatMap(([t, k]) => (k ? [k] : [...t.matchAll(/\$\{[\w$]+\.(\w+)\}/g)].map(([, x]) => x)));
   const isTitle = ([x]) => titles.includes(keyOf(x));
   for (const [name, olds] of groupBy(variables(b.code), (v) => v.name)) {
-    if (!oracle && !relevant(name) && !(olds[0].field && relevant(`.${name}`))) continue;
+    if (!oracle && !relevant(name) && !(olds.some((o) => o.field) && relevant(`.${name}`))) continue;
     const news = [...(now.get(name) ?? [])];
     for (const o of olds) {
       if (!o.constant && !oracle) continue; // a counter's start value
@@ -692,7 +692,7 @@ function compareValues(b, h, relevant, where, texts, constants) {
 /** Is <v> assigned or filled again before the offset <until>? */
 function changedLater(file, v, until) {
   // let raw = '' is filled in later; a let nobody assigns again is a constant.
-  const set = !v.constant && new RegExp(`(?<![\\w$.])${escaped(v.name)}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end, until));
+  const set = !v.constant && new RegExp(`(?<![\\w$.])${escaped(v.name)}\\s*(?:(?:<<|>>>?|\\*\\*|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end, until));
   // const seen = []; … seen.push(x), got.total = x: filled in later.
   const id = escaped(v.name);
   const filled = new RegExp(`(?<![\\w$.])${id}(?:\\.(?:push|unshift|splice|set|add|append)\\s*\\(|(?:\\.[\\w$]+|\\[[^\\]\\n]*\\])+\\s*[-+*/]?=(?![=>]))|Object\\.assign\\(\\s*${id}\\b`).test(file.code.slice(v.end, until));
