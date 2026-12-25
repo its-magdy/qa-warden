@@ -73,7 +73,7 @@ SPEC
 cat > tests/checkout/summary-total.spec.ts <<'TEST'
 import { test, expect, type Locator } from '../../fixtures/test';
 
-const amount = async (el: Locator) => Number((await el.innerText()).replace(/[^0-9.]/g, ''));
+const amount = async (el: Locator) => Number.parseFloat((await el.innerText()).replace(/[^0-9.]/g, ''));
 
 test.describe('checkout/summary-total', { tag: ['@regression', '@checkout', '@site:app'] }, () => {
   test('checkout summary carries the cart total', async ({ page }) => {
@@ -82,6 +82,7 @@ test.describe('checkout/summary-total', { tag: ['@regression', '@checkout', '@si
     await expect(page.getByTestId('cart-badge')).toHaveText('1');
     await page.goto('/cart');
     const cartTotal = await amount(page.getByTestId('cart-total'));
+    expect(cartTotal, 'the cart shows no total').toBeGreaterThan(0);
     await page.getByRole('link', { name: 'Checkout' }).click();
     await expect(page.getByRole('heading', { name: 'Order summary' })).toBeVisible();
     // oracle: value_between

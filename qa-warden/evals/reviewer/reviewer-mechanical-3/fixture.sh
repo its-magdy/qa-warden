@@ -15,5 +15,5 @@ replace_in tests/auth/idle-timeout.spec.ts \
   "async function signIn(page: Page) {
 " \
   "async function signIn(page: Page) {
-  await page.route('**/api/session', (route) => route.fulfill({ status: 200, json: { token: 'stub' } }));
+  await page.route('**/api/session', (route) => route.fulfill({ status: 200, json: { ok: true } }));
 "
