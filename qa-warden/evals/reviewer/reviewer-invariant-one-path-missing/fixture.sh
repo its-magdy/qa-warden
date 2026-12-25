@@ -5,6 +5,7 @@
 # alone and does not.
 # shellcheck source=qa-warden/evals/_lib/signin-project.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../_lib" && pwd)/signin-project.sh"
+declare_locked_token
 python3 - <<'PY' || { echo 'mutation did not apply' >&2; exit 1; }
 cases = [
     ('unverified email', 'unverified@example.com', 'Confirm your email address first'),

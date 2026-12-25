@@ -9,11 +9,20 @@
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/base-project.sh"
 rm specs/auth/login.md tests/auth/login.spec.ts
 
+# The defect cases call this: the locked account then lists the token in its own oracle, so only the
+# planted defect can fail Check 2b.
+declare_locked_token() {
+  replace_in specs/auth/rejected-signin.md \
+    '      error_shown: "This account is locked"' \
+    '      error_shown: "This account is locked"
+      storage_state: { localStorage: { session_token: "<null>" } }'
+}
+
 cat > specs/auth/rejected-signin.md <<'SPEC'
 # Sign-in — every rejected attempt leaves the visitor signed out
 
-A visitor whose sign-in is refused stays on the login page, sees the message for that refusal, and
-gets no session token in local storage. An unknown email and a wrong password give the same message.
+A visitor whose sign-in is refused sees the message for that refusal and gets no session token in
+local storage. An unknown email and a wrong password give the same message.
 
 ```yaml
 name: rejected sign-in leaves no session
