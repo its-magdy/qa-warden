@@ -399,7 +399,7 @@ What *is* new is that each skill declares **who may invoke it** — see
 | **`/qa-warden:approve`** | `<area/feature> [site=<id>]` | Record the human verdict on a `.cases.md` checklist — approve/prune/defer per row, stamp the approval banner, mint stable row ids (the traceability anchor for Check 14 and TCM export). Closes by printing the **literal `/qa-warden:new-spec` command per approved group** (slug derived from the group subject) rather than the naming rule — that hand-off is where the chain historically tripped people. | — (interactive) |
 | **`/qa-warden:import-cases`** | `<area/feature> [site=<id>] [source=<name>] [<file-path>]` | Import an existing manual test-case suite (CSV/TCM export) as `.cases.md` rows with `[imported:]` provenance; import-once, the external id becomes the row id. | — |
 | **`/qa-warden:retire`** | `<area/feature>` | Retire a feature coherently — a dry-run plan of every linked artifact (spec, test, twins, route manifest, basis/cases), shared page-objects/fixtures deleted only when nothing else uses them, then `tsc` + `--list` verification. Git history is the archive. | — |
-| **`/qa-warden:new-spec`** | `<area/feature> [site=<id>] [basis=<area>/<feature>]` | Draft one feature's Markdown spec with a closed-vocab YAML oracle → `specs/<area>/<feature>.md`. **Never emits `.spec.ts`.** | **planner** |
+| **`/qa-warden:new-spec`** | `<area/feature> "<what should happen>" [site=<id>] [basis=<area>/<feature>]` | Draft one feature's Markdown spec → `specs/<area>/<feature>.md`: the plain "This test fails if…" list a person approves, then a closed-vocab YAML oracle. Asks 1-3 questions when the text is missing. **Never emits `.spec.ts`.** | **planner** |
 | **`/qa-warden:gen`** | `<spec-path or area/feature> [site=<id>] [keep-video]` | Compile a spec → `tests/<area>/<feature>.spec.ts`; run it once and leave it green for the caller to commit. Keeps a confirmation `.webm` on new specs. | **generator** |
 | **`/qa-warden:review`** | `[spec-or-path — default: working diff]` | Run the **load-bearing reviewer** over the diff (or a named path). The shipped trigger for the full assertion-contract check suite. Reports PASS or FAIL locally; it does not run in CI or block a merge by itself. Read-only. | **reviewer** |
 | **`/qa-warden:run mode=smoke`** | *(none)* | Run the `@smoke` suite, print a pass/fail summary. Sets `QA_RUN_OF_RECORD=1` so it refreshes `last-run.json`. No LLM, no auto-heal. | — |
@@ -441,7 +441,12 @@ not operator guidance; `CLAUDE.md`'s "Subagent roster" mirrors them.
 Reads the user story + `app.context.md` (+ the area file, or **STOPs** and hands off
 if it's missing/stale — it cannot spawn exploration itself). Emits **one** Markdown
 spec with a fenced YAML **oracle** block drawn from the [16-key closed
-vocabulary](#10-the-closed-oracle-vocabulary). Lifts "broken-when" prose into a
+vocabulary](#10-the-closed-oracle-vocabulary). The spec opens with a plain "This test fails if…"
+list. Each line is marked `[human]` (a person said it) or `[observed]` (seen in the app, which may
+be wrong), and `/qa-warden:gen` stops while a line is `[observed]`. A person confirms by replying
+`confirm all` / `confirm <numbers>`, or by changing the mark in the file. In a headless run nobody is
+asked and nothing is confirmed. The list wins over the YAML: the generator stops on a mismatch and
+reviewer Check 2b FAILs it. Specs without a list predate this and stay valid. Lifts "broken-when" prose into a
 `must_fail_when:` list. Never writes `.spec.ts`, never writes password literals
 (always `password_env`), never targets production. Tools: `Bash, Read, Write, Edit`.
 

@@ -1,6 +1,6 @@
 ---
 name: test-case-contract
-description: "Spec format contract for specs/**/*.md: the YAML schema, the closed 16-key oracle vocabulary and argument shapes, fault:/clock: situation steps. Load before writing, compiling or reviewing a spec."
+description: "Spec format contract for specs/**/*.md: the plain "This test fails if…" list a person approves, the YAML schema, the closed 16-key oracle vocabulary and argument shapes, fault:/clock: situation steps. Load before writing, compiling or reviewing a spec."
 user-invocable: false
 disable-model-invocation: false
 ---
@@ -12,7 +12,46 @@ generator, verifier, reviewer and ideation agents; `/qa-warden:import-cases` inv
 to be a section of the project's `CLAUDE.md`. If that file still carries a
 `## Test case format contract` section, it is a stale copy: this skill wins where they differ.
 
-Specs are Markdown prose plus one or more fenced YAML blocks. The YAML block schema:
+## The spec file
+
+What a person approves comes first, in plain words; what the agents need comes last:
+
+```markdown
+# Add an expense
+
+## This test fails if…
+
+1. [human] the total is not the sum of the amounts listed
+2. [observed] the new expense is not in the list as "Lunch $12.50"
+
+## Background
+
+<why the test exists, preconditions>
+
+## Machine detail
+
+For the agents. A person approves the list above, not this.
+
+<the fenced YAML block>
+```
+
+- **The list.** About 8 flat lines, never per scenario: a rule that several scenarios share is one line. No
+  code, locators or key names. Every value the YAML expects (a text, number, count, status or page) is
+  stated by a line; how the test finds things is not.
+- **The marks.** `[human]`: a person said or approved all of what the line says, each quoted value included,
+  in the request, in an answer, as a `☑` case, or as a basis rule marked `[human-answered]`, `[grounded:]` or
+  `[imported:]`. `[observed]`: everything else, such as a value read from the running app, a `[pinned:]` or
+  `[not-in-source]` rule, or your own inference. The app may be wrong, so seeing it is not confirmation. In
+  doubt, `[observed]`.
+- **Confirming.** `/qa-warden:gen` stops while a line is `[observed]`. A person confirms by changing the mark in
+  the file, or by replying `confirm all` or `confirm 2 4` to the command that showed the lines; that command then
+  changes those marks. No subagent does. No answer is not a yes, and with nobody to ask the marks stay.
+- **The list wins.** A line no `oracle:` item can turn red, an item that expects something else, or an expected
+  value no line states is a **mismatch**. The generator stops on it and reviewer Check 2b FAILs it. The planner
+  corrects the YAML; the list changes only when a person says so.
+- **Older specs** have no list. They stay valid, and none of the rules above applies to them.
+
+The YAML block schema:
 
 ```yaml
 name: <short scenario name>
@@ -35,7 +74,8 @@ oracle:                      # closed vocabulary only
   text_visible: "Coupon applied"
   # locator is SEMANTIC only (getByTestId/getByRole/getByLabel) — never raw CSS
   value_between: { locator: "getByTestId('order-total')", range: [39.00, 40.50] }
-  no_order_created: false
+always:                      # OPTIONAL — LIST of one-key maps. Every scenario asserts these ON TOP OF its own `oracle:`; read each as if it were written there.
+  - element_state: { locator: "getByRole('alert')", state: hidden }
 must_fail_when:                # OPTIONAL to declare — but once declared it IS enforced:
   - confirmation text removed   # reviewer Check 2b (reified as oracle) + verifier step 8b fault injection (proves the oracle goes RED on the defect)
   - order total mutated outside range
@@ -49,7 +89,7 @@ invariant_holds_when:          # OPTIONAL — precondition domain of an equality
                                # more than one equality, and a scalar cannot say which one it scopes.
   - invariant: "order-total == cart-total"
     holds_when: "single-unit order — data.order.units == 1"
-output_schema:
+output_schema:               # OPTIONAL — documentation only; leave it out unless someone asked for it
   required: [passed, evidence, failed_step]
   evidence: { order_id: string, observed_total: number, screenshot_path: string }
 scenarios: [{ name: "...", data: {...}, tags: [smoke] }]   # OPTIONAL — N data-driven variants; each entry MAY carry its own `oracle:` (same vocab + shapes), `negative: true` for error-path scenarios, and its own `tags:` (per-scenario tags — emitted by the generator as `@<tag>` on THAT scenario's test only; this is how a multi-scenario spec tags exactly one governed happy-path `@smoke` while siblings stay `@regression`)

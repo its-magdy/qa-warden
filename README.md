@@ -188,13 +188,22 @@ Set `BASE_URL_APP` in `.env` to your own staging or local app first (see [Config
 
 ```bash
 /qa-warden:explore                   # learn the app → specs/_context/app.context.md
-/qa-warden:new-spec auth/login       # draft specs/auth/login.md (plain language + YAML oracle)
+/qa-warden:new-spec auth/login "a member signs in and sees their task list"   # draft specs/auth/login.md
 /qa-warden:gen specs/auth/login.md   # compile → tests/auth/login.spec.ts, run it green, verify it can fail
 /qa-warden:review                    # reviewer compares spec and test; fix any FAIL before you merge
 /qa-warden:run mode=smoke            # run the @smoke suite (no LLM)
 ```
 
-The spec is the file you review. The part that matters says what counts as correct, and which defects the test must catch:
+The spec is the file you review. It starts with a plain list of what makes the test fail:
+
+```markdown
+## This test fails if…
+
+1. [human] the tasks page does not appear after sign-in
+2. [observed] the page heading is not "My tasks"
+```
+
+`[human]` lines come from you. `[observed]` lines only describe what the app does today, which may be a bug, so `/qa-warden:gen` stops until you confirm them: reply `confirm all` or `confirm 2`, or say what should happen instead. Below the list is the same content for the agents, as YAML. If the two differ, the list wins:
 
 ```yaml
 oracle:
@@ -291,7 +300,7 @@ If product copy changed, the healer does not absorb it. It routes the question (
 | `/qa-warden:ideate <area/feature>` | Enumerate candidate cases → `.cases.md` | You only |
 | `/qa-warden:approve <area/feature>` | Record the human verdict on a `.cases.md` | You only |
 | `/qa-warden:import-cases <area/feature> [source=] [<file>]` | Import manual cases as `.cases.md` rows | You only |
-| `/qa-warden:new-spec <area/feature>` | Draft a Markdown spec with a YAML oracle | You only |
+| `/qa-warden:new-spec <area/feature> "<what should happen>"` | Draft a spec: a plain list you approve, and a YAML oracle | You only |
 | `/qa-warden:gen <spec-path>` | Compile a spec to a `.spec.ts`, run it green, verify it can fail | You only |
 | `/qa-warden:review [path \| url=<url>]` | Reviewer gate over the diff, or a live-URL audit | You or Claude |
 | `/qa-warden:run mode=single\|smoke\|repeat\|changed` | Run tests (no LLM) | You or Claude |

@@ -1,6 +1,6 @@
 ---
 description: Draft a new Markdown+YAML spec for one feature via the planner subagent. Runs LAST in the authoring chain (intake → ideate → approve → new-spec) — PRECONDITIONS — the area's context (specs/_context/app.context.md + <site>/<area>.md) must exist and be fresh, and if a .cases.md exists it must be APPROVED. The planner STOPs (handoff) on missing/stale context or un-approved cases.
-argument-hint: "<area/feature> [site=<id>] [basis=<area>/<feature>]"
+argument-hint: "<area/feature> \"<what should happen>\" [site=<id>] [basis=<area>/<feature>]"
 disable-model-invocation: true
 ---
 
@@ -10,12 +10,12 @@ Delegate to the `planner` subagent (uses `@playwright/cli`) to draft a new spec.
 feature — print the block below verbatim and stop:
 
 ```
-Usage:  /qa-warden:new-spec <area/feature> [site=<id>] [basis=<area>/<feature>]
-Draft a spec for ONE feature. <area/feature> is a path you choose — for example:
+Usage:  /qa-warden:new-spec <area/feature> "<what should happen>" [site=<id>] [basis=<area>/<feature>]
+Draft a spec for ONE feature. <area/feature> is a path you choose; the text says what is correct. For example:
 
-  /qa-warden:new-spec auth/login          test the sign-in flow
-  /qa-warden:new-spec tasks/update-task   test editing a task
-  /qa-warden:new-spec checkout/coupon     test applying a discount code
+  /qa-warden:new-spec auth/login "a member signs in and lands on their task list"
+  /qa-warden:new-spec tasks/update-task "the new title is saved and is still there after a reload"
+  /qa-warden:new-spec checkout/coupon "the total always equals the sum of the items minus the discount"
 
 First time? Follow ${CLAUDE_PLUGIN_ROOT}/reference/tutorial-first-test.md (a step-by-step walkthrough; allow about 40 minutes).
 ```
@@ -30,7 +30,8 @@ flag is passed inline.
 Split `$ARGUMENTS` yourself (no shell loop — a `for`/`VAR=` block matches no allow rule and
 is denied headless, and each Bash call is a fresh shell so a variable never reaches the next
 call): `site=<id>` → SITE, `basis=<area>/<feature>` → BASIS (parent checklist of a fanned spec,
-from /qa-warden:approve), the **first bare token** → the `<area/feature>` argument. Then resolve
+from /qa-warden:approve), the **first bare token** → the `<area/feature>` argument, and **everything else, word for word, → what should happen**
+(only `site=` and `basis=` are flags; an `=` inside the text is text). Then resolve
 it with the canonical resolver as its own call (accepts bare `<area>/<feature>`,
 `<area>/<feature>.md`, or a full `specs/…` path; missing script → re-run /qa-warden:init):
 ```bash
@@ -66,6 +67,18 @@ correctly. Group admin specs under an `admin/` area only for organization
 (Why routing is tag-based, and the trap in re-introducing a path-routed project:
 `reference/DESIGN.md` §"Site routing is tag-based, not path-based".)
 
+**Ask what "correct" means before anything is drafted.** The planner sees only what the app does today, and today's
+behaviour may be the bug. Skip the questions when the arguments say what should happen, when the spec
+already exists, or when an approved `.cases.md` or a `.basis.md` exists for the feature. A feature name ("test the coupon form") does not say what should happen.
+Otherwise ask 1-3 plain questions with `AskUserQuestion`, always including the second:
+1. What should happen when it works?
+2. What must always be true here, whatever the data? (for example: the total is the sum of the amounts listed)
+3. What must never happen?
+
+Offer likely answers as options, worded as rules, never as "what the app does now". **Nobody to ask** (headless or batch run, the tool is
+missing, or no answer comes back): do not wait and do not answer for them. Draft anyway; what nobody said is marked `[observed]`, and
+`/qa-warden:gen` stops on it. Pass the user's words and answers to the planner **verbatim**, labelled as theirs, and your own notes separately.
+
 **Existing spec? Delegate it as a REVISION (⛔ data loss).** Once the spec path is printed,
 check it exists — `Glob` on that literal path (or `ls specs/checkout/coupon.md`, substituting
 the printed path); a match means EXISTS — revision, not authoring.
@@ -94,22 +107,17 @@ The planner reads:
    `draft:` flag on a *spec*, so a "flagged" draft would flow into `/qa-warden:gen`
    unmarked in effect.)
 
-It produces Markdown narrative with a fenced ```yaml oracle block containing:
-`{name, tags, site, data, steps, oracle, must_fail_when, output_schema}`.
+It produces the format in the `test-case-contract` skill: the plain "This test fails if…" list, a short background, and the YAML
+under "Machine detail".
 The `site:` field is REQUIRED and MUST match a `sites[].id` in the hot tier
 (reviewer Check 8 FAILs unknown ids).
 
 **Use the closed oracle vocabulary only** — the canonical 16-key set defined in
 the `test-case-contract` skill (the single source of truth, preloaded into the planner;
-reviewer Check 4 mirrors it — do not restate the list here, defer to the skill). No free-form "should look right". **Include `must_fail_when` and `output_schema`**
-— `must_fail_when` documents the defects the test must catch; `output_schema` gates
-the evidence. `must_fail_when` is **advisory in the sense that the author isn't forced
-to *declare* one — but once declared it IS enforced**: reviewer **Check 2b** FAILs any
-spec whose `must_fail_when:`/`fail_if:` invariant isn't reified as an oracle (or
-explicitly waived), and the verifier's post-green **step 8b** fault-injects each one to
-prove the oracle actually goes red (`/qa-warden:doctor --verify-invariants` re-runs this). So a
-declared invariant that you drop from the oracle is a review FAIL, not a silent pass.
-Only `output_schema` lacks a reviewer presence-check. (See CLAUDE.md §"Oracle defense".)
+reviewer Check 4 mirrors it — do not restate the list here, defer to the skill). No free-form "should look right".
+**`must_fail_when`** names the defects the test must catch. Declaring one is optional, but once declared it is enforced:
+reviewer **Check 2b** FAILs one that is not reified as an oracle (or explicitly waived), and the verifier's post-green **step 8b**
+fault-injects each to prove the oracle goes red (`/qa-warden:doctor --verify-invariants` re-runs this; CLAUDE.md §"Oracle defense").
 
 Negative/error-path specs also need `fail_if:` + `prompt_guardrail:` stanzas
 (see the `test-case-contract` skill).
@@ -137,5 +145,14 @@ group." The `-case` suffix is a **human-readable slug of the approved rule-GROUP
 
 Keep the slug kebab-case and stable; the planner stamps `basis: <area>/<feature>` (above) so
 coverage/Check 14 pair every fanned spec back to the same checklist regardless of the suffix.
+
+**When the planner returns, show the list, then the next step.** Read the spec first. No "This test fails if…" list in a new spec, or a
+line `[human]` that nobody said or approved → send it back to the planner once. Then print, in this order:
+1. The numbered lines with their marks, any `WARN:` from the planner, and its open questions.
+2. If any line is `[observed]`: "Lines <n, n> only describe what the app does today. Right? Reply `confirm all` or `confirm <numbers>`. Wrong? Say what should happen."
+3. "Read the list. Would it catch the bug you care about? Then run `/qa-warden:gen <area/feature>`."
+
+On a `confirm` reply, change `[observed]` to `[human]` with `Edit` on exactly those lines. A correction goes to the planner as a revision,
+in the user's words. Without a reply, change nothing.
 
 Do NOT emit `.spec.ts` here — that is `/qa-warden:gen`'s job.

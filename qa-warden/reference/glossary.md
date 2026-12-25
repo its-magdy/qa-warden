@@ -144,8 +144,10 @@ primary happy-path of a critical feature must be `@smoke`. Which **specs** put a
 gate is answered in one place, `scripts/spec-links.sh smoke`: a `tags:` key listing `smoke`,
 spec-level or per-scenario, never a prose mention.
 
-**spec** — the human-readable Markdown contract in `specs/<area>/<feature>.md` (prose +
-a fenced YAML oracle block). AI writes it; a human can read it. Not the compiled test — see
+**spec** — the human-readable Markdown contract in `specs/<area>/<feature>.md` (a plain
+"This test fails if…" list + a fenced YAML oracle block). AI writes it; you approve the list. A line marked
+`[human]` came from a person; `[observed]` only describes what the app does today, and `/qa-warden:gen` stops until
+you confirm it. Not the compiled test — see
 **test**.
 
 **test** — the compiled Playwright file in `tests/<area>/<feature>.spec.ts` that Playwright

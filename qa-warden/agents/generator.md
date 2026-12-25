@@ -322,7 +322,7 @@ Wire each page object into `fixtures/test.ts` (a fixture per object, extending t
 
 ## Process
 1. `Read specs/<path>.md`. Parse the fenced YAML.
-2. Validate the YAML against the schema and closed oracle vocabulary. If invalid, stop and surface the issue — do not "fix" the spec; that's the planner's job.
+2. Validate the YAML against the schema and closed oracle vocabulary, and against the spec's "This test fails if…" list when it has one (`test-case-contract` §"The spec file": the list wins). Invalid, or a mismatch: stop before any browser step and return `SPEC MISMATCH`, quoting the line and the YAML item. Do not "fix" the spec; that's the planner's job. Compile each `always:` item in every scenario.
 3. Read `specs/_context/app.context.md`; resolve the spec's `site:` (or each `sites[]`) → `base_url_env`, `storage_state_path`, `creds`.
 4. Read `specs/_context/<site>/<area>.md` for vocabulary and cross-site contracts.
 4b. Read the feature's `.basis.md` if present (batch with the step-4 Read) for `test_data.mutates_server_state` — it drives YOUR parallel-safety decision at step 6 (§"Parallel-safety of state-mutating specs": worker-scoped isolation vs. the `mode:'serial'` hatch, never a bare `.parallel`). The `verifier` reads the same key for its own twin-form decision; read it anywhere else and the two of you judge different inputs. Skip silently if absent — absent is NOT `false`; take the safe arm.
