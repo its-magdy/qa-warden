@@ -30,7 +30,7 @@ the video delete `artifacts/review-video/`, not `artifacts/`, and `HEALER_TURN_B
 reports "bug evidence committed to git", untrack those files and rotate any token that was pushed: ignoring
 a file does not take it out of the git history.
 
-### The spec says what "correct" means, and you approve it (#36, #37, part of #44)
+### The spec says what "correct" means, and you approve it (#36, #37, #44)
 
 - **`/qa-warden:new-spec <area/feature> "<what should happen>"`.** The planner used to take the expected
   behaviour from the running app, so a bug could become the expected result. Say what is correct in the
