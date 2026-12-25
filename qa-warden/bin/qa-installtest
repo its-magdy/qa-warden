@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# qa-installtest — a freshly scaffolded project installs, type-checks and runs a real test.
+#
+#     qa-warden/bin/qa-installtest
+#
+# qa-scaffoldtest stamps with --no-install and stubs npm and npx, so nothing there notices a lockfile
+# npm refuses, a template that does not compile, or a config real Playwright cannot run. This one
+# takes a user's path in a temp directory: npm ci from the shipped lockfile, tsc, /qa-warden:init with
+# its real install, then one spec in real Chromium against a page served here.
+#
+# Needs the network (npm registry, Chromium), so it is not part of qa-scaffoldtest. No model calls,
+# no secrets. On Linux init installs Chromium's system packages through sudo. NOT shipped to consumers.
+#
+# A step that fails ends the run: every later one builds on it.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+SCAFFOLD="$here/bin/qa-scaffold"
+RUNSH="$here/skills/run/scripts/run.sh"
+
+# `jq -n`, not `command -v`: a jq of the wrong CPU architecture is found, cannot run, and would read
+# as a corrupt report below.
+jq -n 1 >/dev/null 2>&1 || { echo "qa-installtest: a working jq is required" >&2; exit 2; }
+for t in node npm git; do command -v "$t" >/dev/null || { echo "qa-installtest: $t is required" >&2; exit 2; }; done
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/qa-installtest-XXXXXX") || exit 2
+SERVER=""
+cleanup() {
+  # `wait` takes the "Terminated" line bash would otherwise print after the verdict.
+  if [ -n "$SERVER" ]; then kill "$SERVER"; wait "$SERVER"; fi 2>/dev/null
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+P="$WORK/project"; LOG="$WORK/step.log"
+mkdir "$P"
+
+# A shell that has these set would point the run at another target, change what a result means, or
+# (NODE_ENV=production) make npm ci skip every package, or (FORCE_COLOR) split the text matched below.
+while IFS= read -r v; do unset "$v"; done < <(env | grep -oE '^(NODE_ENV|FORCE_COLOR|BASE_URL|([A-Z0-9_]+_)?API_URL|QA_|CLAUDE_)[A-Za-z0-9_]*')
+
+n=0
+die() { printf '  FAIL  %s\n' "$1"; sed 's/^/        /' "$LOG"; echo "qa-installtest: ❌ failed"; exit 1; }
+ok()  { n=$((n+1)); printf '  ok    %s\n' "$1"; }
+# step <label> <command...> — runs in the project; the output is shown only on failure.
+step() {
+  local label=$1; shift
+  (cd "$P" && "$@") >"$LOG" 2>&1 || die "$label (exit $?)"
+  ok "$label"
+}
+# says <label> <text> — the last step's output holds <text>.
+says() { grep -qF -e "$2" "$LOG" || die "$1 (no \"$2\" in the output)"; ok "$1"; }
+# refuses <label> <exit> <command...> — the command must fail, with this code.
+refuses() {
+  local label=$1 want=$2 rc=0; shift 2
+  (cd "$P" && "$@") >"$LOG" 2>&1 || rc=$?
+  [ "$rc" -eq "$want" ] || die "$label (expected exit $want, got $rc)"
+  ok "$label"
+}
+
+echo "qa-installtest — node $(node --version), npm $(npm --version)"
+step "a fresh scaffold" bash "$SCAFFOLD" "$P" --no-install
+# Before init's own npm install, which would repair a lockfile that npm ci refuses.
+step "npm ci accepts the shipped lockfile" npm ci --no-audit --no-fund
+step "the project type-checks" npm run typecheck
+step "init installs the packages, Chromium and the CLI" bash "$SCAFFOLD" "$P"
+says "  and playwright-cli launched a browser" "playwright-cli launched a real browser"
+step "  leaving the lockfile as shipped" cmp "$here/templates/package-lock.json" package-lock.json
+
+# The app under test: a counter whose button works by script, so a page that only loaded does not pass.
+cat > "$WORK/server.mjs" <<'JS'
+import { createServer } from 'node:http';
+import { writeFileSync } from 'node:fs';
+const page = `<!doctype html><html lang="en"><title>Cart</title><h1>Cart</h1>
+<button onclick="count.textContent = Number(count.textContent) + 1">Add item</button>
+<p>Items: <output id="count" aria-label="Items in cart">0</output></p></html>`;
+const server = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(page));
+server.listen(0, '127.0.0.1', () => writeFileSync(process.argv[2], String(server.address().port)));
+JS
+node "$WORK/server.mjs" "$WORK/port" & SERVER=$!
+for _ in $(seq 50); do [ -s "$WORK/port" ] && break; sleep 0.1; done
+[ -s "$WORK/port" ] || { : > "$LOG"; die "the local page is served"; }
+
+mkdir -p "$P/tests/shop" "$P/specs/shop"
+printf 'name: cart\ntags: [smoke]\n' > "$P/specs/shop/cart.md"
+spec() {  # spec <expected count>
+  cat > "$P/tests/shop/cart.spec.ts" <<TS
+import { expect, test } from '../../fixtures/test';
+
+test('adding an item counts it', { tag: ['@smoke', '@site:app'] }, async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await expect(page.getByLabel('Items in cart')).toHaveText('$1');
+});
+TS
+}
+spec 1
+step "the project type-checks with a spec in it" npm run typecheck
+refuses "Playwright refuses to run while .env holds the placeholder" 1 npx playwright test
+says "  because of the production guard" "[prod-guard] REFUSING to run"
+sed "s|^BASE_URL_APP=.*|BASE_URL_APP=http://127.0.0.1:$(cat "$WORK/port")|" "$P/.env" > "$WORK/env" && cp "$WORK/env" "$P/.env"
+# mode=smoke judges the report, not only the exit code: a run where every test was skipped exits 0 too.
+step "the spec passes in a real browser (mode=smoke)" bash "$RUNSH" mode=smoke
+says "  and it did run" "last-run: fresh total=1 skipped=0 flaky=0"
+step "  npm run test:smoke agrees" npm run test:smoke
+spec 2
+refuses "a wrong expectation fails" 1 npx playwright test --retries=0
+says "  on the counted value" 'Received: "1"'
+
+echo "qa-installtest: ✅ all $n steps passed"
