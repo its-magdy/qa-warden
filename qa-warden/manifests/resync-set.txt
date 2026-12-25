@@ -83,6 +83,7 @@ scripts/README.md                         prompt
 scripts/runtime-dirs.txt                  prompt
 scripts/oracle-keys.txt                   prompt
 .github/workflows/qa-nightly.yml.example  prompt
+.github/workflows/qa-assertion-diff.yml.example  prompt
 specs/_context/_templates/area.md         deny
 specs/_context/_templates/app.context.md  deny
 specs/_context/_templates/basis.md        deny

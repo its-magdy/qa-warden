@@ -839,6 +839,7 @@ copies every file), so new templates never strand.
 | **`fixtures/`** | `test.ts` (the `test`/`expect` barrel; the generator adds one fixture per promoted page object), plus `schemas/` + `factories/` `.ts.example` illustrations (real schemas/factories are generated **on demand, grounded in the real app**, on first `factory:` use). |
 | **`specs/_context/_templates/`** | `app.context.md` (hot-tier skeleton), `area.md` (specialist skeleton), `basis.md` (the Example-Map test-basis template), `cases.md` (the SFDIPOT candidate-case checklist template). |
 | **`.github/workflows/qa-nightly.yml.example`** | The **disarmed** nightly CI workflow — rename to `qa-nightly.yml` to arm it ([§16.1](#161-nightly-in-ci)). |
+| **`.github/workflows/qa-assertion-diff.yml.example`** | The **disarmed** pull-request check that compares assertions with the base branch — rename it and pin the plugin version to arm it ([§16.1](#161-nightly-in-ci)). |
 | **runtime dirs** | `artifacts/ bugs/ fixtures/ page-objects/ reports/ specs/_context/ steps/ tests/` |
 
 **Pinned dependencies** (`package.json`, exact at time of writing):
@@ -894,6 +895,13 @@ skipped (the workflow checks the repo's visibility through the API and fails clo
 
 **Sharding:** the single-job workflow needs no merge step. If you shard later, use
 the matrix + `merge-reports` recipe in the stamped CLAUDE.md §Reporting pipeline.
+
+**On a pull request:** `.github/workflows/qa-assertion-diff.yml.example` runs the script
+`/qa-warden:review` runs first, `skills/review/scripts/assertion-diff.mjs`. It compares the branch with
+its merge base and warns about assertions removed or loosened, tests deleted or parked, expected values
+changed, and spec oracle values the test no longer holds, whoever made the edit. No model call, no
+secret, and no project code runs. To arm it, rename the file and set `ref:` to your plugin version. It
+only warns; what it cannot see is listed in `qa-warden/hooks/README.md` §"The diff-wide check".
 
 ---
 
@@ -963,6 +971,7 @@ qa-warden/
     │   ├── qa-scaffold             # the deterministic substrate installer
     │   ├── qa-selfcheck            # the plugin's own consistency checks (not shipped to projects)
     │   ├── qa-hooktest             # regression tests for the two PreToolUse hooks (not shipped)
+    │   ├── qa-difftest             # regression tests for the diff-wide assertion check of /qa-warden:review
     │   └── qa-scaffoldtest         # tests for qa-scaffold (stamp, settings merge, --resync), doctor and the prod-guard (not shipped)
     ├── evals/                      # behavioural evals: each case plants one defect for an agent to catch
     └── CHANGELOG.md                # release notes, one entry per plugin version

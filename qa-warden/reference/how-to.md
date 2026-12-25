@@ -74,6 +74,17 @@ Details (secrets table, sharding): see **`DOCUMENTATION.md`
 `../` path (an installed plugin can't follow one). No repo checkout? Ask
 `/qa-warden:help ci` / `/qa-warden:help nightly` from inside your project for the in-plugin summary.
 
+## Warn about weakened tests on pull requests (no AI, no secrets)
+
+`.github/workflows/qa-assertion-diff.yml.example` compares a pull request with its base branch and warns
+when an assertion was removed or loosened, a test was deleted, skipped or parked, an expected value
+changed, or a test no longer holds what its spec's oracle says. `/qa-warden:review` runs the same script.
+
+1. Rename it to `qa-assertion-diff.yml`.
+2. Set `ref:` to the plugin version you use, as a tag: `qa-warden--v<version>` (newer than 0.7.0).
+
+It never fails the job over a finding. The report is in the job summary.
+
 ## Add rigor to a P1 / money / compliance flow
 
 For a flow where "correct" must be pinned *before* any test is written, insert the **rigor lane**
