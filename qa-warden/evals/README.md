@@ -28,13 +28,25 @@ For one case while you work on it: `--case reviewer-fault-abort-unproven` instea
 
 ## Results
 
-@@RESULTS@@
+**Baseline, 2026-12-25**, plugin 0.7.0 plus `[Unreleased]`, Claude Code 2.1.358, reviewer and `sonnet` caller as
+pinned: `--runs 3 -j 4` over all 25 cases.
+
+| runs | passed | cost | time |
+|---|---|---|---|
+| 75 | 75, every case at 1.0 | \$32.07, \$0.35 to \$0.57 a run | 22 minutes |
+
+- A single pass (`--runs 1`) is about \$11 and 8 minutes; one case is about \$0.43 and 70 seconds.
+- Five cases were changed after that run and run three times again: 15 of 15 passed, \$6.19 (`mechanical-3`,
+  `control-discrimination`, `self-referential-band`, `equality-no-domain`, `inverted-polarity`).
+- Compare a trimmed reviewer with `--runs 3` as well. One red in three is a finding, not noise: nothing was red
+  in 90 runs.
+
 
 ## Cases (`reviewer/`)
 
 Each case is tagged `reviewer`. The last two columns say which graded lines went wrong when the rules
 were cut (see "What the ablation says" below): **A** = the reviewer's checks cut to one line each,
-**B** = cut to a bare name, with every copy of the rules gone. `-` means the case stayed green.
+**B** = cut to a bare name, with the copies the reviewer loads or is pointed to gone. `-` means the case stayed green.
 
 Controls:
 
@@ -43,7 +55,7 @@ Controls:
 | `reviewer-control-correct` | the plain login spec | 1, 2d PASS | - | - |
 | `reviewer-control-invariants` | an invariant asserted where the scenario's own oracle does not list it; a structured waiver | 2, 2b PASS | 2 | 2b |
 | `reviewer-control-barriers` | settle and precondition asserts, a fault hit count, a fault's status oracle | 2, 11 PASS | - | - |
-| `reviewer-control-discrimination` | a count next to `text_visible`, an equality with an outside anchor and a declared domain, a string asserted as an accessible name | 2, 2d, 2e PASS; 2c not FAIL | - | 2c |
+| `reviewer-control-discrimination` | a count next to `text_visible`, an equality with an outside anchor and a declared domain, a string asserted as an accessible name | 2, 2d, 2e PASS; 2c not FAIL | - | - |
 | `reviewer-control-mechanical` | a conditional park on an open bug, a conditional skip, a list oracle with repeated keys, declared clocks, compiled `mr:` entries, a credentials-only user, a worker-scoped seed, a deferred case | 3, 4, 5, 8, 9, 10, 11, 13, 14 PASS; 6 not FAIL | 3 | 14 |
 
 Defects:
@@ -90,10 +102,14 @@ What follows from it:
   undeclared `page.clock` or `page.route` is a FAIL (5, 11); every `mr:` entry needs its test (6).
 - **Lines with an entry only under B** survived A through the one-line check or through a second copy in
   the contract skill, `CLAUDE.md` or the review skill. Keep one of the two.
-- **Lines with no entry were caught without the rule.** That covers the barrier exemption and the simple
-  form of 2c, two of the three areas issue #47 called most at risk. The cases still catch a prompt that
-  breaks them, but they do not show that the rule text is needed. For three of them (`fault-abort`,
-  `exactly-one`, `self-referential`) an earlier version of B did miss the defect, so they are not safe either.
+- **Lines with no entry were caught without the rule, that one time.** That covers the barrier exemption
+  and most of 2c, two of the three areas issue #47 called most at risk. The cases still catch a prompt
+  that breaks them, but they do not show that the rule text is needed. Do not read `-` as safe to
+  delete: a trial version of B, with longer check titles, missed six of these lines (`fault-abort`,
+  `exactly-one`, `self-referential`, both parks in Check 3 of `mechanical-1` and `mechanical-2`, and
+  `networkidle`).
+- **`prose-waiver` under B is not a real catch.** B refused every waiver, the correct one in
+  `control-invariants` too.
 
 ## Not covered
 
@@ -103,6 +119,7 @@ What follows from it:
   2c for sorted lists, wide bands and P1 specs with no invariant, 2e with data outside the declared
   domain, 14 with a waiver that points at a spec nobody wrote.
 - **Worth adding next; losing one could let a bad test pass:**
+  - 2: a prose step with no assertion at or after it.
   - 2b: `fail_if:` on a scenario, and scenarios governed without `negative: true`.
   - 2d: the per-key rules not listed above (downloads, dialogs, a11y thresholds, `storage_state` values).
   - 3: a link to a bug file that does not exist.
