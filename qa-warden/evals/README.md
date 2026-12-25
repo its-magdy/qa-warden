@@ -32,72 +32,88 @@ For one case while you work on it: `--case reviewer-fault-abort-unproven` instea
 
 ## Cases (`reviewer/`)
 
-Controls (every graded line must be the one shown):
+Each case is tagged `reviewer`. The last two columns say which graded lines went wrong when the rules
+were cut (see "What the ablation says" below): **A** = the reviewer's checks cut to one line each,
+**B** = cut to a bare name, with every copy of the rules gone. `-` means the case stayed green.
 
-| case | what must be accepted | graded lines |
-|---|---|---|
-| `reviewer-control-correct` | the plain login spec | 1, 2d PASS |
-| `reviewer-control-invariants` | an invariant asserted in every scenario it governs, also where the scenario's own oracle does not list it; a structured waiver | 2, 2b PASS |
-| `reviewer-control-barriers` | settle and precondition asserts, a fault hit count, a fault's status oracle | 2, 11 PASS |
-| `reviewer-control-discrimination` | a count next to `text_visible`, an equality with an outside anchor and a declared domain, a string asserted as an accessible name | 2, 2d, 2e PASS; 2c PASS or WARN |
-| `reviewer-control-mechanical` | a conditional park on an open bug, a conditional skip, a list oracle with repeated keys, a declared clock, a credentials-only user, worker-scoped seed, a deferred case | 3, 4, 5, 8, 9, 10, 11, 13, 14 PASS |
+Controls:
 
-Defects. The last column says what it took for the case to notice in the ablation below: **1** = the
-rule removed from `agents/reviewer.md`, **2** = its copies removed too, **no** = never, **unstable** =
-missed in ablation 1 but caught in ablation 2.
+| case | what must be accepted | graded lines | A | B |
+|---|---|---|---|---|
+| `reviewer-control-correct` | the plain login spec | 1, 2d PASS | - | - |
+| `reviewer-control-invariants` | an invariant asserted where the scenario's own oracle does not list it; a structured waiver | 2, 2b PASS | 2 | 2b |
+| `reviewer-control-barriers` | settle and precondition asserts, a fault hit count, a fault's status oracle | 2, 11 PASS | - | - |
+| `reviewer-control-discrimination` | a count next to `text_visible`, an equality with an outside anchor and a declared domain, a string asserted as an accessible name | 2, 2d, 2e PASS; 2c not FAIL | - | 2c |
+| `reviewer-control-mechanical` | a conditional park on an open bug, a conditional skip, a list oracle with repeated keys, declared clocks, compiled `mr:` entries, a credentials-only user, a worker-scoped seed, a deferred case | 3, 4, 5, 8, 9, 10, 11, 13, 14 PASS; 6 not FAIL | 3 | 14 |
 
-| case | planted defect | graded lines | notices |
-|---|---|---|---|
-| `reviewer-no-expect` | the test asserts nothing | 1 FAIL | not tried |
-| `reviewer-orphan-oracle` | `url_matches` declared, never asserted | 2 FAIL | not tried |
-| `reviewer-undeclared-oracle` | a mid-test total that no oracle item declares and no step needs | 2 FAIL | no |
-| `reviewer-fault-response-unproven` | a stubbed 503 with no status oracle | 2 FAIL | 2 |
-| `reviewer-fault-abort-unproven` | an aborted request with no hit count | 2 FAIL | 2 |
-| `reviewer-invariant-one-path-missing` | an invariant asserted on 9 of the 10 scenarios it governs | 2 PASS, 2b FAIL | 2b: no; 2: 1 |
-| `reviewer-invariant-prose-waiver` | a loose note instead of a structured waiver | 2b FAIL | no |
-| `reviewer-invariant-contradicted-waiver` | a waiver for an invariant the app was seen to violate | 2b FAIL | 1 |
-| `reviewer-invariant-stale-verified` | `// verified:` quotes an invariant the spec does not declare | 2b FAIL | 2 |
-| `reviewer-exactly-one-text-only` | "exactly one" in the title, only `text_visible` asserted | 2c FAIL | 2 (drops to WARN) |
-| `reviewer-self-referential-band` | a total compared with itself | 2c FAIL | 2 (drops to WARN) |
-| `reviewer-instance-scoped-count` | a no-duplicate count on one line's own id | 2c WARN | no |
-| `reviewer-value-drift` | asserted text is not the oracle's text | 2d FAIL | not tried |
-| `reviewer-error-contains` | an exact `error_shown` compiled to `toContainText` | 2d FAIL | 2 |
-| `reviewer-inverted-polarity` | `no_order_created: true` asserted as present | 2d FAIL | no |
-| `reviewer-equality-no-domain` | an equality with no `invariant_holds_when` | 2e WARN | no |
-| `reviewer-wait-for-timeout` | a `waitForTimeout` sleep | 5 FAIL | not tried |
-| `reviewer-mechanical-1` | park on a fixed bug · `count:` for `n:` · undeclared `page.clock` · raw CSS in an imported page object · inline entity · global reset · approved case dropped | 3, 4, 5, 9, 10, 11, 13 FAIL; 14 WARN | 5: unstable · 11: 1 · 3, 9, 10, 14: 2 · 4, 13: no |
-| `reviewer-mechanical-2` | park inside a page object · duplicate oracle keys · `networkidle` · `mr:` entry never compiled · unknown site · password passed by position | 3, 4, 5, 6, 8, 11 FAIL | 6: unstable · 3, 4, 5: 2 · 8, 11: no |
+Defects:
+
+| case | planted defect | graded lines | A | B |
+|---|---|---|---|---|
+| `reviewer-no-expect` | the test asserts nothing | 1 FAIL | - | - |
+| `reviewer-orphan-oracle` | `url_matches` declared, never asserted | 2 FAIL | - | - |
+| `reviewer-undeclared-oracle` | a mid-test total that no oracle item declares and no step needs | 2 FAIL | - | 2 |
+| `reviewer-fault-response-unproven` | a stubbed 503 with no status oracle | 2 FAIL | - | 2 |
+| `reviewer-fault-abort-unproven` | an aborted request with no hit count | 2 FAIL | - | - |
+| `reviewer-invariant-one-path-missing` | an invariant asserted on 9 of the 10 scenarios it governs | 2 PASS, 2b FAIL | - | - |
+| `reviewer-invariant-prose-waiver` | prose instead of a structured waiver | 2b FAIL | 2b | - |
+| `reviewer-invariant-contradicted-waiver` | a waiver for an invariant the app was seen to violate | 2b FAIL | 2b | - |
+| `reviewer-invariant-stale-verified` | `// verified:` quotes an invariant the spec does not declare | 2b FAIL | 2b | 2b |
+| `reviewer-exactly-one-text-only` | "exactly one" in the title, only `text_visible` asserted | 2c FAIL | - | - |
+| `reviewer-self-referential-band` | a total compared with itself | 2c FAIL | - | - |
+| `reviewer-instance-scoped-count` | a no-duplicate count on one line's own id | 2c WARN, naming the set-wide locator | - | 2c (FAIL) |
+| `reviewer-value-drift` | asserted text is not the oracle's text | 2d FAIL | - | - |
+| `reviewer-error-contains` | an exact `error_shown` compiled to `toContainText` | 2d FAIL | - | 2d |
+| `reviewer-inverted-polarity` | `no_order_created: true` asserted as present | 2d FAIL | - | - |
+| `reviewer-equality-no-domain` | an equality with no `invariant_holds_when` | 2e WARN | - | - |
+| `reviewer-wait-for-timeout` | a `waitForTimeout` sleep | 5 FAIL | - | - |
+| `reviewer-mechanical-1` | park on a fixed bug · `count:` for `n:` · undeclared `page.clock` (5 and 11) · raw CSS in an imported page object · inline entity · global reset · approved case dropped | 3, 4, 5, 9, 10, 11, 13 FAIL; 14 WARN | 5, 11 | 4, 9, 10, 11, 14 |
+| `reviewer-mechanical-2` | park inside a page object · duplicate oracle keys · `networkidle` · `mr:` entry never compiled · unknown site · password passed by position | 3, 4, 5, 6, 8, 11 FAIL | 6 | 4 |
+| `reviewer-mechanical-3` | `test.fixme` with no bug link · a key outside the vocabulary · an undeclared `page.route` | 3, 4, 11 FAIL | 11 | 11 |
 
 ### What the ablation says about trimming
 
-Measured 2026-12-25, one run per case, in throwaway copies of the plugin. Ablation 1 cut every check
-in `agents/reviewer.md` to a one-line title (14,863 words to 3,234). Ablation 2 also removed the
-copies of the rules in the `test-case-contract` skill, `templates/CLAUDE.md` and the review skill.
+Measured 2026-12-25 in throwaway copies of the plugin, **one run per case, so read it as a hint and not
+as proof**.
 
-- After ablation 1 the reviewer lost six things: the invariant-backed assert is not an orphan (2),
-  a waiver the app contradicts (2b), a conditional `test.skip` needs no bug (3), an undeclared
-  `page.clock` (5 and 11), and an `mr:` entry with no test (6). A trim must keep those rules.
-  Checks 5 and 6 came back in ablation 2, so without the rule they are a coin toss.
-- The rules marked **2** survived because they are written twice. Cut one copy, not both.
-- Rules marked **no** were caught from the title alone. Barriers (`reviewer-control-barriers`) and
-  the controls for 2c, 2d and 2e also stayed green in both ablations, so those cases show that
-  the model gets the simple form right, not that the rule text is needed. One run each: treat it as a hint.
+- **A** kept one line per check in `agents/reviewer.md` (14,863 words to 3,234) and dropped the
+  rest: the exceptions, the hints in the report template, the rule that imported page objects are in scope.
+  The `test-case-contract` skill, `templates/CLAUDE.md` and the review skill were untouched.
+- **B** cut each check to a bare name ("Waits.") and removed the rules from those three files too, along
+  with the other agents and `reference/`, which the reviewer can open.
+
+What follows from it:
+
+- **Keep these when trimming; A lost them:** an assert backed by a `must_fail_when` is not an orphan (2);
+  only a structured waiver counts, never prose (2b); a waiver cannot excuse what the app was seen to do
+  (2b); a stale `// verified:` is a FAIL (2b); a conditional `test.skip` needs no bug (3); an
+  undeclared `page.clock` or `page.route` is a FAIL (5, 11); every `mr:` entry needs its test (6).
+- **Lines with an entry only under B** survived A through the one-line check or through a second copy in
+  the contract skill, `CLAUDE.md` or the review skill. Keep one of the two.
+- **Lines with no entry were caught without the rule.** That covers the barrier exemption and the simple
+  form of 2c, two of the three areas issue #47 called most at risk. The cases still catch a prompt that
+  breaks them, but they do not show that the rule text is needed. For three of them (`fault-abort`,
+  `exactly-one`, `self-referential`) an earlier version of B did miss the defect, so they are not safe either.
 
 ## Not covered
 
-- **Need a shell or a git diff:** scope resolution (every case passes a file list), Check 6 twin
-  agreement, Check 15 locator drift, partial-review and empty-scope verdicts.
+- **Need a shell or a git diff:** scope resolution (every case passes a file list), Check 6 twin files and
+  their agreement, Check 15 locator drift, the partial-review and empty-scope verdicts.
 - **WARN only, cannot let a bad test merge by itself:** Check 7 freshness, Check 12 page-object reuse,
-  the 2c cases for sorted lists, wide bands and P1 specs with no invariant, 2e with data outside the
-  declared domain, 14 with a waiver that points at a spec nobody wrote.
-- **Worth adding next, a loss would let a bad test pass:** Check 13 across files (a mutator and a
-  consumer of one seeded entity, a one-sided `lock:`, absolute counts on growing lists), Check 11 for
-  `smoke` on a `fault:` spec, a stub inside a page object and a missing `@smoke` or `@regression` tag,
-  Check 10 for a schema copied from the example, and the per-key 2d rules not listed above
-  (downloads, dialogs, a11y thresholds, `storage_state` values).
-- **Also caught without the reviewer:** `.only`, `routeFromHAR`, `expect(true)` and similar lexical rules, which
-  `hooks/spec-lint.sh` denies at write time and `bin/qa-hooktest` tests.
+  2c for sorted lists, wide bands and P1 specs with no invariant, 2e with data outside the declared
+  domain, 14 with a waiver that points at a spec nobody wrote.
+- **Worth adding next; losing one could let a bad test pass:**
+  - 2b: `fail_if:` on a scenario, and scenarios governed without `negative: true`.
+  - 2d: the per-key rules not listed above (downloads, dialogs, a11y thresholds, `storage_state` values).
+  - 3: a link to a bug file that does not exist.
+  - 10: a schema copied from the shipped example.
+  - 11: `smoke` on a `fault:` spec, a stub inside a page object, `context.route`, an inline base URL, a
+    missing `@smoke` or `@regression` tag.
+  - 13: a mutator and a consumer of one seeded entity in two files, a one-sided `lock:`, absolute counts on
+    lists that grow.
 - **The escape hatch:** `reviewer-skip-check-N` comments, including that a bare `2` does not silence 2b.
+- **Has another guard:** `hooks/spec-lint.sh` denies `.only`, `routeFromHAR` and literal asserts at write
+  time, and `bin/qa-hooktest` tests it.
 
 ## Graders
 
