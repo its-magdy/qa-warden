@@ -51,7 +51,7 @@ ITEMS=$(awk '
       fence = !fence; next
     }
     if (fence) { if (title) hidden = 1; next }
-    if (title) { flush(); found = 1; inlist = 1; lv = level($0); if (lv < 1) lv = 6; next }
+    if (title) { flush(); found = 1; inlist = 1; lv = level($0); if (lv < 1) lv = 2; next }
     if ($0 ~ /^ ? ? ?#+[ \t]/) { flush(); if (level($0) <= lv) inlist = 0; next }
     if ($0 ~ /^[ \t]*$/) { flush(); next }
     if ($0 ~ /^[ \t]*([0-9]+[.)]|[-*+])[ \t]/) {
@@ -67,6 +67,8 @@ ITEMS=$(awk '
       if (w == "-" || (w in seen)) nonum = 1
       seen[w] = 1; next
     }
+    # "2.the total", "(2) the total", a bullet sign or a comment right under a line is a slip, not a wrap.
+    if (inlist && $0 ~ /^[ \t]*(\(?[0-9]+[.)][^0-9]|•|<!--)/) { flush(); broken("not a list line: " $0); next }
     if (text != "") { t = $0; sub(/^[ \t]+/, "", t); text = text " " t; next }
     if (inlist && $0 !~ /^[-=]+[ \t]*$/) broken("not a list line: " $0)
     if (!inlist && tolower($0) ~ /^[ \t]*[*`]*\[observed\]/) broken("a marked line outside the list: " $0)

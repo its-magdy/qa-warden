@@ -239,7 +239,7 @@ login is `auth_mode: none` and needs none). Then:
 
 ```bash
 /qa-warden:explore                  # build specs/_context/app.context.md (first run: DRAFT — confirm it)
-/qa-warden:new-spec auth/login      # draft a spec
+/qa-warden:new-spec auth/login "a member signs in and sees their task list"   # draft a spec, then confirm its list
 /qa-warden:gen specs/auth/login.md  # compile spec → tests/auth/login.spec.ts, run it green
 /qa-warden:review                   # reviewer gates the assertion contract (every PR)
 /qa-warden:run mode=smoke                # run the @smoke suite (no LLM)
@@ -968,6 +968,7 @@ qa-warden/
     │   ├── qa-scaffold             # the deterministic substrate installer
     │   ├── qa-selfcheck            # the plugin's own consistency checks (not shipped to projects)
     │   ├── qa-hooktest             # regression tests for the two PreToolUse hooks (not shipped)
+    │   ├── qa-spectest             # tests for the check that lets /qa-warden:gen start (not shipped)
     │   └── qa-scaffoldtest         # tests for qa-scaffold (stamp, settings merge, --resync), doctor and the prod-guard (not shipped)
     ├── evals/                      # behavioural evals: each case plants one defect for an agent to catch
     └── CHANGELOG.md                # release notes, one entry per plugin version

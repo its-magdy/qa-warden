@@ -65,7 +65,7 @@ bash "${CLAUDE_SKILL_DIR}/scripts/spec-ready.sh" check <spec-path>
 - **exit 0** → go on. An older spec without a "This test fails if…" list also passes.
 - **exit 2** (no such spec) or **exit 3** (a line nobody confirmed) → print the script's output and **end the turn**. Start no agent. Never change a
   mark on your own, however right the line looks; headless, the run ends here.
-- The user replies `confirm all` or `confirm <numbers>` → make the mark `[human]` with `Edit` on exactly those lines (add it where it
+- The user replies `confirm all` or `confirm <numbers>` → make the mark `[human]` with `Edit` on exactly those lines (remove any `[observed]` inside them, add the mark where it
   is missing), name any line still open, and end with "Now run `/qa-warden:gen <area/feature>` again." Do not compile in that turn: the check
   above is pre-approved only when the user starts this command. They say what should happen instead → `/qa-warden:new-spec <area/feature> "<their words>"` is theirs to run.
 

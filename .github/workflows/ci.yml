@@ -48,7 +48,7 @@ jobs:
       - name: qa-scaffoldtest
         # Same reason: qa-scaffold and prod-guard.sh run under the stock macOS bash here.
         run: /bin/bash qa-warden/bin/qa-scaffoldtest
-      - name: qa-scaffoldtest and qa-hooktest with mawk (Linux only)
+      - name: qa-scaffoldtest, qa-hooktest and qa-spectest with mawk (Linux only)
         # The steps above cover BSD awk (macOS) and gawk (the Linux runner's default). mawk is the
         # third dialect: Debian and Ubuntu images default to it, and it differs on `$0`/`$NF` in
         # END and on `for (k in arr)` order. Put it first on PATH as `awk`. Fails loudly if the

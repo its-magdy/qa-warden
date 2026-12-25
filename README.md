@@ -425,6 +425,7 @@ qa-warden/                        the plugin
 ├── bin/qa-scaffold      deterministic substrate installer (used by /qa-warden:init)
 ├── bin/qa-selfcheck     plugin consistency checks (not stamped into projects)
 ├── bin/qa-hooktest      hook regression tests (not stamped into projects)
+├── bin/qa-spectest      tests for the check that lets `/qa-warden:gen` start (not stamped into projects)
 ├── bin/qa-scaffoldtest  scaffold, --resync, doctor and prod-guard tests (not stamped into projects)
 └── evals/             behavioural evals for the reviewer (`claude plugin eval`)
 ```
@@ -438,6 +439,7 @@ Agents, skills, hooks and `reference/` update automatically with the plugin. Eve
 ```bash
 qa-warden/bin/qa-selfcheck                    # 15 consistency checks over the plugin's own source
 qa-warden/bin/qa-hooktest                     # real payloads through the two PreToolUse hooks
+qa-warden/bin/qa-spectest                     # which specs /qa-warden:gen may compile: the "This test fails if…" list and its marks
 qa-warden/bin/qa-scaffoldtest                 # qa-scaffold stamp, settings merge, --resync and doctor in temp dirs, one prod-guard URL table through both guards (needs node), run.sh's run verdicts, the symlink-containment table, and doctor vs qa-selfcheck on a scratch copy of the plugin
 claude plugin validate --strict ./qa-warden   # mandatory after any frontmatter edit
 ```
@@ -447,10 +449,11 @@ Expected tail (`N` grows as cases are added):
 ```
 qa-selfcheck: ✅ plugin is self-consistent — all 15 checks passed
 qa-hooktest: ✅ all N cases passed
+qa-spectest: ✅ all N cases passed
 qa-scaffoldtest: ✅ all N cases passed
 ```
 
-CI runs `qa-scaffoldtest` and `qa-hooktest` a second time on Linux with `mawk` first on `PATH`, the
+CI runs `qa-scaffoldtest`, `qa-hooktest` and `qa-spectest` a second time on Linux with `mawk` first on `PATH`, the
 third awk dialect (BSD awk on macOS and gawk on the Linux runner cover the other two). That run sets
 `QA_EXPECT_AWK=mawk`, which adds one case to `qa-scaffoldtest`.
 

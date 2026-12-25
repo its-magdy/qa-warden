@@ -166,6 +166,20 @@ t "an older spec with a prose heading is compiled" none 0 <<'E'
 ## This test fails if the coupon is stale
 - keep it fresh
 E
+for l in '2.the total is not 41' '(2) the total is not 41' '• the total is not 41' '<!-- 2 -->'; do
+  t "'$l' right under a confirmed line stops" unreadable 3 < <(printf '## This test fails if…\n1. [human] a\n%s\n' "$l")
+done
+t "a wrapped amount is still the same line" confirmed 0 <<'E'
+## This test fails if…
+1. [human] the total is not
+41.50
+E
+t "a sub-heading under a bold title does not end the list" unconfirmed 3 <<'E'
+**This test fails if…**
+1. [human] a
+### Deleting
+2. b
+E
 t "a gap in the numbers" unconfirmed 3 <<'E'
 ## This test fails if…
 1. [human] a
@@ -207,5 +221,5 @@ line=$(cd "$P" && bash "$here/skills/doctor/scripts/doctor.sh" 2>&1 | grep 'This
 eq "nothing to say when every spec has it" "" "$line"
 
 echo
-echo "qa-spectest: $pass passed, $bad failed"
-[ "$bad" -eq 0 ]
+if [ "$bad" -ne 0 ]; then echo "qa-spectest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi
+echo "qa-spectest: ✅ all $pass cases passed"
