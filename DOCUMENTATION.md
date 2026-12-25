@@ -972,7 +972,8 @@ qa-warden/
     │   ├── qa-selfcheck            # the plugin's own consistency checks (not shipped to projects)
     │   ├── qa-hooktest             # regression tests for the two PreToolUse hooks (not shipped)
     │   ├── qa-difftest             # regression tests for the diff-wide assertion check of /qa-warden:review
-    │   └── qa-scaffoldtest         # tests for qa-scaffold (stamp, settings merge, --resync), doctor and the prod-guard (not shipped)
+    │   ├── qa-scaffoldtest         # tests for qa-scaffold (stamp, settings merge, --resync), doctor and the prod-guard (not shipped)
+    │   └── qa-installtest          # installs a scaffolded project for real and runs one test in Chromium (not shipped)
     ├── evals/                      # behavioural evals: each case plants one defect for an agent to catch
     └── CHANGELOG.md                # release notes, one entry per plugin version
 ```
