@@ -198,8 +198,8 @@ Playwright config, a condition around a helper's own call of another helper, and
 
 Where it warns for nothing: a test that gets a new title and a new locator in one edit counts as deleted;
 the same URL pattern written another way counts as rewritten; an oracle value the test used to spell out
-and now computes counts as lost; an assertion moved into `beforeEach`, and tests split or merged, count as
-removed. The reviewer stays the judge.
+and now computes counts as lost; an assertion moved into `beforeEach`, tests split or merged, and the call of an
+`expect…` helper that was inlined count as removed. The reviewer stays the judge.
 
 ## Testing a change here
 

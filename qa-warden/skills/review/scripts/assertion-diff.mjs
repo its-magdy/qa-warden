@@ -150,7 +150,7 @@ const unquote = (s) => s.replace(/'(?:[^'\\]|\\.)*'|"((?:[^"\\]|\\.)*)"|`((?:[^`
 });
 
 /** The code of an assertion, whatever its quotes and line breaks. */
-const exactly = (s) => tidy(readable(s)).replace(/,\s*\)/g, ')').replace(/\)\s+\./g, ').');
+const exactly = (s) => tidy(readable(s)).replace(/,\s*\)/g, ')').replace(/\s+\.(?=\w)/g, '.');
 
 function scan(text, mode, also = []) {
   const r = run('awk', ['-v', `mode=${mode}`, '-v', `also=${also.join(' ')}`, '-f', SCANNER], text.endsWith('\n') ? text : `${text}\n`);
@@ -429,8 +429,16 @@ function rewrites(lost, added, values) {
 /** <s> with the constants it names replaced by their values, so renaming one changes nothing. */
 const resolved = (s, values) => values && s.replace(/(?<![\w$.'"])[A-Za-z_$][\w$]*(?:\.[\w$]+)*(?![\w$(])/g, (w) => values.get(w) ?? values.get(w.replace(/^[^.]*\./, '')) ?? w);
 
-/** An assertion without the names in front of its locator: cart.total in a test is this.total in a helper. */
-const core = (a, values) => readable(resolved(a.exact, values) ?? a.exact).replace(/^(await |return )+/, '').replace(/(?<![\w$.])(?:[A-Za-z_$][\w$]*\.)+(?=[A-Za-z_$])/g, '').replace(/;$/, '');
+/**
+ * An assertion without the names in front of its locator: cart.total in a test is this.total in a helper.
+ * What it compares with keeps its names: LIMITS.max is not LIMITS.min, and not another object's max.
+ */
+function core(a, values) {
+  const s = readable(resolved(a.exact, values) ?? a.exact).replace(/^(await |return )+/, '').replace(/;$/, '');
+  const at = /^expect\b/.test(s) ? s.search(/\)\.(?:not\.)?to[A-Z]\w*\(/) : s.indexOf('(');
+  const end = at < 0 ? s.length : at;
+  return s.slice(0, end).replace(/(?<![\w$.])(?:[A-Za-z_$][\w$]*\.)+(?=[A-Za-z_$])/g, '') + s.slice(end);
+}
 const rose = (now, was) => GOVERNED.find((k) => k !== 'uncalled' && k !== 'loop' && now[k] > was[k]);
 
 /** Where <o> went among <candidates>: the same check, locator included, each used once. how(a) says how, or no. */
@@ -649,7 +657,10 @@ function compareValues(b, h, relevant, where, texts, constants) {
       // A constant that is gone, but whose value the changed code still holds, was inlined or renamed.
       const value = piece(b, o.value, o.end);
       const moved = !n && constants?.get(name);
-      if (moved && moved !== value) {
+      const alone = (text) => [{ text, code: mask(text) }, { value: 0, end: text.length }];
+      // `as const`, or a field more, is still the same value.
+      if (moved && !lostValues(...alone(value), ...alone(moved)).length) continue;
+      if (moved) {
         report('expected value', at, `${name}: an expected value changed on its way to another file`, [`- ${value}`, `+ ${moved}`]);
         continue;
       }
@@ -696,29 +707,44 @@ function returnsOf(file, fn) {
 }
 const EMPTY = /^(null|undefined|false|true|0|-1|NaN|''|""|``|\[\]|\{\}|)$/;
 
-function compareHelpers(b, h) {
+/** The functions of a file with what they are now. Two classes may each have an amount(): equal bodies first, then in order. */
+function pairFunctions(b, h, alias) {
   const now = groupBy(h.fns, (f) => f.name);
-  for (const [name, olds] of groupBy(b.fns, (f) => f.name)) olds.forEach((o, i) => {
-    const n = now.get(name)?.[i];
-    if (!n || piece(b, ...o.body) === piece(h, ...n.body)) return;
+  const pairs = [];
+  for (const [name, olds] of groupBy(b.fns, (f) => alias.get(f.name) ?? f.name)) {
+    const free = [...(now.get(name) ?? [])];
+    const rest = olds.filter((o) => {
+      const i = free.findIndex((n) => piece(h, ...n.body) === piece(b, ...o.body));
+      if (i >= 0) pairs.push([o, ...free.splice(i, 1)]);
+      return i < 0;
+    });
+    rest.forEach((o, i) => free[i] && pairs.push([o, free[i]]));
+  }
+  return pairs;
+}
+
+function compareHelpers(b, h, alias) {
+  for (const [o, n] of pairFunctions(b, h, alias)) {
+    const { name } = n;
+    if (piece(b, ...o.body) === piece(h, ...n.body)) continue;
     const was = returnsOf(b, o);
     const is = returnsOf(h, n);
     const at = { path: h.path, line: n.line };
     const fixed = is.filter((r) => r.fixed && !was.some((w) => w.fixed && w.text === r.text));
-    if (!fixed.length || !was.some((r) => !r.fixed)) return;
+    if (!fixed.length || !was.some((r) => !r.fixed)) continue;
     if (is.every((r) => r.fixed)) report('helper', at, `${name}() returns a fixed value now, whatever the page shows`, fixed.slice(0, 3).map((r) => `+ return ${r.text}`));
     else if (fixed.some((r) => !EMPTY.test(r.text))) note('helper', at, `${name}() can return a fixed value now`, fixed.slice(0, 3).map((r) => `+ return ${r.text}`));
-  });
+  }
 }
 
 /**
  * const got = await …, then expect(got): the variable an assertion checks is part of the check. Compared
- * inside one test or function ([first line, last line] of each version), because every test has its `total`.
+ * inside one test or function (inOld and inNew say which lines), because every test has its `total`.
  */
-function compareSubjects(b, h, [from, to], [from2, to2], checked) {
-  const own = (f, x, y) => groupBy((f.vars ??= variables(f.code)).filter((v) => x <= v.line && v.line <= y && checked.has(v.name)), (v) => v.name);
-  const now = own(h, from2, to2);
-  for (const [name, all] of own(b, from, to)) {
+function compareSubjects(b, h, inOld, inNew, checked) {
+  const own = (f, inside) => groupBy((f.vars ??= variables(f.code)).filter((v) => checked.has(v.name) && inside(v.line)), (v) => v.name);
+  const now = own(h, inNew);
+  for (const [name, all] of own(b, inOld)) {
     const news = (now.get(name) ?? []).map((n) => [n, piece(h, n.value, n.end)]);
     const olds = all.map((o) => [o, piece(b, o.value, o.end)]).filter(([, t]) => {
       const i = news.findIndex(([, x]) => x === t);
@@ -935,7 +961,7 @@ function compareTrees(tree) {
   for (const path of was.keys()) addSources(names, base.file(path)?.code ?? '');
   // expect(got): what stands between the page and the assertion.
   const checked = new Set([...flat(was, 'loose'), ...flat(was, 'tests').flatMap((t) => t.asserts)].flatMap((a) => /\bexpect(?:\.soft)?\(\s*([A-Za-z_$][\w$]*)\s*[,)]/.exec(a.source)?.[1] ?? []));
-  for (const [b, a] of pairs) compareSubjects(base.file(b.path), head.file(a.path), [b.line, b.end], [a.line, a.end], checked);
+  for (const [b, a] of pairs) compareSubjects(base.file(b.path), head.file(a.path), (l) => b.line <= l && l <= b.end, (l) => a.line <= l && l <= a.end, checked);
   let joined;
   const texts = () => (joined ??= [...is.keys()].map((p) => head.file(p)).map((f) => piece(f, 0, f.text.length)).join('\n'));
   let everywhere;
@@ -958,10 +984,15 @@ function compareTrees(tree) {
     if (!b) continue;
     // A deleted test file's own constants went with its tests, which are reported already.
     if (h || !TEST.test(before)) compareValues(b, h, TEST.test(before) ? (n) => names.has(n) : usedAnywhere, { path: h ? after : before }, texts, h && head.constants(after));
-    if (h) compareHelpers(b, h);
-    if (h) for (const f of b.fns) {
-      const g = h.fns.find((x) => x.name === (alias.get(f.name) ?? f.name));
-      if (g) compareSubjects(b, h, [f.line, f.endLine], [g.line, g.endLine], checked);
+    if (h) compareHelpers(b, h, alias);
+    if (h) {
+      const fns = pairFunctions(b, h, alias);
+      const [bt, ht] = [was.get(before).tests, is.get(after).tests].map((tests) => tests.map((t) => [t.line, t.end]));
+      const within = (ranges) => (line) => ranges.some(([x, y]) => x <= line && line <= y);
+      for (const [o, n] of fns) if (!within(bt)(o.line)) compareSubjects(b, h, within([[o.line, o.endLine]]), within([[n.line, n.endLine]]), checked);
+      // And the rest of the file: beforeEach, a describe.
+      const [bf, hf] = [b, h].map((f) => f.fns.map((x) => [x.line, x.endLine]));
+      compareSubjects(b, h, (l) => !within(bt)(l) && !within(bf)(l), (l) => !within(ht)(l) && !within(hf)(l), checked);
     }
   }
 

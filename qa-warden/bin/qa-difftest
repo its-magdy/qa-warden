@@ -306,6 +306,27 @@ add('a constant changes on its way to the oracle module', all((p) => p.base(T, '
 add('an oracle function gains an early return', all((p) => p.base(O, 'export const TOTAL', 'export function due(n: number) {\n  return n * 89;\n}\nexport const TOTAL'), swap(O, '  return n * 89;', '  return 0;\n  return n * 89;')), [], { note: /code was added inside a statement of the oracle module/, anyWarnings: true });
 add('a helper is called with its failure caught', all(swap(T, VISIBLE, '    await banner(page).catch(() => {});\n'), HELPER(VISIBLE)), [/\[loosened\] .*moved into banner\(\), where its failure/]);
 
+// --- found in the fourth review -----------------------------------------------------------------
+const TWINS = `export class A {
+  async verifyTotal(): Promise<void> {
+    const got = await this.page.innerText('#a');
+    expect(got).toBe('1');
+  }
+}
+export class B {
+  async verifyTotal(): Promise<void> {
+    const got = await this.page.innerText('#b');
+    expect(got).toBe('2');
+  }
+}
+export class CartPage`;
+add('the second of two methods with one name checks a constant', all((p) => p.base(P, 'export class CartPage', TWINS), swap(P, "await this.page.innerText('#b')", "'2'")), [/\[changed\] got: an assertion checks a fixed value/], { count: 1 });
+add('a class with a method of a known name is put first', all((p) => p.base(P, 'export class CartPage', TWINS), swap(P, 'export class A {', "export class Z {\n  async verifyTotal(): Promise<void> {\n    const got = 'z';\n    expect(got).toBe('z');\n  }\n}\nexport class A {")), []);
+add('a variable checked in beforeEach becomes a constant', all((p) => p.base(T, "test.describe('cart', () => {\n", "test.describe('cart', () => {\n  test.beforeEach(async ({ page }) => {\n    const got = await page.title();\n    expect(got).toBe('Cart');\n  });\n"), swap(T, 'await page.title()', "'Cart'")), [/\[changed\] got: an assertion checks a fixed value/], { count: 1 });
+add('the expected value is read from another object', all((p) => p.base(T, 'toBe(6)', 'toBe(LIMITS.max)'), swap(T, 'toBe(LIMITS.max)', 'toBe(cart.max)')), [/\[changed\]/]);
+add('a constant object moves to the oracle module and gains a field', all((p) => p.base(T, 'const GREETING', 'const WANT = { a: 6, b: 7 };\nconst GREETING'), (p) => p.base(T, 'toBe(6)', 'toBe(WANT.a)'), swap(T, 'const WANT = { a: 6, b: 7 };\n', ''), swap(T, 'import { TOTAL,', 'import { WANT, TOTAL,'), swap(O, 'export const TOTAL', 'export const WANT = { a: 6, b: 7, c: 8 } as const;\nexport const TOTAL')), []);
+add('a locator is wrapped over two lines', swap(T, "page.getByText(GREETING)).", "page\n      .getByText(GREETING),\n    )."), [], { check: (r) => !/NOTES/.test(r.stdout) });
+
 // --- the pull-request workflow -------------------------------------------------------------------
 add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });
 
