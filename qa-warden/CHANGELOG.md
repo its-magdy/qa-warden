@@ -30,6 +30,25 @@ the video delete `artifacts/review-video/`, not `artifacts/`, and `HEALER_TURN_B
 reports "bug evidence committed to git", untrack those files and rotate any token that was pushed: ignoring
 a file does not take it out of the git history.
 
+### The spec says what "correct" means, and you approve it (#36, #37, #44)
+
+- **`/qa-warden:new-spec <area/feature> "<what should happen>"`.** The planner used to take the expected
+  behaviour from the running app, so a bug could become the expected result. Say what is correct in the
+  command; leave it out and you get 1-3 questions, one of them "what must always be true?".
+- **Every new spec starts with a plain "This test fails if…" list**, about 8 lines. That is what you approve. The
+  YAML below it is labelled as machine detail, and the list wins: `/qa-warden:gen` stops when the two differ, and
+  reviewer Check 2b FAILs it.
+- **Each line is marked `[human]` or `[observed]`, and `gen` stops on `[observed]`.** Those lines only say what the
+  app does today. Reply `confirm all` or `confirm 2 4`, or change the mark in the file, then run `gen` again; or say what should
+  happen instead. In a headless or batch run nobody is asked: the spec is drafted, its lines stay `[observed]`, and `gen` stops.
+- **A total or count checked only by its change is reported**, by the planner and by reviewer Check 2c.
+- **Shared rules are written once.** The new optional `always:` list holds oracle items that every scenario asserts.
+  Oracle items that serve no line, such as `no_order_created` in an app without orders, are left out.
+- **`gen` checks the spec before it starts an agent.** A missing spec used to cost about a minute of model time.
+  `new-spec` and `gen` now both end with the next command to run.
+- **Your existing specs keep working.** They have no list, so there is nothing to confirm. `/qa-warden:doctor` suggests
+  adding one, as information only. No `--resync` is needed.
+
 ### A product bug stays red until you decide (#51)
 
 - **The healer no longer parks a test.** For a product bug the spec did not list in `must_fail_when`, it

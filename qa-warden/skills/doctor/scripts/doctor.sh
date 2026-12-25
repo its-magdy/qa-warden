@@ -1488,6 +1488,19 @@ while IFS=$'\t' read -r t base _ spec _; do
   done < <(grep -o '// verified: must_fail_when "[^"]*"' "$t" 2>/dev/null | sed 's/.*must_fail_when "\(.*\)"/\1/')
 done < <(printf '%s\n' "$TEST_INV")
 
+# (15c) Older specs without the plain "This test fails if…" list. Information only: they are valid
+#     and /qa-warden:gen compiles them. gen's spec-ready.sh owns the format, so ask it.
+SPEC_READY="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)/gen/scripts/spec-ready.sh"
+if [ -f "$SPEC_READY" ]; then
+  nolist=""; nolist_n=0
+  while IFS=$'\t' read -r spec _; do
+    [ -f "$spec" ] || continue
+    [ "$(bash "$SPEC_READY" state "$spec")" = none ] || continue
+    nolist_n=$((nolist_n+1)); [ "$nolist_n" -le 3 ] && nolist="$nolist $spec"
+  done < <(printf '%s\n' "$SPEC_INV")
+  [ "$nolist_n" -gt 0 ] && echo "ℹ️  $nolist_n spec(s) without a plain \"This test fails if…\" list, for example:$nolist. They stay valid; to add it: /qa-warden:new-spec <area/feature> \"add the This test fails if list\""
+fi
+
 # 16. Smoke-tagged spec with NO compiled test (RUN-27) — the smoke-gate-blind catch. Check 3 above
 #     confirms SOME test carries @smoke so `--grep @smoke` isn't vacuous; this is the complementary
 #     gap: a SPEC that declares a `tags: [smoke, …]` scenario but was never compiled to a test. The

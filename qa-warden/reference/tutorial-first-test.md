@@ -92,12 +92,27 @@ and set `last_verified:` to today's date.
 ## Step 3 — draft the spec
 
 ```
-/qa-warden:new-spec auth/login
+/qa-warden:new-spec auth/login "a member signs in and lands on their task list"
 ```
 `auth/login` is the **[area](glossary.md)/feature** you're testing — a real value you type, not a
-placeholder. The planner opens the sign-in screen and writes a human-readable **[spec](glossary.md)**
-at `specs/auth/login.md`. Open it. The important part is the fenced **[oracle](glossary.md)** — the
-plugin's definition of "correct." A complete spec looks like this:
+placeholder. The text says what is correct; leave it out and you are asked. The planner opens the sign-in screen and
+writes a **[spec](glossary.md)** at `specs/auth/login.md`. It starts with the part that is yours to approve:
+
+```markdown
+## This test fails if…
+
+1. [human] the tasks page does not appear after sign-in
+2. [observed] the page heading is not "My tasks"
+```
+
+**This is your one job:** read the list and ask *"would this catch the bug I care about?"* `[human]` lines came
+from you. `[observed]` lines only say what the app does today, and the app may be wrong, so the next step stops until
+you confirm them. Right? Reply `confirm all`, or `confirm 2`. Wrong or missing? Say what should happen.
+For example, this list notices when the tasks page does not appear. It would *not* notice an empty list under a
+"My tasks" heading; for that, ask for a line about a task you know is there.
+
+Below the list, under "Machine detail", is the same thing for the agents: the fenced **[oracle](glossary.md)**. You do
+not have to read it. If it differs from the list, the list wins.
 
 ```yaml
 name: successful login
@@ -119,16 +134,8 @@ must_fail_when:                     # defects this test has to catch
   - "the tasks page does not appear after sign-in"
 ```
 
-Read the oracle like a sentence: *end up on `/tasks` with "My tasks" visible.* The
-**[must_fail_when](glossary.md)** list names what the test has to catch, and Step 4 tests that. If your
-spec has no such list, ask for one ("add a `must_fail_when` for …"), because Step 4 can only try the
-defects listed there.
-
-**This is your one job:** read the oracle and ask *"would this actually catch the bug I care about?"*
-You can do that without ever reading the TypeScript. For example, this oracle notices when the tasks
-page does not appear. It would *not* notice an empty list under a "My tasks" heading; for that, ask
-Claude to add a check for a task you know is there. (Notice the password is never written in the spec —
-it comes from `QA_USER_PASSWORD` in your `.env`.)
+The **[must_fail_when](glossary.md)** entries are the defects Step 4 simulates to prove the test can fail. (The password
+is never written in the spec — it comes from `QA_USER_PASSWORD` in your `.env`.)
 
 ## Step 4 — compile it and run it green
 
@@ -183,8 +190,8 @@ passing test is worthless if it passes no matter what, so here's how to prove yo
 making the check *false* and watching it refuse to stay green:
 
 1. Open `specs/auth/login.md`.
-2. In the `oracle:`, change `text_visible: "My tasks"` to something the app never shows, e.g.
-   `text_visible: "Totally wrong text"`.
+2. Change "My tasks" to something the app never shows, e.g. "Totally wrong text", in both places: line 2 of the
+   list and `text_visible:` in the `oracle:`. (Change only one and `/qa-warden:gen` stops on the mismatch.)
 3. Recompile: `/qa-warden:gen specs/auth/login.md`. Because the oracle is now deliberately false, the test
    **can't pass** — `/qa-warden:gen` runs it once and reports it **red ❌ right there**. The generator
    is not allowed to loosen an assertion to go green, and a wrong expectation isn't a product bug, so it stops
@@ -193,7 +200,7 @@ making the check *false* and watching it refuse to stay green:
 It goes **red ❌**, with the failing step and a link to a **[trace](glossary.md)** — open it at
 [trace.playwright.dev](https://trace.playwright.dev) (no install) and *see* every step and where
 it stopped. **This is the whole point:** the oracle said "Totally wrong text" must be visible, the
-app didn't show it, so the test refused to pass. Now change the oracle back to `"My tasks"`,
+app didn't show it, so the test refused to pass. Now change both back to `"My tasks"`,
 re-run step 3 (`/qa-warden:gen` again), and it's green again.
 
 > **What happens in real life when a test goes red.** You won't hand-break tests — the nightly
@@ -222,14 +229,14 @@ spec and watched the video; the verifier and the reviewer checked it; and you sa
 **Honest limit (so green stays meaningful):** a test is only as good as its oracle. The plugin
 fights weak oracles hard (the reviewer, `must_fail_when`, metamorphic twins), but **no tool can
 prove an oracle is *complete*.** That's why your one standing job is the habit from Step 3: for
-each spec, skim the oracle and ask *"would this catch the bug I actually care about?"* If you're
+each spec, read the list and ask *"would this catch the bug I actually care about?"* If you're
 unsure, that's the signal to ask a developer. The guards have limits as well: see
 [what they do not cover](reviewing-without-code.md#the-honest-limits--when-to-bring-in-a-developer).
 
 ## Where to go next
 
-- **Test your own feature:** `/qa-warden:new-spec <your-area>/<your-feature>`, then repeat steps 3–6.
-- **Not a coder, but you're the one signing off?** Read **[reviewing-without-code.md](reviewing-without-code.md)** — how to judge a test by its oracle + video (never the code), and the moments the plugin stops for your decision.
+- **Test your own feature:** `/qa-warden:new-spec <your-area>/<your-feature> "<what should happen>"`, then repeat steps 3–6.
+- **Not a coder, but you're the one signing off?** Read **[reviewing-without-code.md](reviewing-without-code.md)** — how to judge a test by its list + video (never the code), and the moments the plugin stops for your decision.
 - **You already have manual test cases?** Run `/qa-warden:import-cases <area/feature>` with your export — see **[how-to-import-manual-cases.md](how-to-import-manual-cases.md)** for the full walkthrough.
 - **A P1 / money / compliance flow?** Use the **[rigor lane](glossary.md)**:
   `/qa-warden:explore mode=area site=<id> area=<area>` → `/qa-warden:intake` → `/qa-warden:ideate` → `/qa-warden:approve` before `/qa-warden:new-spec` — it pins *what correct means* first.

@@ -1,6 +1,7 @@
 ---
 description: Compile a Markdown+YAML spec into a Playwright .spec.ts via the generator subagent.
 argument-hint: "<spec-path or area/feature> [site=<id>] [keep-video]"
+allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/scripts/spec-ready.sh" *)
 disable-model-invocation: true
 ---
 
@@ -54,6 +55,22 @@ spec's own YAML, so a stray inline `site=…` flag (users carry it over from
 resolves on the bare path token, so `/qa-warden:gen checkout/coupon site=app` still
 maps to `specs/checkout/coupon.md` instead of a broken `…coupon site=app.md`.
 Compile the spec at the printed path; type that path literally in every later step.
+
+**Then ask whether it may be compiled, before you start an agent:**
+
+```bash
+bash "${CLAUDE_SKILL_DIR}/scripts/spec-ready.sh" check <spec-path>
+```
+
+- **exit 0** → go on. An older spec without a "This test fails if…" list also passes.
+- **exit 2** (no such spec) or **exit 3** (a line nobody confirmed) → print the script's output and **end the turn**. Start no agent. Never change a
+  mark on your own, however right the line looks; headless, the run ends here.
+- The user replies `confirm all` or `confirm <numbers>` → make the mark `[human]` with `Edit` on exactly those lines (remove any `[observed]` inside them, add the mark where it
+  is missing), name any line still open, and end with "Now run `/qa-warden:gen <area/feature>` again." Do not compile in that turn: the check
+  above is pre-approved only when the user starts this command. They say what should happen instead → `/qa-warden:new-spec <area/feature> "<their words>"` is theirs to run.
+
+If the generator returns `SPEC MISMATCH`, stop the same way: show the line and the YAML item, and give the `/qa-warden:new-spec` command that
+makes the YAML follow the list.
 
 Requirements the generator must honour:
 
@@ -144,3 +161,6 @@ test yourself with the flag:
 then report the `.webm` path. The spec path still resolves cleanly: the resolver
 takes the FIRST bare token as the path (`checkout/coupon`) and ignores any token
 after it, so a trailing `keep-video` never corrupts the resolved path.
+
+**End with the next step.** Verified green: "Next: `/qa-warden:review <area/feature>`, then commit." Anything else: name what blocks it and
+the one command that moves it on.
