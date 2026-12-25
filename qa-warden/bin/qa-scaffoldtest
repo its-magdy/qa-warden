@@ -4018,7 +4018,7 @@ cat > "$D/specs/_context/app/shop/cart.cases.md" <<'EOF'
   ☐ [Data/invalid]     quantity of -1   → oracle: error_shown    risk: med   @regression
   ⏸ [Time/concurrency] two tabs         → oracle: count_equals   risk: low   @regression
   ~~☐ [Platform/print] prints the cart  → oracle: text_visible   risk: low   @regression~~
-  ~~☑ [Data/format]    a long name      → oracle: text_visible   risk: low   @regression~~
+  ~~☑ [Data/format]    a name of ~99    → oracle: text_visible   risk: low   @regression~~
 EOF
 sed -n '/☐ /p; /# cases/s/cart/pay/p' "$D/specs/_context/app/shop/cart.cases.md" > "$D/specs/_context/app/shop/pay.cases.md"
 printf 'scenarios:\n  - name: adds\n  - name: zero\n  - name: extra\n' > "$D/specs/shop/cart.md"

@@ -323,7 +323,7 @@ find specs/_context -name '*.cases.md' 2>/dev/null | grep -E "$COV_FILTER" | whi
   # does show that the file uses the boxes. Struck text is cut out before counting, so a row with only
   # a word struck still counts.
   boxed=$(grep -E 'oracle:.*risk:' "$cases" 2>/dev/null | grep '☑')
-  if [ -n "$boxed" ]; then ncases=$(printf '%s\n' "$boxed" | sed 's/~~[^~]*~~//g' | grep -cE '☑.*oracle:.*risk:'); cbasis="approved"; else ncases="$ncases_all"; cbasis="all-ideated(no ☑)"; fi
+  if [ -n "$boxed" ]; then ncases=$(printf '%s\n' "$boxed" | LC_ALL=C sed -E 's/~~([^~]|~[^~])*~~//g' | grep -cE '☑.*oracle:.*risk:'); cbasis="approved"; else ncases="$ncases_all"; cbasis="all-ideated(no ☑)"; fi
   # Canonical + fanned spec files (shared resolver); scenario counts aggregate across all of them.
   allspecs=$(specfiles_for "$feat")
   if [ -n "$allspecs" ]; then
