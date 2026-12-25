@@ -288,6 +288,12 @@ class Side {
 
 const findings = [];
 const notes = [];
+/** <code> without its type arguments and arrows, so that `<` and `>` left in it compare. */
+const untyped = (code) => {
+  let t = code.replace(/=>/g, '');
+  for (let was; was !== t;) t = (was = t).replace(/(?<=\w)<(?:(?!&&|\|\|)[^<>()])*>(?=[(>,[]|$)/g, '');
+  return t.replace(/\bas\s+[\w$.]+\s*<[^<>]*$/, ''); // the value ends at the comma of Record<string, …
+};
 /** <s> as the literal text of a regex: names and file names come from the branch under review. */
 const escaped = (s) => s.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 const short = (s, n = 180) => {
@@ -511,7 +517,7 @@ function compareScope(before, after, where, label, moved, values) {
 function expectedNames(asserts) {
   const names = new Set();
   for (const { same } of asserts)
-    for (const [w] of mask(same.replace(/[\x04-\x07]/g, ' ')).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)) names.add(w);
+    for (const [w] of mask(same.replace(/[\x04-\x07]/g, ' ')).matchAll(/\.?[A-Za-z_$][\w$]*/g)) names.add(w); // .WANT for CartPage.WANT: a class field
   return names;
 }
 /**
@@ -649,7 +655,7 @@ function compareValues(b, h, relevant, where, texts, constants) {
   const titles = [...b.text.matchAll(/\b(?:test|it)\s*\(\s*(?:[\w$]+\.(\w+)|`[^`]*`)/g)].flatMap(([t, k]) => (k ? [k] : [...t.matchAll(/\$\{[\w$]+\.(\w+)\}/g)].map(([, x]) => x)));
   const isTitle = ([x]) => titles.includes(keyOf(x));
   for (const [name, olds] of groupBy(variables(b.code), (v) => v.name)) {
-    if (!oracle && !relevant(name)) continue;
+    if (!oracle && !relevant(name) && !(olds[0].field && relevant(`.${name}`))) continue;
     const news = [...(now.get(name) ?? [])];
     for (const o of olds) {
       if (!o.constant && !oracle) continue; // a counter's start value
@@ -683,6 +689,16 @@ function compareValues(b, h, relevant, where, texts, constants) {
 
 // --- helpers that stopped looking ----------------------------------------------------------
 
+/** Is <v> assigned or filled again before the offset <until>? */
+function changedLater(file, v, until) {
+  // let raw = '' is filled in later; a let nobody assigns again is a constant.
+  const set = !v.constant && new RegExp(`(?<![\\w$.])${escaped(v.name)}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end, until));
+  // const seen = []; … seen.push(x), got.total = x: filled in later.
+  const id = escaped(v.name);
+  const filled = new RegExp(`(?<![\\w$.])${id}(?:\\.(?:push|unshift|splice|set|add|append)\\s*\\(|(?:\\.[\\w$]+|\\[[^\\]\\n]*\\])+\\s*[-+*/]?=(?![=>]))|Object\\.assign\\(\\s*${id}\\b`).test(file.code.slice(v.end, until));
+  return set || filled;
+}
+
 /** Names that hold a constant: top-level literals, and what is imported from an oracle module or in CAPITALS. */
 function fixedNames(file) {
   if (file.fixed) return file.fixed;
@@ -691,7 +707,7 @@ function fixedNames(file) {
     const from = file.text.slice(m.index + m[0].length, file.code.indexOf(m[2], m.index + m[0].length));
     for (const [w] of m[1].matchAll(/[A-Za-z_$][\w$]*/g)) if (/\.oracle(\.[cm]?[jt]s)?$/.test(from) || /^[A-Z][A-Z0-9_]+$/.test(w)) names.add(w);
   }
-  for (const v of variables(file.code)) if (v.top && isFixed(file.text, file.code, v.value, v.end, names)) names.add(v.name);
+  for (const v of variables(file.code)) if (v.top && isFixed(file.text, file.code, v.value, v.end, names) && !changedLater(file, v)) names.add(v.name);
   return names;
 }
 
@@ -700,12 +716,8 @@ function declarations(file, inside, until, names = new Set(fixedNames(file))) {
   file.vars ??= [...variables(file.code), ...destructured(file.code)].sort((a, b) => a.value - b.value);
   const own = file.vars.filter(inside);
   const found = own.map((v) => {
-    // let raw = '' is filled in later; a let nobody assigns again is a constant.
-    const set = !v.constant && new RegExp(`(?<![\\w$.])${escaped(v.name)}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end, until));
-    // const seen = []; … seen.push(x), got.total = x: filled in later.
-    const id = escaped(v.name);
-    const filled = new RegExp(`(?<![\\w$.])${id}(?:\\.(?:push|unshift|splice|set|add|append)\\s*\\(|(?:\\.[\\w$]+|\\[[^\\]\\n]*\\])+\\s*[-+*/]?=(?![=>]))|Object\\.assign\\(\\s*${id}\\b`).test(file.code.slice(v.end, until));
-    const fixed = !set && !filled && isFixed(file.text, file.code, v.value + (/^await\s+/.exec(file.code.slice(v.value, v.end))?.[0].length ?? 0), v.end, names, true);
+    const later = changedLater(file, v, until);
+    const fixed = !later && isFixed(file.text, file.code, v.value + (/^await\s+/.exec(file.code.slice(v.value, v.end))?.[0].length ?? 0), v.end, names, true);
     if (fixed) names.add(v.name);
     else names.delete(v.name);
     return { ...v, fixed };
@@ -789,7 +801,7 @@ function compareSubjects(b, h, inOld, inNew, checked) {
       if (n.fixed && !o.fixed)
         report('changed', at, `${name}: an assertion checks a fixed value now, whatever the page shows`, was === is ? [`  ${is}`] : [`- ${was}`, `+ ${is}`]);
       else if (unlocated(was) !== unlocated(is) && !'[{'.includes(b.code[o.value])
-        && (/[<>]|[!=]==?|&&|\|\|/.test(mask(was).replace(/=>/g, '').replace(/(?<=\w)<[^<>()]*>(?=\()/g, '')) || fallback(`${is};`) > fallback(`${was};`)))
+        && (/[<>]|[!=]==?|&&|\|\|/.test(untyped(mask(was))) || fallback(`${is};`) > fallback(`${was};`)))
         report('changed', at, `${name}: the condition an assertion checks was rewritten`, [`- ${was}`, `+ ${is}`]);
     }
   }

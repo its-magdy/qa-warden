@@ -220,13 +220,13 @@ export function variables(code, from = 0) {
   const lineOf = lineIndex(code);
   const depth = new Int32Array(code.length + 1);
   for (let i = 0; i < code.length; i++) depth[i + 1] = depth[i] + ('{('.includes(code[i]) ? 1 : ')}'.includes(code[i]) ? -1 : 0);
-  const add = (m, name, constant) => {
+  const add = (m, name, constant, field = false) => {
     const value = m.index + m[0].length;
     const top = depth[m.index] === 0;
-    found.push({ name, start: m.index, value, end: expressionEnd(code, value), constant, top, line: lineOf(m.index) });
+    found.push({ name, start: m.index, value, end: expressionEnd(code, value), constant, field, top, line: lineOf(m.index) });
   };
-  for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n\s*(?:const|let|var|await|for|if|try|return|test|expect)\b)[^=;{()]|=>|\([^()]*\)|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
-  for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n\s*(?:const|let|var|await|for|if|try|return|test|expect)\b)[^=;{()]|=>|\([^()]*\)|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true);
+  for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n[ \t]*(?:const|let|var|await|for|if|try|return|test|expect|export|readonly|static|private|protected|public)\b)[^=;{()]|=>|\([^()]*\)|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
+  for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n[ \t]*(?:const|let|var|await|for|if|try|return|test|expect|export|readonly|static|private|protected|public)\b)[^=;{()]|=>|\([^()]*\)|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true, true);
   return found.sort((a, b) => a.value - b.value);
 }
 

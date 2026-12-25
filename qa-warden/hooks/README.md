@@ -193,7 +193,7 @@ test calls, a stricter matcher, a loop around an assertion, an oracle value a ne
 What it does **not** see: a locator that now always matches (a note at most), the condition of an `if` or
 a skip that was already there, a helper that returns the expected value on one path only (a note), through
 arithmetic, `? :` or `.then()`, an assertion helper whose name starts with none of the words above, a `let`
-that is assigned later, a replaced `expect` import, a new network stub, `testIgnore` or `grepInvert` in the
+that is assigned later, a list another function fills or that is filled with literals, a replaced `expect` import, a new network stub, `testIgnore` or `grepInvert` in the
 Playwright config, a condition around a helper's own call of another helper, and whether an oracle value is asserted on the right element. It reads names, not scopes.
 
 Where it warns for nothing: a test that gets a new title and a new locator in one edit counts as deleted;

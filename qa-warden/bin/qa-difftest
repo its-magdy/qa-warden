@@ -362,6 +362,17 @@ add('a let of the same name in the next method does not hide it', all((p) => p.b
 add('a constructor property is not a variable', all((p) => p.base(T, VISIBLE, `${VISIBLE}    await expect(page).toHaveURL('/cart');\n`), swap(T, "toHaveURL('/cart')", "toHaveURL('/cart' )"), (p) => p.write(P, `${p.read(P)}\nconst HOME = '/x';\nexport const path = HOME;\n`)), []);
 add('a type argument is not a comparison', READ("const got = await api.get<User>('/users/1');", "const got = await api.get<User>('/v2/users/1');"), []);
 
+// --- found in the seventh review ----------------------------------------------------------------
+const FILE_LIST = all((p) => p.base(T, 'const GREETING', "const errors: string[] = [];\ntest.beforeEach(({ page }) => { page.on('pageerror', (e) => errors.push(e.message)); });\nconst GREETING"),
+  (p) => p.base(T, VISIBLE, `${VISIBLE}    const got = errors.filter((e) => !e.includes('icon'));\n    expect(got).toEqual([]);\n`));
+add('a filter over a list at file level becomes empty', all(FILE_LIST, swap(T, "const got = errors.filter((e) => !e.includes('icon'));", 'const got: string[] = [];')), [/\[changed\] got/]);
+add('a helper remembers what it read', all((p) => p.base(P, 'export class CartPage', 'export async function token(page: Page): Promise<string> {\n  return await page.innerText("#t");\n}\nexport class CartPage'),
+  swap(P, 'export async function token', "let cached = '';\nexport async function token"), swap(P, '  return await page.innerText("#t");', '  if (!cached) cached = await page.innerText("#t");\n  return cached;')), []);
+add('the address under a cast changes', READ("const got = (await (await request.get('/api/cart')).json()) as Record<string, number>;", "const got = (await (await request.get('/api/v2/cart')).json()) as Record<string, number>;"), []);
+add('the address under a nested type argument changes', READ("const got = await api.get<Page<User>>('/users');", "const got = await api.get<Page<User>>('/v2/users');"), []);
+add('a class field without semicolons changes', all((p) => p.base(P, '  readonly total: Locator;\n', "  readonly total: Locator\n  static readonly WANT = '98'\n"), (p) => p.base(T, "toHaveText('Empty')", 'toHaveText(CartPage.WANT)'), swap(P, "WANT = '98'", "WANT = '1'")), [/WANT/]);
+add('thousands of blank lines do not hang', swap(P, 'export class CartPage', `let x: Page${'\n'.repeat(40000)}export class CartPage`), []);
+
 // --- the pull-request workflow -------------------------------------------------------------------
 add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });
 
