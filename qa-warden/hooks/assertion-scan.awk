@@ -12,6 +12,9 @@
 #                    test.fail / fixme / skip, called or only named: `marker test.fail`
 #   -v mode=parked   print one line per parked test or group, for doctor Check 11d (see parked())
 #   -v mode=lint     print one line per construct spec-lint.sh bans (see lint())
+#   -v mode=list     print every test and every assertion with its line, for the diff of a whole branch
+#                    (skills/review/scripts/assertion-diff.mjs; see list())
+#        -v also="…"  names, blank-separated, of further helpers whose call is an assertion
 #   -v mode=assert   print the records described below, tab-separated
 #        -v mask=1   replace the argument of expect(...) with `#` (the healer may re-point a locator);
 #                    of an expect…() helper, only its locators (see firstarg())
@@ -185,7 +188,7 @@ function openparen(   u, uid, isexp, head) {
     if (pt == "while" && afterdo) H[uid] = ""
     afterdo = 0
   } else {
-    isexp = (ptk == "w" && head ~ /expect[A-Za-z0-9_.$]*$/)
+    isexp = (ptk == "w" && (head ~ /expect[A-Za-z0-9_.$]*$/ || (nalso && (pt in alsoexp) && !indef)))
     if (isexp) {
       u = un[unitlevel()]
       if (!(u in rid)) { rid[u] = id[sp]; rseq[u] = ++seq; order[++nrec] = u }
@@ -428,6 +431,8 @@ BEGIN {
   for (i = 1; i <= n; i++) contword[ws[i]] = 1
   n = split("a article aside button details dialog div footer form h1 h2 h3 h4 h5 h6 header img input label li main nav ol option p section select span summary svg table tbody td textarea tfoot th thead tr ul", ws, " ")
   for (i = 1; i <= n; i++) htmltag[ws[i]] = 1
+  nalso = split(also, ws, " "); for (i = 1; i <= nalso; i++) alsoexp[ws[i]] = 1
+  if (mode == "list") { mask = 1; ctx = 1 }
   split("1 5 9 11", lintcheck, " ")                         # the reviewer checks spec-lint.sh denies on
   SQ = sprintf("%c", 39); BT = sprintf("%c", 96); DQ = "\""
   sp = 0; id[0] = 0; typ[0] = "{"; K[0] = "base"; ust[0] = 0; st = 0; pt = ""; ptk = "p"; pend = ""
@@ -710,6 +715,15 @@ function incallback(u,   a, hit) {
   return hit
 }
 
+# mode=list. One line per test:       T <n> <line> <last line> <title>
+# and one per assertion, in order:   A <n, or 0 outside every test> <line> <cond,swallow,uncalled,exit,skip,always,loop> <statement> <source>
+# <cond> leaves out the loops here: for (const c of CASES) is how a table of cases runs.
+# <statement> is what the records above compare, <source> the code it was made from.
+function listtest(t) { print "T\t" number[t] "\t" S_L[t] "\t" ((t in E_L) ? E_L[t] : NR) "\t" title[t] }
+function list(k, u, s, counts) {
+  print "A\t" r_n[k] + 0 "\t" u_sl[u] "\t" counts "\t" s "\t" trim(text(u_sl[u], u_sc[u], u_el[u], u_ec[u]))
+}
+
 function put(s, kind, n, k) {
   if (kind != "" && !n) return
   print s "\t\t" kind "\t" n
@@ -742,19 +756,21 @@ END {
       for (u = par[t]; u; u = par[u]) if (K[u] == "call" && isdesc(C[u]) && (u in cm_l))
         a = trim(text(S_L[u], S_C[u], cm_l[u], cm_c[u])) " > " a
       title[t] = a; number[t] = ++nt2
+      if (mode == "list") { if (!ismarkercall(t)) listtest(t); continue }
       print "\t=" a "\ttitle\t0"
     }
-    print "\t\tcount\t" nt2
+    if (mode != "list") print "\t\tcount\t" nt2
   }
   for (k = 1; k <= nrec; k++) {
     u = order[k]; s = statement(u)
     if (s == "") continue
     if (!ctx) { put(s, "", 0, k); continue }
-    cond = swal = unc = ex = skp = alw = 0
+    cond = lop = swal = unc = ex = skp = alw = 0
     a = rid[u]
     while (1) {
       if (a) {
         kd = K[a]
+        if (kd == "loop") lop++
         if (kd == "if" || kd == "loop" || kd == "switch" || kd == "catch") cond++
         else if (kd == "try" && ((a in swallow) || !(a in hasfin))) swal++   # no catch and no finally: half an edit
         else if (kd == "fn" && !runs(a)) unc++
@@ -769,6 +785,7 @@ END {
       if (!a) break
       a = par[a]
     }
+    if (mode == "list") { list(k, u, s, cond - lop "," swal "," unc "," ex "," skp "," alw "," lop); continue }
     put(s, "", 0, k); put(s, "cond", cond, k); put(s, "swallow", swal, k); put(s, "uncalled", unc, k)
     put(s, "exit", ex, k); put(s, "skip", skp, k); put(s, "always", alw, k)
   }

@@ -1,5 +1,6 @@
 // ts-scan.mjs — just enough of a TypeScript lexer to look for a key in a user's spec or config without
-// reading comments and strings as code. Imported by lib/test-locks.mjs and lib/own-config.mjs.
+// reading comments and strings as code. Imported by lib/test-locks.mjs, lib/own-config.mjs and
+// skills/review/scripts/assertion-diff.mjs (which also uses the functions and returns at the end).
 // Plugin-only; no dependencies. A scanner, not a parser: it blanks out comments, strings and regexes,
 // and callers match brackets in what is left. Every offset is the same in the source and in the mask.
 
@@ -105,4 +106,125 @@ export function strings(source, code, from, to) {
     .map((m) => source.slice(from + m.index, from + m.index + m[0].length))
     .filter((s) => !(s[0] === '`' && s.includes('${')))
     .map((s) => s.slice(1, -1));
+}
+
+// --- functions and what they return (assertion-diff.mjs) ---------------------------------------
+// Good enough for page objects, fixtures and test helpers; what is not recognised is left out.
+
+const NOT_A_NAME = /^(if|for|while|switch|catch|function|return|await|new|typeof|super|constructor|else|do|in|of|void|yield|delete)$/;
+const lineOf = (code, i) => code.slice(0, i).split('\n').length;
+const skip = (code, i) => {
+  while (/\s/.test(code[i] ?? '')) i++;
+  return i;
+};
+
+/** Where the body starts after the `)` before <i>: past `: Promise<{ a: number }>` and `=>`. */
+function bodyStart(code, i, arrow) {
+  i = skip(code, i);
+  if (code[i] === ':') {
+    let last = ':';
+    for (i++; i < code.length; i++) {
+      const c = code[i];
+      if (/\s/.test(c)) continue;
+      if (code.startsWith('=>', i)) break;
+      if ('([{'.includes(c)) {
+        if (c === '{' && !':|&<,'.includes(last)) break;
+        i = closing(code, i);
+      } else if (c === ';' || c === '}' || c === '=') return -1; // an overload, an abstract method, a type
+      last = c;
+    }
+  }
+  if (!arrow) return code[i] === '{' ? i : -1;
+  return code.startsWith('=>', i) ? skip(code, i + 2) : -1;
+}
+
+/** Where the expression at <i> ends: `;`, `,`, a closing bracket, or a line end nothing continues. */
+export function expressionEnd(code, i) {
+  for (let last = ''; i < code.length; i++) {
+    const c = code[i];
+    if ('([{'.includes(c)) i = closing(code, i);
+    else if (';,)]}'.includes(c)) return i;
+    if (c === '\n' && last && !/[=+\-*/%&|^?:<>.!~]/.test(last)) {
+      const next = skip(code, i);
+      const word = /^(as|satisfies|instanceof|in|of)\b/.test(code.slice(next, next + 12));
+      if (!word && !/[.?:+\-*/%&|^<>=,]/.test(code[next] ?? '')) return i;
+    }
+    if (!/\s/.test(c)) last = c;
+  }
+  return code.length;
+}
+
+/** Every named function, method and arrow in masked code: { name, params, body: [from, to), line, endLine }. */
+export function functions(code) {
+  const found = [];
+  const add = (name, at, open, arrow) => {
+    if (NOT_A_NAME.test(name)) return;
+    const close = closing(code, open);
+    const from = bodyStart(code, close + 1, arrow);
+    if (from < 0) return;
+    const block = code[from] === '{';
+    const to = block ? closing(code, from) + 1 : expressionEnd(code, from);
+    const params = items(code, open).flatMap(([a, b]) => [...code.slice(a, b).replace(/=.*$/s, '').matchAll(/[A-Za-z_$][\w$]*/g)].map(([w]) => w));
+    found.push({ name, params, body: [from, to], block, line: lineOf(code, at), endLine: lineOf(code, to) });
+  };
+  for (const m of code.matchAll(/\bfunction\s*\*?\s+([A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\(/g)) add(m[1], m.index, m.index + m[0].length - 1, false);
+  // A method: only a modifier may stand between its name and the line start, `{`, `}`, `;` or `,`.
+  const METHOD = /(?:^|[{};,\n])\s*(?:(?:public|private|protected|static|override|async|get|set)\s+)*\*?\s*$/;
+  for (const m of code.matchAll(/(?<![\w$.#])(#?[A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\(/g))
+    if (METHOD.test(code.slice(Math.max(0, m.index - 80), m.index))) add(m[1], m.index, m.index + m[0].length - 1, false);
+  for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*(?::[^=;(){}]*)?[=:]\s*(?:async\s*)?(?:<[^>(]*>\s*)?\(/g)) add(m[1], m.index, m.index + m[0].length - 1, true);
+  for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>\s*/g)) {
+    const from = m.index + m[0].length;
+    const block = code[from] === '{';
+    const to = block ? closing(code, from) + 1 : expressionEnd(code, from);
+    found.push({ name: m[1], params: [m[2]], body: [from, to], block, line: lineOf(code, m.index), endLine: lineOf(code, to) });
+  }
+  const seen = new Set();
+  return found.filter((f) => !seen.has(f.body[0]) && seen.add(f.body[0])).sort((a, b) => a.body[0] - b.body[0]);
+}
+
+/** The [from, to) of every expression <fn> itself returns; a function inside it returns to someone else. */
+export function returned(code, fn) {
+  const [from, to] = fn.body;
+  if (!fn.block) return [[from, to]];
+  let own = code.slice(from + 1, to - 1);
+  for (const m of own.matchAll(/(?:=>\s*|\bfunction\b[^{;]*)\{/g)) {
+    const open = m.index + m[0].length - 1;
+    const end = closing(own, open);
+    own = own.slice(0, open) + own.slice(open, end).replace(/[^\n]/g, ' ') + own.slice(end);
+  }
+  return [...own.matchAll(/(?<![\w$.])return(?![\w$])/g)].map((m) => {
+    const start = from + 1 + m.index + 6;
+    const line = code.indexOf('\n', start);
+    if (!code.slice(start, line < 0 ? to : line).trim()) return [start, start];
+    return [skip(code, start), expressionEnd(code, skip(code, start))];
+  });
+}
+
+/** Every variable, class field and enum-like constant given a value: { name, value, end, constant, top, line }. */
+export function variables(code, from = 0) {
+  const found = [];
+  const add = (m, name, constant) => {
+    const value = m.index + m[0].length;
+    const before = code.slice(0, m.index);
+    const top = (before.match(/[{(]/g)?.length ?? 0) === (before.match(/[})]/g)?.length ?? 0);
+    found.push({ name, value, end: expressionEnd(code, value), constant, top, line: lineOf(code, m.index) });
+  };
+  for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
+  for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true);
+  return found.sort((a, b) => a.value - b.value);
+}
+
+const CONSTANT_WORD = /^(true|false|null|undefined|NaN|Infinity|new|as|const|satisfies|void|typeof|string|number|boolean|unknown|any|never|String|Number|Boolean|Math|JSON|RegExp|Array|Object|Promise|parseInt|parseFloat|readonly|Record)$/;
+/** Does [from, to) read nothing but literals and <names>? A template with a `${}` does read something. */
+export function isFixed(source, code, from, to, names = new Set()) {
+  const text = code.slice(from, to);
+  for (const m of text.matchAll(/`\s*`/g)) if (source.slice(from + m.index, from + m.index + m[0].length).includes('${')) return false;
+  const words = text
+    .replace(/\/ +\/[a-z]*/g, '0') // a regex and its flags
+    .replace(/\b0[xob][\da-f_]+n?|\b\d[\w.]*/gi, '0')
+    .replace(/\??\.\s*[A-Za-z_$][\w$]*/g, '')
+    .replace(/([{,]\s*)[A-Za-z_$][\w$]*\s*:/g, '$1');
+  if (/=>|\bfunction\b|\bawait\b|\bthis\b/.test(words)) return false;
+  return [...words.matchAll(/[A-Za-z_$][\w$]*/g)].every(([w]) => CONSTANT_WORD.test(w) || names.has(w));
 }
