@@ -203,7 +203,7 @@ The spec is the file you review. It starts with a plain list of what makes the t
 2. [observed] the page heading is not "My tasks"
 ```
 
-`[human]` lines come from you. `[observed]` lines only describe what the app does today, which may be a bug, so `/qa-warden:gen` stops until you confirm them: reply `confirm all` or `confirm 2`, or say what should happen instead. Below the list is the same content for the agents, as YAML. If the two differ, the list wins:
+`[human]` lines come from you. `[observed]` lines only describe what the app does today, which may be a bug, so `/qa-warden:gen` stops until you confirm them: reply `confirm all` or `confirm 2` and run it again, or say what should happen instead. Below the list is the same content for the agents, as YAML. If the two differ, the list wins:
 
 ```yaml
 oracle:

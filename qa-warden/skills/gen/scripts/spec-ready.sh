@@ -10,54 +10,75 @@
 #
 # It fails closed on a list it half understands (a line without a mark, a list with no lines), and
 # open only on a spec that has no trace of a list: those predate the format and stay valid.
+# A Latin-1 byte aborts BSD awk and sed in a UTF-8 locale.
+export LC_ALL=C
 USAGE='usage: spec-ready.sh check|state <specs/….md>'
 MODE="${1:?$USAGE}"; SPEC="${2:?$USAGE}"
 case "$MODE" in check|state) : ;; *) echo "$USAGE" >&2; exit 2 ;; esac
 
+[ "$MODE" = state ] && [ ! -r "$SPEC" ] && { echo unreadable; exit 0; }
 if [ ! -f "$SPEC" ]; then
   name="${SPEC#specs/}"; name="${name%.md}"
   echo "NO SPEC: $SPEC does not exist. Draft it first: /qa-warden:new-spec $name \"<what should happen>\""
   exit 2
 fi
 
-# One line per list item: `<n> <TAB> human|observed|none <TAB> <text>`, then `state <TAB> <word>`.
-# An item counts when it is under the heading (a deeper sub-heading does not end the section) or
-# when it carries a mark, wherever it is, so moving a line cannot hide it. Fenced code is skipped,
-# but a heading seen only inside a fence means a fence was left open: unreadable, not "no list".
+[ -r "$SPEC" ] || { echo "STOP: $SPEC cannot be opened for reading."; exit 3; }
+
+# Prints `<number> <TAB> human|observed|none <TAB> <text>` per list line, then `why`, `nonum` and
+# `state` rows. <number> is the one written in the file, so "confirm 2" means the line a person sees
+# there. Anything under the heading that is not a list line or its direct continuation, a mark
+# without the heading, or a fence left open makes the list unreadable instead of being skipped.
 ITEMS=$(awk '
-  function level(s) { match(s, /^#+/); return RLENGTH }
+  function level(s) { sub(/^ +/, "", s); match(s, /^#+/); return RLENGTH }
+  function istitle(s) {
+    s = tolower(s); sub(/^[^a-z]+/, "", s)
+    if (s !~ /^this test fails if/) return 0
+    return (substr(s, 19) !~ /[a-z]/)
+  }
+  function broken(w) { if (why == "") why = w }
   function flush() {
     if (text == "") return
     # A mark inside the text (a mixed line, or an unnumbered one glued on) is not a confirmed line.
-    if (mark == "human" && index(tolower(text), "[observed]")) mark = "observed"
+    if (mark == "human" && index(tolower(text), "[observed")) mark = "observed"
     if (mark != "human") open = 1
-    print n "\t" mark "\t" text; text = ""
+    print num "\t" mark "\t" text; text = ""
   }
   {
-    sub(/\r$/, ""); low = tolower($0)
-    title = (low ~ /^ ? ? ?(#+[ \t]*|\*\*)this test fails if/)
-    if ($0 ~ /^[ \t]*(```|~~~)/) { flush(); fence = !fence; next }
+    sub(/\r$/, ""); title = istitle($0)
+    if ($0 ~ /^[ \t]*(```|~~~)/) {
+      flush(); if (inlist && !fence) broken("a code block inside the list")
+      fence = !fence; next
+    }
     if (fence) { if (title) hidden = 1; next }
-    if (title) { flush(); found = 1; inlist = 1; s = $0; sub(/^ +/, "", s); lv = level(s); if (lv < 1) lv = 6; next }
-    if ($0 ~ /^#+[ \t]/) { flush(); if (level($0) <= lv) inlist = 0; next }
+    if (title) { flush(); found = 1; inlist = 1; lv = level($0); if (lv < 1) lv = 6; next }
+    if ($0 ~ /^ ? ? ?#+[ \t]/) { flush(); if (level($0) <= lv) inlist = 0; next }
+    if ($0 ~ /^[ \t]*$/) { flush(); next }
     if ($0 ~ /^[ \t]*([0-9]+[.)]|[-*+])[ \t]/) {
-      t = $0; sub(/^[ \t]*([0-9]+[.)]|[-*+])[ \t]+/, "", t)
-      u = t; gsub(/^[*`]+/, "", u); lu = tolower(u); m = "none"
+      flush()
+      t = $0; sub(/^[ \t]*/, "", t); w = (t ~ /^[0-9]/) ? t + 0 : "-"
+      sub(/^([0-9]+[.)]|[-*+])[ \t]+/, "", t)
+      u = t; sub(/^[*`]+/, "", u); lu = tolower(u); m = "none"
       if (lu ~ /^\[human\]/) m = "human"
       else if (lu ~ /^\[observed\]/) m = "observed"
-      flush()
       if (!inlist && m == "none") next
       if (m != "none") { t = substr(u, length(m) + 3); sub(/^[*`]+/, "", t); sub(/^[ \t]+/, "", t) }
-      n++; mark = m; text = (t == "" ? "(empty line)" : t)
-      next
+      n++; num = w; mark = m; text = (t == "" ? "(empty line)" : t)
+      if (w == "-" || (w in seen)) nonum = 1
+      seen[w] = 1; next
     }
-    if ($0 ~ /^[ \t]*$/) { flush(); next }
-    if (text != "") { t = $0; sub(/^[ \t]+/, "", t); text = text " " t }
+    if (text != "") { t = $0; sub(/^[ \t]+/, "", t); text = text " " t; next }
+    if (inlist && $0 !~ /^[-=]+[ \t]*$/) broken("not a list line: " $0)
+    if (!inlist && tolower($0) ~ /^[ \t]*[*`]*\[observed\]/) broken("a marked line outside the list: " $0)
   }
   END {
     flush()
-    if (n) print "state\t" (open ? "unconfirmed" : "confirmed")
-    else print "state\t" ((found || hidden) ? "unreadable" : "none")
+    if (hidden || (fence && (found || n))) broken("a code block that is not closed")
+    if (n && !found) broken("marked lines, but no \"## This test fails if…\" heading above them")
+    if (found && !n) broken("no list lines under the heading")
+    if (why != "") print "why\t" why
+    if (nonum) print "nonum\t1"
+    print "state\t" (why != "" ? "unreadable" : n ? (open ? "unconfirmed" : "confirmed") : "none")
   }' "$SPEC")
 TAB=$(printf '\t')
 state=$(printf '%s\n' "$ITEMS" | sed -n "s/^state$TAB//p")
@@ -72,15 +93,20 @@ case "$state" in
     echo "READY: a person confirmed every line of \"This test fails if…\" in $SPEC."
     exit 0 ;;
   unreadable)
-    echo "STOP: $SPEC has a \"This test fails if…\" heading but no readable list under it (or a \`\`\` block above it is not closed)."
-    echo "Write one numbered line for each way the app can be wrong, each starting with [human] or [observed]."
+    echo "STOP: the \"This test fails if…\" list in $SPEC cannot be read:"
+    printf '%s\n' "$ITEMS" | sed -n "s/^why$TAB/  /p"
+    echo "Under that heading, write only one numbered line for each way the app can be wrong, each starting with [human] or [observed]."
     exit 3 ;;
 esac
 echo "STOP: nobody has confirmed these lines of \"This test fails if…\" in $SPEC."
 echo "They say what the app does today, which can be the bug:"
 printf '%s\n' "$ITEMS" | awk -F'\t' '
-  $1 == "state" || $2 == "human" { next }
-  { t = $0; sub(/^[^\t]*\t[^\t]*\t/, "", t); print "  " $1 ". " t ($2 == "none" ? "   (no [human] or [observed] mark)" : "") }'
-echo "Right? Reply \"confirm all\" or \"confirm <numbers>\", or change [observed] to [human] in the file."
+  $1 == "state" || $1 == "nonum" || $2 == "human" { next }
+  { t = $0; sub(/^[^\t]*\t[^\t]*\t/, "", t); print "  " ($1 == "-" ? "-" : $1 ".") " " t ($2 == "none" ? "   (no [human] or [observed] mark)" : "") }'
+if printf '%s\n' "$ITEMS" | grep -q "^nonum$TAB"; then
+  echo "Right? Reply \"confirm all\", or change [observed] to [human] in the file (to confirm single lines, number them 1, 2, 3 first)."
+else
+  echo "Right? Reply \"confirm all\" or \"confirm <numbers>\", or change [observed] to [human] in the file."
+fi
 echo "Wrong? Say what should happen instead."
 exit 3

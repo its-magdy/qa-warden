@@ -52,7 +52,7 @@ A Markdown file (NOT pure YAML) with:
 - **Whose word it is.** The caller hands you the user's words and answers verbatim. A line is `[human]` only if they say it. A login that "works" does not confirm the heading you read on the next page: put that value on its own `[observed]` line. When the user's words contradict the app, write the user's rule; the red test is the point.
 - **What must always be true.** Such a rule is a line, a `must_fail_when:` entry in the line's own words (so the verifier proves it), and an oracle on the value itself. Holds in every scenario → `always:`, once.
 - **A total or count needs its absolute value**, not only its change: "goes up by $12.50" stays green when the total was wrong before. Compare it with what it summarises (the sum of the amounts listed, the number of rows). If you cannot, start your report with `WARN: <total> is checked only by its change` and say so under **Open questions**.
-- **Nothing that does not apply.** Every oracle item serves a line. Leave out the rest: no `no_order_created` in an app where nothing is ordered, no `output_schema:`, no `fail_if:` that repeats a line.
+- **Nothing that does not apply.** A line says what a user would notice; starting data belongs in Background. Every oracle item serves a line (an a11y item too: "the page has a serious accessibility problem"). Leave out the rest: no `no_order_created` in an app where nothing is ordered, no `output_schema:`, no `fail_if:` that repeats a line.
 
 ### YAML schema (`name`, `tags`, `site`, `steps`, `oracle` required)
 ```yaml

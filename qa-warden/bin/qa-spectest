@@ -85,8 +85,8 @@ has "  with the reply that confirms" 'confirm all' "$out"
 
 t "a line without a mark stops" unconfirmed 3 <<'E'
 ## This test fails if:
-- [human] a
-- b
+1. [human] a
+2. b
 E
 has "  and says the mark is missing" "2. b   (no [human] or [observed] mark)" "$(cat out.txt)"
 
@@ -117,7 +117,7 @@ t "a marked line outside the list still counts" unconfirmed 3 <<'E'
 ## Background
 - [observed] b
 E
-t "marks without the heading still count" unconfirmed 3 <<'E'
+t "marks without the heading stop" unreadable 3 <<'E'
 # X
 1. [observed] a
 E
@@ -126,6 +126,60 @@ t "an observed value inside a human line stops" unconfirmed 3 <<'E'
 1. [human] the total is wrong
 [observed] or is not $41
 E
+t "an observed line after a blank line, inside a human item, stops" unreadable 3 <<'E'
+## This test fails if…
+1. [human] a
+
+   [observed] and the heading is not Foo
+E
+t "a fence left open below the list stops" unreadable 3 <<'E'
+## This test fails if…
+1. [human] a
+
+## Machine detail
+```yaml
+2. [observed] b
+E
+t "a fence inside the list stops" unreadable 3 <<'E'
+## This test fails if…
+1. [human] a
+```
+2. [observed] b
+```
+E
+t "a table under the heading stops" unreadable 3 <<'E'
+## This test fails if…
+1. [human] a
+
+| 2 | [observed] b |
+E
+has "  and the line is quoted" "| 2 | [observed] b |" "$(cat out.txt)"
+for h in '## **This test fails if…**' '## 1. This test fails if...' '> ## This test fails if…' '## ❌ This test fails if…' 'This test fails if:' "$(printf '\357\273\277## This test fails if…')"; do
+  t "heading '$h': the unmarked line counts" unconfirmed 3 < <(printf '%s\n1. [human] a\n2. the total is not 41\n' "$h")
+done
+t "a heading with other words does not hide an unmarked line" unreadable 3 <<'E'
+## This test fails if one of these happens
+1. [human] a
+2. the total is not 41
+E
+t "an older spec with a prose heading is compiled" none 0 <<'E'
+## This test fails if the coupon is stale
+- keep it fresh
+E
+t "a gap in the numbers" unconfirmed 3 <<'E'
+## This test fails if…
+1. [human] a
+2. [observed] b
+4. [observed] c
+E
+has "  prints the numbers of the file" "4. c" "$(cat out.txt)"
+t "repeated numbers" unconfirmed 3 <<'E'
+## This test fails if…
+1. [observed] a
+1. [observed] b
+E
+hasnt "  offer no confirming by number" "confirm <numbers>" "$(cat out.txt)"
+t "a Latin-1 byte does not break the reader" unconfirmed 3 < <(printf '## This test fails if\n1. [observed] caf\351\n')
 t "bold marks, bold heading, other bullets and case are read" confirmed 0 <<'E'
 **This test fails if...**
 * **[Human]** a

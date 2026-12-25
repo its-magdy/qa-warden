@@ -1,6 +1,6 @@
 ---
 name: test-case-contract
-description: "Spec format contract for specs/**/*.md: the plain "This test fails if…" list a person approves, the YAML schema, the closed 16-key oracle vocabulary and argument shapes, fault:/clock: situation steps. Load before writing, compiling or reviewing a spec."
+description: "Spec format contract for specs/**/*.md: the plain 'This test fails if…' list a person approves, the YAML schema, the closed 16-key oracle vocabulary and argument shapes, fault:/clock: situation steps. Load before writing, compiling or reviewing a spec."
 user-invocable: false
 disable-model-invocation: false
 ---
@@ -8,9 +8,8 @@ disable-model-invocation: false
 # Test case format contract
 
 The canonical format of a QA spec (`specs/<area>/<feature>.md`). Preloaded into the planner,
-generator, verifier, reviewer and ideation agents; `/qa-warden:import-cases` invokes it. It used
-to be a section of the project's `CLAUDE.md`. If that file still carries a
-`## Test case format contract` section, it is a stale copy: this skill wins where they differ.
+generator, verifier, reviewer and ideation agents; `/qa-warden:import-cases` invokes it. An older project's
+`CLAUDE.md` may carry a stale copy: this skill wins where they differ.
 
 ## The spec file
 
@@ -30,25 +29,24 @@ What a person approves comes first, in plain words; what the agents need comes l
 
 ## Machine detail
 
-For the agents. A person approves the list above, not this.
-
-<the fenced YAML block>
+For the agents. A person approves the list above, not this. <then the fenced YAML block>
 ```
 
 - **The list.** About 8 flat lines, never per scenario: a rule that several scenarios share is one line. No
-  code, locators or key names. Every value the YAML expects (a text, number, count, status or page) is
-  stated by a line; how the test finds things is not.
+  code, locators or key names, and nothing but numbered lines under that heading. Every value the YAML expects
+  (a text, number, count, status or page) is stated by a line; naming a page is enough, its path and how the test finds things are not needed.
 - **The marks.** `[human]`: a person said or approved all of what the line says, each quoted value included,
-  in the request, in an answer, as a `☑` case, or as a basis rule marked `[human-answered]`, `[grounded:]` or
+  in the request, in an answer, as an approved case, or as a basis rule marked `[human-answered]`, `[grounded:]` or
   `[imported:]`. `[observed]`: everything else, such as a value read from the running app, a `[pinned:]` or
-  `[not-in-source]` rule, or your own inference. The app may be wrong, so seeing it is not confirmation. In
+  `[not-in-source]` rule (also when a case built on it was approved), or your own inference. The app may be wrong, so seeing it is not confirmation. In
   doubt, `[observed]`.
 - **Confirming.** `/qa-warden:gen` stops while a line is `[observed]`. A person confirms by changing the mark in
   the file, or by replying `confirm all` or `confirm 2 4` to the command that showed the lines; that command then
-  changes those marks. No subagent does. No answer is not a yes, and with nobody to ask the marks stay.
+  changes or adds the mark on those lines. No subagent does. No answer is not a yes, and with nobody to ask the marks stay.
 - **The list wins.** A line no `oracle:` item can turn red, an item that expects something else, or an expected
-  value no line states is a **mismatch**. The generator stops on it and reviewer Check 2b FAILs it. The planner
-  corrects the YAML; the list changes only when a person says so.
+  value no line states is a **mismatch**: the generator stops on it and reviewer Check 2b FAILs it. The planner
+  corrects the YAML; the list changes only when a person says so. Not a mismatch: a line with a `# waived:` entry
+  or a sanctioned approximation (Check 2b), and the `network_response_status` that only proves a `fault:` fired.
 - **Older specs** have no list. They stay valid, and none of the rules above applies to them.
 
 The YAML block schema:
@@ -133,10 +131,8 @@ way to author *"the payments API returns 503"* or *"the session expires after 30
 `/qa-warden:ideate` routinely enumerates.
 
 Argument shapes (verified against the pinned Playwright 1.63.0 type declarations). **The key column
-deliberately carries the trailing colon** (`` `fault:` ``, not `` `clock` ``) — these are `steps:`
-keys, not oracle keys, and the colon is also what keeps them out of the plugin's `bin/qa-selfcheck` Check 9bb
-oracle-arg-shape extractor, which matches a bare `` `key` `` in column 1 and would otherwise count
-them as a 17th and 18th member of the closed vocabulary.
+deliberately carries the trailing colon** — these are `steps:` keys, not oracle keys, and the colon keeps
+`bin/qa-selfcheck` Check 9bb from counting them as such.
 
 | step key | argument shape |
 |---|---|

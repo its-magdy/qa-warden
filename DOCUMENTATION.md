@@ -444,7 +444,7 @@ spec with a fenced YAML **oracle** block drawn from the [16-key closed
 vocabulary](#10-the-closed-oracle-vocabulary). The spec opens with a plain "This test fails if…"
 list. Each line is marked `[human]` (a person said it) or `[observed]` (seen in the app, which may
 be wrong), and `/qa-warden:gen` stops while a line is `[observed]`. A person confirms by replying
-`confirm all` / `confirm <numbers>`, or by changing the mark in the file. In a headless run nobody is
+`confirm all` / `confirm <numbers>`, or by changing the mark in the file, and then runs `gen` again. In a headless run nobody is
 asked and nothing is confirmed. The list wins over the YAML: the generator stops on a mismatch and
 reviewer Check 2b FAILs it. Specs without a list predate this and stay valid. Lifts "broken-when" prose into a
 `must_fail_when:` list. Never writes `.spec.ts`, never writes password literals

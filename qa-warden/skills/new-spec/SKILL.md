@@ -149,10 +149,10 @@ coverage/Check 14 pair every fanned spec back to the same checklist regardless o
 **When the planner returns, show the list, then the next step.** Read the spec first. No "This test fails if…" list in a new spec, or a
 line `[human]` that nobody said or approved → send it back to the planner once. Then print, in this order:
 1. The numbered lines with their marks, any `WARN:` from the planner, and its open questions.
-2. If any line is `[observed]`: "Lines <n, n> only describe what the app does today. Right? Reply `confirm all` or `confirm <numbers>`. Wrong? Say what should happen."
+2. If any line is `[observed]`: "Lines <n, n> only describe what the app does today. Right? Reply `confirm all` or `confirm <numbers>`. Wrong? Say what should happen." If the questions above were never answered, print them here.
 3. "Read the list. Would it catch the bug you care about? Then run `/qa-warden:gen <area/feature>`."
 
-On a `confirm` reply, change `[observed]` to `[human]` with `Edit` on exactly those lines. A correction goes to the planner as a revision,
+On a `confirm` reply, make the mark `[human]` with `Edit` on exactly those lines (add it where it is missing), then repeat step 3. A correction goes to the planner as a revision,
 in the user's words. Without a reply, change nothing.
 
 Do NOT emit `.spec.ts` here — that is `/qa-warden:gen`'s job.

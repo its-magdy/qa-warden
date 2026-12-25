@@ -39,8 +39,8 @@ a file does not take it out of the git history.
   YAML below it is labelled as machine detail, and the list wins: `/qa-warden:gen` stops when the two differ, and
   reviewer Check 2b FAILs it.
 - **Each line is marked `[human]` or `[observed]`, and `gen` stops on `[observed]`.** Those lines only say what the
-  app does today. Reply `confirm all` or `confirm 2 4`, change the mark in the file, or say what should happen
-  instead. In a headless or batch run nobody is asked: the spec is drafted, its lines stay `[observed]`, and `gen` stops.
+  app does today. Reply `confirm all` or `confirm 2 4`, or change the mark in the file, then run `gen` again; or say what should
+  happen instead. In a headless or batch run nobody is asked: the spec is drafted, its lines stay `[observed]`, and `gen` stops.
 - **A total or count checked only by its change is reported**, by the planner and by reviewer Check 2c.
 - **Shared rules are written once.** The new optional `always:` list holds oracle items that every scenario asserts.
   Oracle items that serve no line, such as `no_order_created` in an app without orders, are left out.
