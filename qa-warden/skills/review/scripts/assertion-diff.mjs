@@ -288,6 +288,8 @@ class Side {
 
 const findings = [];
 const notes = [];
+/** <s> as the literal text of a regex: names and file names come from the branch under review. */
+const escaped = (s) => s.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 const short = (s, n = 180) => {
   const t = s.replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
@@ -693,14 +695,17 @@ function fixedNames(file) {
   return names;
 }
 
-/** Every declaration of one scope in order, with whether its value is fixed there, and the names fixed after it. */
-function declarations(file, inside, names = new Set(fixedNames(file))) {
+/** Every declaration of one scope (which ends at the offset <until>) in order, with whether its value is fixed there, and the names fixed after it. */
+function declarations(file, inside, until, names = new Set(fixedNames(file))) {
   file.vars ??= [...variables(file.code), ...destructured(file.code)].sort((a, b) => a.value - b.value);
   const own = file.vars.filter(inside);
   const found = own.map((v) => {
     // let raw = '' is filled in later; a let nobody assigns again is a constant.
-    const set = !v.constant && new RegExp(`(?<![\\w$.])${v.name.replace(/\$/g, '\\$')}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end));
-    const fixed = !set && isFixed(file.text, file.code, v.value + (/^await\s+/.exec(file.code.slice(v.value, v.end))?.[0].length ?? 0), v.end, names, true);
+    const set = !v.constant && new RegExp(`(?<![\\w$.])${escaped(v.name)}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end, until));
+    // const seen = []; … seen.push(x), got.total = x: filled in later.
+    const id = escaped(v.name);
+    const filled = new RegExp(`(?<![\\w$.])${id}(?:\\.(?:push|unshift|splice|set|add|append)\\s*\\(|(?:\\.[\\w$]+|\\[[^\\]\\n]*\\])+\\s*[-+*/]?=(?![=>]))|Object\\.assign\\(\\s*${id}\\b`).test(file.code.slice(v.end, until));
+    const fixed = !set && !filled && isFixed(file.text, file.code, v.value + (/^await\s+/.exec(file.code.slice(v.value, v.end))?.[0].length ?? 0), v.end, names, true);
     if (fixed) names.add(v.name);
     else names.delete(v.name);
     return { ...v, fixed };
@@ -712,7 +717,7 @@ function declarations(file, inside, names = new Set(fixedNames(file))) {
 function returnsOf(file, fn) {
   const [from, to] = fn.body;
   const start = new Set([...fixedNames(file)].filter((n) => !fn.params.includes(n)));
-  const { names } = declarations(file, (v) => from <= v.value && v.value < to, start);
+  const { names } = declarations(file, (v) => from <= v.value && v.value < to, to, start);
   // A fixture hands its value over with use(…).
   const uses = fn.params.includes('use')
     ? [...file.code.slice(from, to).matchAll(/(?<![\w$.])use\s*\(/g)].map((m) => items(file.code, from + m.index + m[0].length - 1)[0]).filter(([a, b]) => file.code.slice(a, b).trim())
@@ -760,7 +765,14 @@ function compareHelpers(b, h, alias) {
  * inside one test or function (inOld and inNew say which lines), because every test has its `total`.
  */
 function compareSubjects(b, h, inOld, inNew, checked) {
-  const own = (f, inside) => groupBy(declarations(f, (v) => inside(v.line)).found.filter((v) => checked.has(v.name)), (v) => v.name);
+  const end = (f, inside) => {
+    const lines = (f.lines ??= f.code.split('\n'));
+    let n = lines.length;
+    while (n > 1 && !inside(n)) n--;
+    f.starts ??= lines.reduce((all, l) => (all.push(all[all.length - 1] + l.length + 1), all), [0]);
+    return f.starts[n];
+  };
+  const own = (f, inside) => groupBy(declarations(f, (v) => inside(v.line), end(f, inside)).found.filter((v) => checked.has(v.name)), (v) => v.name);
   const now = own(h, inNew);
   for (const [name, all] of own(b, inOld)) {
     const news = (now.get(name) ?? []).map((n) => [n, piece(h, n.value, n.end)]);
@@ -777,7 +789,7 @@ function compareSubjects(b, h, inOld, inNew, checked) {
       if (n.fixed && !o.fixed)
         report('changed', at, `${name}: an assertion checks a fixed value now, whatever the page shows`, was === is ? [`  ${is}`] : [`- ${was}`, `+ ${is}`]);
       else if (unlocated(was) !== unlocated(is) && !'[{'.includes(b.code[o.value])
-        && (/[<>]|[!=]==?|&&|\|\|/.test(mask(was).replace(/=>/g, '')) || fallback(`${is};`) > fallback(`${was};`)))
+        && (/[<>]|[!=]==?|&&|\|\|/.test(mask(was).replace(/=>/g, '').replace(/(?<=\w)<[^<>()]*>(?=\()/g, '')) || fallback(`${is};`) > fallback(`${was};`)))
         report('changed', at, `${name}: the condition an assertion checks was rewritten`, [`- ${was}`, `+ ${is}`]);
     }
   }
@@ -1017,7 +1029,7 @@ function compareTrees(tree) {
   for (const c of tree.changes) {
     if (!c.before || !DATA.test(c.before)) continue;
     // import data from './expected.json': its values are expected ones when an assertion compares with data.
-    const file = posix.basename(c.before).replace(/[.$]/g, '\\$&');
+    const file = escaped(posix.basename(c.before));
     const from = new RegExp(`(?:import\\s+([^;'"]*?)\\s*from\\s*|(?:const|let|var)\\s+([^;=]*?)=[^;\\n]*)(?:require\\()?['"][^'"]*${file}['"]`, 'g');
     const bound = base.code().flatMap((p) => [...(base.file(p)?.text ?? '').matchAll(from)]).flatMap(([, x, y]) => (x ?? y).match(/[A-Za-z_$][\w$]*/g) ?? []);
     if (!bound.some((n) => n !== 'as' && usedAnywhere(n))) continue;

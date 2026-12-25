@@ -255,6 +255,7 @@ add('a fallback makes an assertion always true', swap(T, 'expect(await cart.amou
 const JSON_BASE = (p) => (p.write('fixtures/expected.json', '{ "total": 89, "who": "ana" }'), p.swap(T, "import { TOTAL", "import data from '../../fixtures/expected.json';\nimport { TOTAL"), p.swap(T, 'toBe(6)', 'toBe(data.total)'), p.commit());
 add('an expected value in a JSON file is changed', all(JSON_BASE, swap('fixtures/expected.json', '89', '1')), [/expected\.json\n +1 +\[expected value\].*\n +- total: 89\n +\+ total: 1/]);
 add('a JSON file no assertion reads is changed', all((p) => (p.write('fixtures/user.json', '{"a":1}'), p.commit()), swap('fixtures/user.json', '1', '2')), []);
+add('a JSON file has a name full of regex characters', all((p) => (p.write('fixtures/a (1)+[x.json', '{ "total": 89 }'), p.swap(T, 'import { TOTAL', "import data from '../../fixtures/a (1)+[x.json';\nimport { TOTAL"), p.swap(T, 'toBe(6)', 'toBe(data.total)'), p.commit()), swap('fixtures/a (1)+[x.json', '89', '1')), [/total: 89/]);
 add('a parser returns a let that never changes', swap(P, PARSE, '  let v = 154;\n  return v;'), [/\[helper\] parseMoney/]);
 add('a parser still builds its let', all((p) => p.base(P, PARSE, '  let v = 0;\n  v += Number(raw);\n  return v;'), swap(P, 'Number(raw)', 'Number(raw.trim())')), []);
 add('a reader returns an awaited constant', swap(P, 'return parseMoney(raw);', 'return await Promise.resolve(154);'), [/\[helper\] amount/]);
@@ -338,6 +339,8 @@ const READ = (before, after, use = 'expect(got).toBe("98");') => all((p) => p.ba
 for (const [name, before, after, use] of [
   ['a destructured read becomes a constant', 'const { got } = await cart.summary();', "const got = '98';"],
   ['a destructured read reads a literal', 'const { got } = await cart.summary();', "const { got } = { got: '98' };"],
+  ['a nested read becomes a constant', 'const { data: { got } } = await api.get();', "const got = '98';"],
+  ['a read with a default becomes a constant', "const { got = '' } = await cart.summary();", "const got = '98';"],
   ['an array read becomes literals', 'const [got, due] = await Promise.all([cart.a(), cart.b()]);', "const [got, due] = ['98', '2'];"],
   ['the step before a checked value becomes a constant', "const raw = await cart.total.innerText();\n    const got = Number(raw.replace('$', ''));", "const raw = '$98';\n    const got = Number(raw.replace('$', ''));"],
   ['accessibility results become empty', 'const results = await new AxeBuilder({ page }).analyze();', 'const results = { violations: [] as { impact: string }[] };', "const got = results.violations.filter((v) => v.impact === 'critical');\n    expect(got).toEqual([]);"],
@@ -348,6 +351,16 @@ add('a helper returns a destructured literal', swap(P, 'return parseMoney(raw);'
 add('a helper call with a locator moves into a page object', all((p) => p.base(P, 'export class CartPage {', 'export async function expectSum(loc: Locator, n: number): Promise<void> {\n  await expect(loc).toHaveText(String(n));\n}\n\nexport class CartPage {'), (p) => p.base(T, VISIBLE, `${VISIBLE}    await expectSum(cart.total, 98);\n`),
   swap(T, 'await expectSum(cart.total, 98);', 'await cart.ready();'), swap(P, '  async open()', '  async ready(): Promise<void> {\n    await expectSum(this.total, 98);\n  }\n  async open()')), [], { note: /into ready\(\)/ });
 add('a blank before a dot in a string counts', all((p) => p.base(T, "toHaveText('Empty')", "toHaveText('Total .5')"), swap(T, 'Total .5', 'Total.5')), [/\[changed\]/]);
+
+// --- found in the sixth review ------------------------------------------------------------------
+const PUSHED = "const errors: string[] = [];\n    page.on('pageerror', (e) => errors.push(e.message));";
+add('a filter over a list that is filled later becomes empty', all((p) => p.base(T, VISIBLE, `${VISIBLE}    ${PUSHED}\n    const got = errors.filter((e) => e.length > 1);\n    expect(got).toEqual([]);\n`), swap(T, 'const got = errors.filter((e) => e.length > 1);', 'const got: string[] = [];')), [/\[changed\] got/]);
+add('a list is collected in a loop instead', READ('const got = await cart.rows();', 'const got: string[] = [];\n    for (const r of await cart.all()) got.push(await r.innerText());', "expect(got).toEqual(['a']);"), []);
+add('a helper collects in a loop instead', all((p) => p.base(P, 'return parseMoney(raw);', 'return this.rows.allInnerTexts();'), swap(P, 'return this.rows.allInnerTexts();', 'const out: string[] = [];\n    for (const r of await this.rows.all()) out.push(await r.innerText());\n    return out;')), []);
+const LETS = "  async sumA() {\n    let text = await this.a.innerText();\n    return Number(text);\n  }\n  async sumB() {\n    let text = await this.b.innerText();\n    text = text.trim();\n    return Number(text);\n  }\n  async open()";
+add('a let of the same name in the next method does not hide it', all((p) => p.base(P, '  async open()', LETS), swap(P, 'await this.a.innerText()', "'98'")), [/\[helper\] sumA\(\)/]);
+add('a constructor property is not a variable', all((p) => p.base(T, VISIBLE, `${VISIBLE}    await expect(page).toHaveURL('/cart');\n`), swap(T, "toHaveURL('/cart')", "toHaveURL('/cart' )"), (p) => p.write(P, `${p.read(P)}\nconst HOME = '/x';\nexport const path = HOME;\n`)), []);
+add('a type argument is not a comparison', READ("const got = await api.get<User>('/users/1');", "const got = await api.get<User>('/v2/users/1');"), []);
 
 // --- the pull-request workflow -------------------------------------------------------------------
 add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });

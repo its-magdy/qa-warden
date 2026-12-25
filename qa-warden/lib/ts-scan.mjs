@@ -225,17 +225,17 @@ export function variables(code, from = 0) {
     const top = depth[m.index] === 0;
     found.push({ name, start: m.index, value, end: expressionEnd(code, value), constant, top, line: lineOf(m.index) });
   };
-  for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;{]|=>|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
-  for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:[^=;{]|=>|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true);
+  for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n\s*(?:const|let|var|await|for|if|try|return|test|expect)\b)[^=;{()]|=>|\([^()]*\)|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
+  for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n\s*(?:const|let|var|await|for|if|try|return|test|expect)\b)[^=;{()]|=>|\([^()]*\)|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true);
   return found.sort((a, b) => a.value - b.value);
 }
 
-/** Every `const { a, b: c } = …` and `const [a] = …`, one entry per name, in the shape of variables(). */
+/** Every `const { a, b: c, d: { e = 1 } } = …` and `const [a] = …`, one entry per name, in the shape of variables(). */
 export function destructured(code) {
   const lineOf = lineIndex(code);
-  return [...code.matchAll(/(?<![\w$.])(const|let|var)\s+(\{[^{}=;]*\}|\[[^[\]=;]*\])\s*(?::[^=;\n]*)?=(?![=>])\s*/g)].flatMap((m) => {
+  return [...code.matchAll(/(?<![\w$.])(const|let|var)\s+(\{(?:[^{};]|\{[^{};]*\})*\}|\[[^[\];]*\])\s*(?::[^=;\n]*)?=(?![=>])\s*/g)].flatMap((m) => {
     const value = m.index + m[0].length;
-    const names = m[2].replace(/[A-Za-z_$][\w$]*\s*:/g, '').match(/[A-Za-z_$][\w$]*/g) ?? [];
+    const names = m[2].replace(/=[^,{}\]]*/g, '').replace(/[A-Za-z_$][\w$]*\s*:/g, '').match(/[A-Za-z_$][\w$]*/g) ?? [];
     return names.map((name) => ({ name, start: m.index, value, end: expressionEnd(code, value), constant: m[1] === 'const', line: lineOf(m.index) }));
   });
 }
