@@ -25,35 +25,44 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    ```
    An error from `spec-links.sh` (missing file, usage line) is not "no split specs": STOP and say to
    run `/qa-warden:init --resync`. A spec whose `basis:` line names the feature is a split spec even
-   when `match` leaves it out and only the `grep` finds it (a quoted value or an indented block, for example); the feature's own spec is not one. If the last call finds files under more
-   than one site, ask which site to retire. Neither a spec's path nor its `basis:` names the site, so read `site:` (or
-   `sites:`) in every spec found, **the feature's own `specs/<area>/<feature>.md` included**:
-   - only the chosen site → it belongs to this retire;
-   - only another site → KEEP with all its files. It is the other site's live spec, not part of this feature;
-   - several sites, or no site you can read → KEEP, unless the user agrees to delete it in step 2, where the question names it and its sites.
+   when `match` leaves it out and only the `grep` finds it (a quoted value or an indented block, for example); the feature's own spec is not one.
 
-   **The rule everything below follows: while a spec that stays points to a `.basis.md` or
-   `.cases.md`, that file is KEEP.** The reviewer, `/qa-warden:coverage` and doctor read it through
-   the `basis:` link.
+   **Then settle the site.** Read `site:` (or `sites:`) in every spec found, the feature's own
+   `specs/<area>/<feature>.md` included: neither the path nor `basis:` names the site. If the checklists or
+   the specs cover more than one site, ask which ONE site to retire, and sort the specs:
+   - only the chosen site → part of this retire;
+   - only another site → KEEP with all its files. It is the other site's live spec;
+   - several sites, or a site you cannot read → KEEP, unless the user agrees to delete it in step 2,
+     where the question names it and its sites. If they agree, it is part of this retire.
+
+   From here on, "own spec" and "split specs" mean only the ones that are part of this retire. A
+   spec you keep because of its site is listed under KEEP and does not count when you pick the case below.
+
+   **The rule everything below follows: a `.basis.md` or `.cases.md` is KEEP while a spec that stays
+   uses it.** A spec uses the files its `basis:` names (or, without a `basis:`, the files under its own
+   name) under each site it lists. If you cannot read its site, it uses them under every site. The
+   reviewer, `/qa-warden:coverage` and doctor read those files through that link.
 
    Then pick the case, and with it the **retire set**: the specs whose files go.
-   - **No split specs.** The set is `specs/<area>/<feature>.md`.
-   - **Split specs exist.** List each one in the plan with its own files and verdicts, under the
-     heading "Split from this feature". The user picks one of these in step 2, so show the verdicts for both:
-     - *the whole feature*: the feature's own spec if it has one, every split spec, and the basis and cases files;
-     - *only the feature's own spec* (offer it only when `specs/<area>/<feature>.md` exists): the split
-       specs stay, so the basis and cases files are KEEP.
+   - **Split specs exist** (with or without an own spec). List each one in the plan with its own files and
+     verdicts, under the heading "Split from this feature". The user picks one of these in step 2, so
+     show the verdicts for both:
+     - *the whole feature*: the own spec if there is one, every split spec, and the basis and cases files;
+     - *only the own spec* (offer it only when there is one): the split specs stay, so the basis and
+       cases files are KEEP.
 
      To retire some of the split specs and not others, the user runs this command on each one's own name.
      If a split spec has split specs of its own (run `match` on its name too), list those as well.
-   - **The feature is itself a split spec** (its YAML has `basis: <area>/<parent>`). The set is this one
-     spec. The parent's basis and cases files are KEEP, even if this was the last spec that used them.
-   - **Chain-only** (doctor Check 18's "abandoned authoring chain"): `specs/<area>/<feature>.md` does
-     not exist AND the calls above found no split spec. There is no spec YAML to read, so take `<site>` from the
-     `.cases.md` path (`specs/_context/<site>/<area>/<feature>.cases.md`). The plan is that file and
-     its `.basis.md`; report every spec-derived row below as "absent — nothing to do".
+   - **Own spec, no split specs.** The set is that spec.
+   - **Neither, but there is a checklist** (doctor Check 18's "abandoned authoring chain", or every spec
+     found was kept for its site). The set is empty and the plan is only
+     `specs/_context/<site>/<area>/<feature>.cases.md` and its `.basis.md`, with `<site>` taken from that
+     path. Report every spec-derived row below as "absent — nothing to do".
 
-   Resolve `site:` from each spec's YAML and build the plan as a table with a verdict per file. The
+   In any case, when the own spec's YAML has `basis: <area>/<parent>`, the feature is itself a split
+   spec: the parent's basis and cases files are KEEP, even if this was the last spec that used them.
+
+   Build the plan as a table with a verdict per file. The
    DELETE and CONSUMER-CHECKED rows apply to EVERY spec in the retire set, each under its own
    `<area>/<feature>`; "the files being retired" means the files of the whole set.
 
@@ -64,7 +73,7 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    - `artifacts/route-manifests/<area>/<feature>.json` — removes the spec from the
      impact graph; CORRECT for a retired feature (a stale manifest is worse).
    - `specs/_context/<site>/<area>/<feature>.basis.md` + `.cases.md` — only when no spec outside
-     the retire set points to them (the rule above).
+     the retire set uses them (the rule above).
 
    **CONSUMER-CHECKED** — delete only if nothing else uses it:
    - **Guard first — a MISSING search tool must never read as "no consumers ⇒ DELETE" (D-4).** The consumer-checks below use `rg`; if ripgrep is absent, `rg -l …` emits nothing and exit-non-zero, which — if trusted — false-reads as "unused ⇒ DELETE" and orphans a still-shared page-object. Run `command -v rg` ONCE (a denied call counts as absent), then type the chosen tool literally on EVERY consumer-check line below — `rg -l`, or `grep -rlE` when rg is absent (the `-E` matters: the patterns below are regex alternations; both forms are allowlisted and have the same list-files-with-matches semantics) — so no line silently uses the missing tool (m-9). Don't store the tool in a variable: each Bash call starts a fresh shell, zsh does not word-split an unquoted `$VAR`, and a `$VAR`-led command matches no allow rule. Do NOT proceed on an empty result from a tool that never ran — fail-closed, exactly as healer step 6 ("if EMPTY, STOP").
@@ -137,7 +146,7 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    npx playwright test --list --reporter=line >/dev/null
    ```
    If you deleted basis and cases files, run `bash scripts/spec-links.sh index | bash scripts/spec-links.sh match <area>/<feature>`
-   again: it must print nothing, except specs of another site that kept its own checklist. Any other spec it prints now points to a deleted checklist; restore the two
+   again: it must print nothing, except specs that do not list the site you retired. Any other spec it prints now points to a deleted checklist; restore the two
    files from git and say so.
 
 5. **Report** deleted/kept/why, the impact-graph note (manifest removed → `/qa-warden:impact`

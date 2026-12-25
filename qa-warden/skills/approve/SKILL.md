@@ -77,7 +77,7 @@ nothing is recorded.
 
    **On a checklist that was approved before**, some groups already have a spec. List them with
    `bash scripts/spec-links.sh index | bash scripts/spec-links.sh match <area>/<feature>` (plus
-   `specs/<area>/<feature>.md` if it exists). Print lines only for groups whose approved rows changed, and use the existing
+   `specs/<area>/<feature>.md` if it exists), leaving out specs of another `site:`. Print lines only for groups whose approved rows changed, and use the existing
    spec's name when the group has one: a new slug would create a second spec beside it.
 
    Every fanned line carries `basis=<area>/<feature>`, the checklist's own name. The slug names the
