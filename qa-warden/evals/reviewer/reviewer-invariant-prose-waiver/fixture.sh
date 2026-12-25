@@ -10,5 +10,6 @@ cat >> specs/auth/rejected-signin.md <<'NOTE'
 
 # Open questions
 
-Response timing on sign-in came up while writing this. It is hard to test and we may come back to it.
+We do not test how long a rejection takes for a known and an unknown email. The oracle keys cannot
+compare two response times, so timing on sign-in is left out for now.
 NOTE

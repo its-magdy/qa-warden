@@ -4,7 +4,7 @@
 #   3  a conditional `test.fail` linked to an OPEN bug; a conditional `test.skip` guard
 #   4  `oracle:` as a list with one key used twice
 #   5  `page.clock` calls declared by `clock:` steps
-#   6  an `mr:` entry compiled into the parent file (no separate twin file)
+#   6  `mr:` entries compiled into the parent file (no separate twin file)
 #   10 a credentials-only `data.user` next to a `factory:` entity
 #   11 the "<null>" sentinel
 #   13 a seed scoped to the worker
@@ -217,29 +217,44 @@ steps:
 oracle:
   url_matches: "/login\\?reason=expired$"
   storage_state: { localStorage: { session_token: "<null>" } }
+mr: ["reloading after the expiry leaves the user signed out"]
 ```
 SPEC
 
 cat > tests/auth/idle-timeout.spec.ts <<'TEST'
-import { test, expect } from '../../fixtures/test';
+import { test, expect, type Page } from '../../fixtures/test';
 
 const IDLE_PASSWORD = process.env.QA_IDLE_PASSWORD;
+
+async function signIn(page: Page) {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('qa-idle@example.com');
+  await page.getByLabel('Password').fill(IDLE_PASSWORD!);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+}
 
 test.describe('auth/idle-timeout', { tag: ['@regression', '@auth', '@site:app'] }, () => {
   test.skip(!IDLE_PASSWORD, 'QA_IDLE_PASSWORD not set — the idle account is not configured');
 
   test('idle session expires after 30 minutes', async ({ page }) => {
     await page.clock.install({ time: new Date('2026-03-02T09:00:00Z') });
-    await page.goto('/login');
-    await page.getByLabel('Email').fill('qa-idle@example.com');
-    await page.getByLabel('Password').fill(IDLE_PASSWORD!);
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
-
+    await signIn(page);
     await page.clock.fastForward('31:00');
     // oracle: url_matches
     await expect(page).toHaveURL(/\/login\?reason=expired$/);
     // oracle: storage_state
+    expect(await page.evaluate(() => localStorage.getItem('session_token'))).toBeFalsy();
+  });
+
+  // mr: reloading after the expiry leaves the user signed out
+  test('an expired session stays expired after a reload', { tag: ['@metamorphic'] }, async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-03-02T09:00:00Z') });
+    await signIn(page);
+    await page.clock.fastForward('31:00');
+    await expect(page).toHaveURL(/\/login\?reason=expired$/);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('session_token'))).toBeFalsy();
   });
 });
