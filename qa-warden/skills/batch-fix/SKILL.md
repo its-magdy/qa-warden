@@ -2,7 +2,7 @@
 description: Apply a single healer pattern fix across every failing test matching a path-or-substring filter.
 argument-hint: <path-or-filter (a dir or substring Playwright filters on, e.g. tests/checkout)>
 disable-model-invocation: true
-allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/../run/scripts/run.sh" *)
+allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/../run/scripts/run.sh" *), Bash(bash scripts/retire-delete.sh artifacts/.healer-needs-*)
 ---
 
 Apply a single healer pattern fix across every test matching `$ARGUMENTS`
@@ -66,8 +66,8 @@ Workflow:
    selector/wait patch — do NOT triage inline; the bounded healer sandbox/turn-budget is the point. **If the healer returns a
    sentinel instead of a patch** (`artifacts/.healer-needs-*` — the representative
    failure classified as stale-context / auth-stale / data-drift / contract-change),
-   close the loop per the sentinel→action table in `${CLAUDE_PLUGIN_ROOT}/reference/sentinel-actions.md` before
-   re-invoking — never leave the sentinel orphaned (`/qa-warden:doctor` check 4 flags it).
+   close the loop per `${CLAUDE_PLUGIN_ROOT}/reference/sentinel-actions.md` (perform the action, check it,
+   delete the sentinel) before re-invoking — never leave the sentinel orphaned (`/qa-warden:doctor` check 4 flags it).
    **If it files a product bug instead of a patch**, there is no pattern to apply: stop, report the
    bug, and leave the tests red. Only the user can have one parked (`/qa-warden:heal` says how).
 3. Propose the pattern (before/after snippet) to the user and get explicit confirmation

@@ -36,7 +36,29 @@ not need to read it to do your job.) Respect:
    has blocking open questions — run `/qa-warden:intake <feature>` and resolve red cards
    first." Do not guess intent.
 2. The `kind:` field in the basis selects the path below.
-3. (Read-only) existing `tests/**` and `specs/**` for de-dup and impact context.
+3. `mode=` from the caller: `new`, `add` or `replace` (see §"An existing checklist").
+4. (Read-only) existing `tests/**` and `specs/**` for de-dup and impact context.
+
+## An existing checklist (check BEFORE you enumerate)
+A `.cases.md` holds decisions a human made: the approval banner, row ids that specs refer to, `☑` `⏸`
+`⊘` and struck-through rows, imported cases. Test for the file first.
+- **It does not exist** → write it, whatever `mode=` says.
+- **It exists and the caller passed no `mode=`, or `mode=new`** → STOP without writing. Return: "`<path>` exists.
+  Ask the user: add new cases only (`mode=add`), or start over and discard its approvals (`mode=replace`)?"
+  You cannot ask the user yourself, and you never choose `replace` for them.
+- **`mode=add`** → `Read` the file, then only `Edit` it. Every existing row, id, marker and the banner
+  stay byte-identical. Leave out any candidate the file already has, including deferred, waived and
+  pruned ones: the human has answered those. Put the new rows, as `☐` without an id, under this heading, placed
+  before `Lens coverage:`, and never inside an existing rule group, because the banner may approve that whole group:
+  ```
+  Not approved yet (added <YYYY-MM-DD>, run /qa-warden:approve):
+    Rule: <blue-card rule text>
+      ☐ [Data/boundary] <case> → oracle: <key(s)> risk: <lvl> @regression
+  ```
+  Then update the `Lens coverage:` and `Critic:` lines. If an existing row no longer matches the
+  basis, do not touch it: name it in your reply with the rule that changed, and add the corrected case as a new
+  row ending in `(replaces <id>)`.
+- **`mode=replace`** → the user chose to discard the file. `Read` it, then `Write` the new one.
 
 ## Process — kind: feature (the broad path)
 
@@ -208,6 +230,7 @@ block, `Flow to specs:`, and the bug/enhancement variant blocks. Read it, copy t
 fill it in. Don't restate the format here — if the shape must change, change the template.
 
 ## Hard rules
+- Never write a `> HUMAN APPROVAL` line, not even with placeholders: the planner takes it as the human's yes. Only `/qa-warden:approve` or a person writes it.
 - Never write `tests/**` or `specs/<area>/<feature>.md` — checklist only.
 - Every lens appears in "Lens coverage" with ✓ or an explicit `0 — <reason>`.
 - Closed oracle vocabulary only on every candidate; out-of-vocab = mark `→ oracle: OUT-OF-VOCAB (<reason>) coverage: partial` — never drop (the cases template forbids dropping a real case; a dropped race/relational case is a silent coverage hole).

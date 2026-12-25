@@ -12,7 +12,7 @@ same plain-prose fallback as `/qa-warden:intake`); it does NOT delegate to a sub
 
 1. **Parse args.** `<area/feature>` (validate `<area>` against `naming.area_dirs` in
    `specs/_context/app.context.md` — mirror intake's F-18 rule: on a mismatch, list the
-   valid `area_dirs` and stop), optional `site=` (default `app`; must match a `sites[].id` in
+   valid `area_dirs`, say that a new area has to be added to that list first, and stop), optional `site=` (default `app`; must match a `sites[].id` in
    `app.context.md` — same rule as `/qa-warden:intake`), optional `source=` (name for provenance stamps, e.g.
    `testrail`), optional file path. No file given → ask the user to paste the export.
 2. **Recognize the export shape.** The big-3:

@@ -68,4 +68,8 @@ and whether it can be undone) and ask which to run, with `AskUserQuestion` if yo
 with `approved: <step>`. No answer, or nobody to ask (headless): do not run any, keep the list in the
 area file, and say in your summary what was not explored.
 
+**Handled a healer sentinel?** After a successful `mode=area` run, if `artifacts/.healer-needs-exploration`
+names this site and area, close it as `${CLAUDE_PLUGIN_ROOT}/reference/sentinel-actions.md` §"Closing a sentinel" says.
+Otherwise every later run and report keeps warning about it.
+
 Do not write `.spec.ts` — exploration only writes under `specs/_context/`.
