@@ -108,7 +108,7 @@ side run can't masquerade as the real result.
 
 **sentinel** — a small marker file (`artifacts/.healer-needs-*`) the healer drops when it
 needs the orchestrator to do something (re-explore a stale area, re-seed auth) before it can
-continue. The loop closes when the orchestrator acts on it.
+continue. The loop closes when the orchestrator acts on it, checks the result and deletes the file.
 
 **SFDIPOT** ("San Francisco Depot") — the seven test-design lenses from James Bach's
 Heuristic Test Strategy Model. `/qa-warden:ideate` rotates through these seven **plus
