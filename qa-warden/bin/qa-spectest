@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# qa-spectest — regression tests for skills/gen/scripts/spec-ready.sh, the stop in front of
+# /qa-warden:gen, and for doctor's suggestion about older specs. Run from the toolkit repo:
+#
+#     qa-warden/bin/qa-spectest
+#
+# NOT shipped to consumers. The script is the only deterministic part of "gen stops until a person
+# has confirmed what correct means": a list it misreads as confirmed compiles today's bug into a
+# green test, and an older spec it misreads as unconfirmed stops a project that worked yesterday.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+SR="$here/skills/gen/scripts/spec-ready.sh"
+D=$(mktemp -d "${TMPDIR:-/tmp}/qa-spectest-XXXXXX") || exit 2
+trap 'rm -rf "$D"' EXIT
+cd "$D" || exit 2
+mkdir -p specs/a
+
+pass=0; bad=0
+ok()  { pass=$((pass+1)); printf '  ok    %s\n' "$1"; }
+nok() { bad=$((bad+1)); printf '  FAIL  %s\n' "$1"; }
+eq()  { if [ "$2" = "$3" ]; then ok "$1"; else nok "$1 — expected '$2', got '$3'"; fi; }
+has() { case "$3" in (*"$2"*) ok "$1" ;; (*) nok "$1 — '$2' not in: $3" ;; esac; }
+hasnt() { case "$3" in (*"$2"*) nok "$1 — '$2' is in: $3" ;; (*) ok "$1" ;; esac; }
+
+# t <label> <state> <exit code of check> — the spec comes on stdin
+t() {
+  local st rc
+  cat > specs/a/f.md
+  st=$(bash "$SR" state specs/a/f.md)
+  bash "$SR" check specs/a/f.md > out.txt; rc=$?
+  eq "$1" "$2/$3" "$st/$rc"
+}
+
+echo "== spec-ready.sh: which specs may be compiled =="
+bash "$SR" check specs/a/none.md > out.txt; eq "a missing spec exits 2" 2 "$?"
+has "  and names the command that drafts it" "/qa-warden:new-spec a/none" "$(cat out.txt)"
+
+t "an older spec, no list and no marks, is compiled" none 0 <<'E'
+# Login
+
+Preconditions:
+- a user exists
+- [x] seeded
+
+```yaml
+name: login
+oracle:
+  text_visible: "hi"
+```
+E
+
+t "every line human is compiled" confirmed 0 <<'E'
+# Total
+
+## This test fails if…
+
+1. [human] the total is not the sum of the amounts listed
+2. [human] the new expense
+   is not in the list
+
+## Background
+
+- a bullet that is not part of the list
+
+## Machine detail
+
+```yaml
+steps:
+  - "[observed] inside the yaml is not a list line"
+```
+E
+
+t "one observed line stops" unconfirmed 3 <<'E'
+## This test fails if…
+
+1. [human] the total is not the sum of the amounts listed
+2. [observed] the heading is not
+   "Expenses"
+3. [observed] saving does not show "Saved"
+E
+out=$(cat out.txt)
+has "  and is printed whole, with its number" '2. the heading is not "Expenses"' "$out"
+has "  and so is the next one" '3. saving does not show "Saved"' "$out"
+hasnt "  but not the confirmed one" "sum of the amounts" "$out"
+has "  with the reply that confirms" 'confirm all' "$out"
+
+t "a line without a mark stops" unconfirmed 3 <<'E'
+## This test fails if:
+- [human] a
+- b
+E
+has "  and says the mark is missing" "2. b   (no [human] or [observed] mark)" "$(cat out.txt)"
+
+t "a heading without lines stops" unreadable 3 <<'E'
+## This test fails if…
+
+The total is wrong.
+
+## Background
+- x
+E
+t "a list behind an unclosed fence stops" unreadable 3 <<'E'
+```yaml
+name: x
+## This test fails if…
+1. [observed] a
+E
+t "a sub-heading does not hide the lines below it" unconfirmed 3 <<'E'
+## This test fails if…
+1. [human] a
+### Deleting
+2. [observed] b
+E
+t "a marked line outside the list still counts" unconfirmed 3 <<'E'
+## This test fails if…
+1. [human] a
+
+## Background
+- [observed] b
+E
+t "marks without the heading still count" unconfirmed 3 <<'E'
+# X
+1. [observed] a
+E
+t "an observed value inside a human line stops" unconfirmed 3 <<'E'
+## This test fails if…
+1. [human] the total is wrong
+[observed] or is not $41
+E
+t "bold marks, bold heading, other bullets and case are read" confirmed 0 <<'E'
+**This test fails if...**
+* **[Human]** a
+2) `[human]` b
+E
+t "an unknown mark is not a confirmation" unconfirmed 3 <<'E'
+## This test fails if…
+1. [human?] a
+E
+t "CRLF line ends" confirmed 0 < <(printf '# X\r\n\r\n## This test fails if…\r\n\r\n1. [human] a\r\n\r\n## Background\r\n')
+bash "$SR" nope specs/a/f.md >/dev/null 2>&1; eq "an unknown mode exits 2" 2 "$?"
+
+echo "== doctor: older specs get a suggestion, never a warning =="
+P="$D/proj"; mkdir -p "$P"
+"$here/bin/qa-scaffold" "$P" --no-install >/dev/null 2>&1 || nok "qa-scaffold ran"
+mkdir -p "$P/specs/a"
+printf '# Old\n\n```yaml\nname: old\ntags: [regression]\n```\n' > "$P/specs/a/old.md"
+printf '# New\n\n## This test fails if…\n\n1. [observed] x\n\n```yaml\nname: new\ntags: [regression]\n```\n' > "$P/specs/a/new.md"
+line=$(cd "$P" && bash "$here/skills/doctor/scripts/doctor.sh" 2>&1 | grep 'This test fails if')
+has "the older spec is named" "specs/a/old.md" "$line"
+hasnt "a spec that has the list is not" "specs/a/new.md" "$line"
+has "as information" "ℹ️" "$line"
+rm "$P/specs/a/old.md"
+line=$(cd "$P" && bash "$here/skills/doctor/scripts/doctor.sh" 2>&1 | grep 'This test fails if')
+eq "nothing to say when every spec has it" "" "$line"
+
+echo
+echo "qa-spectest: $pass passed, $bad failed"
+[ "$bad" -eq 0 ]

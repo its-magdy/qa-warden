@@ -37,6 +37,8 @@ jobs:
       - name: qa-hooktest
         # /bin/bash on purpose: on macOS that is 3.2, the shell the hooks meet on a stock Mac.
         run: /bin/bash qa-warden/bin/qa-hooktest
+      - name: qa-spectest
+        run: /bin/bash qa-warden/bin/qa-spectest
       - name: awk version (Linux only)
         # qa-scaffoldtest runs doctor's awk programs on real input, so a red run should say which
         # awk it was. The ubuntu-24.04 runner's default awk is gawk (the Docker image's is mawk).
@@ -61,6 +63,7 @@ jobs:
           export QA_EXPECT_AWK=mawk
           /bin/bash qa-warden/bin/qa-scaffoldtest
           /bin/bash qa-warden/bin/qa-hooktest
+          /bin/bash qa-warden/bin/qa-spectest
       - name: Shell scripts parse
         run: |
           rc=0
