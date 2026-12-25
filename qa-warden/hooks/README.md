@@ -194,11 +194,12 @@ What it does **not** see: a locator that now always matches (a note at most), th
 a skip that was already there, a helper that returns the expected value on one path only (a note), through
 arithmetic, `? :` or `.then()`, an assertion helper whose name starts with none of the words above, a `let`
 that is assigned later, a replaced `expect` import, a new network stub, `testIgnore` or `grepInvert` in the
-Playwright config, and whether an oracle value is asserted on the right element. It reads names, not scopes.
+Playwright config, a condition around a helper's own call of another helper, and whether an oracle value is asserted on the right element. It reads names, not scopes.
 
 Where it warns for nothing: a test that gets a new title and a new locator in one edit counts as deleted;
 the same URL pattern written another way counts as rewritten; an oracle value the test used to spell out
-and now computes counts as lost. The reviewer stays the judge.
+and now computes counts as lost; an assertion moved into `beforeEach`, and tests split or merged, count as
+removed. The reviewer stays the judge.
 
 ## Testing a change here
 

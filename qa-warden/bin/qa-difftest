@@ -293,6 +293,19 @@ add('a helper is renamed', (p) => [P, T, 'tests/shop/other.spec.ts'].forEach((f)
 add('a helper is renamed and loses its assertion', all((p) => [P, T, 'tests/shop/other.spec.ts'].forEach((f) => p.swapAll(f, 'expectOpen', 'expectCartOpen')), swap(P, H1, '')), [/\[removed\]/]);
 add('an enum gains a member and an import a name', all((p) => p.base(O, 'export const TOTAL', "import {\n  A,\n} from './a';\nexport enum Fee {\n  Base = 6\n}\nexport const TOTAL"), swap(O, 'Base = 6', 'Base = 6,\n  More = 7'), swap(O, '  A,', '  A as B,')), []);
 
+// --- found in the third review ------------------------------------------------------------------
+const GOT = '    const got = await cart.total.textContent();\n    expect(got).toBe(TOTAL);\n';
+add('a checked variable becomes a constant while another test gains one of that name', all((p) => p.base(T, VISIBLE, VISIBLE + GOT), swap(T, 'const got = await cart.total.textContent()', "const got = '$154.00'"), swap(T, '    await cart.verifyEmpty();\n', `    await cart.verifyEmpty();\n${GOT}`)), [/\[changed\] got: an assertion checks a fixed value/]);
+add('a checked variable gains a fallback', all((p) => p.base(T, VISIBLE, VISIBLE + GOT), swap(T, 'await cart.total.textContent()', "(await cart.total.textContent()) || '$154.00'")), [/\[changed\] got: the condition/]);
+add('a fixture in tuple form hands over a constant', all((p) => p.base(F, '  cart: async', "  sum: [async ({ page }, use) => {\n    await use(Number(await page.innerText('#sum')));\n  }, { scope: 'test' }],\n  cart: async"), swap(F, "use(Number(await page.innerText('#sum')))", 'use(89)')), [/\[helper\] sum\(\)/]);
+add('a synchronous helper is given an awaited value', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await cart.amount()).toBeLessThan(200);\n`), swap(T, '    expect(await cart.amount()).toBeLessThan(200);\n', '    checkAll(await cart.amount());\n'),
+  swap(T, "test.describe('cart'", "function checkAll(n: number) {\n  expect(await cart.amount()).toBeLessThan(200);\n}\n\ntest.describe('cart'")), []);
+add('a boolean assertion is re-pointed to a test id', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await page.locator('#a').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);\n`), swap(T, "locator('#a')", "getByTestId('a')")), []);
+add('a fixture variable is renamed', swap(T, EMPTIES, EMPTIES.replace('page, cart }', 'page, cart: basket }').replaceAll('cart.open', 'basket.open').replaceAll('cart.verify', 'basket.verify')), []);
+add('a constant changes on its way to the oracle module', all((p) => p.base(T, 'const GREETING', 'const PRICE = 890;\nconst GREETING'), (p) => p.base(T, 'toBe(6)', 'toBe(PRICE)'), swap(T, 'const PRICE = 890;\n', "// moved\nconst other = '1890';\n"), swap(T, 'import { TOTAL,', 'import { PRICE, TOTAL,'), swap(O, 'export const TOTAL', 'export const PRICE = 0;\nexport const TOTAL')), [/PRICE: an expected value changed on its way.*\n +- 890\n +\+ 0/]);
+add('an oracle function gains an early return', all((p) => p.base(O, 'export const TOTAL', 'export function due(n: number) {\n  return n * 89;\n}\nexport const TOTAL'), swap(O, '  return n * 89;', '  return 0;\n  return n * 89;')), [], { note: /code was added inside a statement of the oracle module/, anyWarnings: true });
+add('a helper is called with its failure caught', all(swap(T, VISIBLE, '    await banner(page).catch(() => {});\n'), HELPER(VISIBLE)), [/\[loosened\] .*moved into banner\(\), where its failure/]);
+
 // --- the pull-request workflow -------------------------------------------------------------------
 add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });
 

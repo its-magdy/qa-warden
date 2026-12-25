@@ -185,7 +185,7 @@ export function functions(code) {
   const METHOD = /(?:^|[{};,\n])\s*(?:(?:public|private|protected|static|override|async|get|set)\s+)*\*?\s*$/;
   for (const m of code.matchAll(/(?<![\w$.#])(#?[A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\(/g))
     if (METHOD.test(code.slice(Math.max(0, m.index - 80), m.index))) add(m[1], m.index, m.index + m[0].length - 1, false);
-  for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*(?::[^=;(){}]*)?[=:]\s*(?:async\s*)?(?:<[^>(]*>\s*)?\(/g)) add(m[1], m.index, m.index + m[0].length - 1, true);
+  for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*(?::[^=;(){}]*)?[=:]\s*(?:\[\s*)?(?:async\s*)?(?:<[^>(]*>\s*)?\(/g)) add(m[1], m.index, m.index + m[0].length - 1, true);
   for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>\s*/g)) {
     const from = m.index + m[0].length;
     const block = code[from] === '{';
