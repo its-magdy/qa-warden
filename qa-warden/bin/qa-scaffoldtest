@@ -116,6 +116,11 @@
 #                      lockfile unchanged by npm install; QA_NON_PROD_HOSTS in both guards; coverage and
 #                      impact with an unreadable manifest or a jq that cannot run; doctor's prerelease
 #                      and lock checks on values that only look like one
+#  21. faults that    each case fails on a fault once injected on purpose that this suite let through
+#      went unnoticed  (#46): init and --resync going on after a failed backup, copy, ignore rule, install or browser;
+#                      coverage's route spellings and approved-case count; impact's matching, both ways;
+#                      doctor's manifest staleness and Playwright version skew. The real install is
+#                      bin/qa-installtest
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEMPLATES="$here/templates"
 SCAFFOLD="$here/bin/qa-scaffold"
@@ -1577,6 +1582,7 @@ echo "  -- mode=smoke (the config sink writes artifacts/last-run.json)"
 runsh 0 "$FX/green.json" "artifacts/last-run.json" mode=smoke
 check_eq "green: exit 0" "0" "$RRC"
 out_has  "green: echoes the check-last-run line" "last-run: fresh total=3"
+check    "green: only the @smoke tests were asked for" grep -qx -- 'playwright test --grep @smoke' "$STUB/args"
 runsh 1 "$FX/green.json" "artifacts/last-run.json" mode=smoke
 check_eq "unexpected=0 + exit 1: exit 2" "2" "$RRC"
 out_has  "unexpected=0 + exit 1: incomplete, names --max-failures" "timeout / --max-failures / worker crash"
@@ -1649,6 +1655,12 @@ echo "  -- mode=repeat"
 runsh 1 "$FX/red.json" "" mode=repeat auth/login 3
 check_eq "red: exit 0 (a flaky result is a result)" "0" "$RRC"
 out_has  "red: prints the aggregate" '"failed": 2'
+# With a retry, a test that fails and then passes is reported as flaky, and as 100% stable here.
+check    "repeats serially, with retries off whatever the config says" grep -qx -- \
+  'playwright test tests/auth/login.spec.ts --repeat-each=3 --workers=1 --retries=0 --reporter=json' "$STUB/args"
+rm -f "$STUB/args"
+runsh 0 "$FX/green.json" "" mode=repeat auth/login 0
+check_eq "N=0: exit 2, Playwright never ran" "2 no" "$RRC $([ -e "$STUB/args" ] && echo yes || echo no)"
 runsh 1 "$FX/green.json" "" mode=repeat auth/login 3
 check_eq "unexpected=0 + exit 1: exit 2 (never 100% stable)" "2" "$RRC"
 out_has  "unexpected=0 + exit 1: incomplete" "the run did NOT complete cleanly"
@@ -3893,7 +3905,7 @@ test('one', async ({ page }) => {
   await page.locator(`text=${name.replace(/"/g, '\\"').replace(/'/g, "\\'")}`).click();
   if (ok) /`/.test(name);
 });
-test('two', { lock: 'paired' }, async () => {});
+test('two', { lock: ['paired', 'two sites'] }, async () => {});
 both('m', { lock: 'merged' }, async () => {});
 test('s', { ...base }, async () => {});
 adminTest('a', { lock: 'admin' }, async () => {});
@@ -3903,7 +3915,7 @@ for (const id of ['1', '2']) test(`edits ${id}`, { lock: [`room-${id}`, `user-${
 TS
 cat > "$D/tests/shop/pair.spec.ts" <<'TS'
 import { test } from '../../fixtures/test';
-test.describe('pair', { lock: ["paired", 'alone'] }, () => {});
+test.describe('pair', { lock: ["paired", 'alone', 'two sites'] }, () => {});
 TS
 run_doctor "$D"
 check_eq "only the real singletons are reported, each with its file" \
@@ -3917,6 +3929,176 @@ rm "$D/tests/shop/pair.spec.ts" "$D/tests/shop/my flow.spec.ts"
 run_doctor "$D"
 dr_lacks "  and with test data only, it is not" "shards the run"
 dr_lacks "  nor is any lock" "❌ lock"
+
+echo "== 21. faults this suite once let through (#46)"
+echo "  -- --resync: a file that cannot be backed up or replaced"
+new_dir; FAULT=$DIR
+# cp fails when its destination matches $CP_FAIL, as on a full disk (a read-only directory stops no root).
+cat > "$FAULT/cp" <<EOF
+#!/bin/sh
+for dst in "\$@"; do :; done
+case "\$dst" in \$CP_FAIL) echo "cp: \$dst: No space left on device" >&2; exit 1 ;; esac
+exec "$(command -v cp)" "\$@"
+EOF
+# npm and npx log their call and fail when it matches $TOOL_FAIL.
+cat > "$FAULT/npm" <<'EOF'
+#!/bin/sh
+call="$(basename "$0") $*"
+echo "$call" >> "$(dirname "$0")/calls"
+case "$call" in $TOOL_FAIL) echo "stub: $call failed" >&2; exit 1 ;; esac
+case "$call" in *--version) echo 0.0.0-stub ;; esac
+exit 0
+EOF
+cp "$FAULT/npm" "$FAULT/npx"; chmod +x "$FAULT/cp" "$FAULT/npm" "$FAULT/npx"
+# faulty <cp pattern> <tool pattern> <dir> [args...] — qa-scaffold with those failing; $CALLS is what ran.
+faulty() {
+  rm -f "$FAULT/calls"
+  OUT=$(PATH="$FAULT:$PATH" CP_FAIL=$1 TOOL_FAIL=$2 "$BASH" "$SCAFFOLD" "${@:3}" 2>&1); RC=$?
+  CALLS=$(cat "$FAULT/calls" 2>/dev/null)
+}
+done_lines() { grep -cE '^\[qa-scaffold\] (done\.|resync done)' <<<"$OUT"; }
+new_dir; D=$DIR
+stamp "$D"
+printf '// my edit\n' >> "$D/playwright.config.ts"; printf '// my edit\n' >> "$D/tsconfig.json"
+sum=$(cksum < "$D/playwright.config.ts")
+faulty '*/playwright.config.ts.qa-bak' '' "$D" --resync
+check_eq "a failed backup: the edited file is not overwritten" "$sum" "$(cksum < "$D/playwright.config.ts")"
+check    "  and no half-written backup is left" test ! -e "$D/playwright.config.ts.qa-bak"
+check    "  the next file is still restored" cmp -s "$TEMPLATES/tsconfig.json" "$D/tsconfig.json"
+check    "  the file is named" grep -qxF -e '  - playwright.config.ts(backup-failed,left-untouched)' <<<"$OUT"
+check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
+faulty '*/playwright.config.ts' '' "$D" --resync
+check    "a failed copy: the file is named" grep -qxF -e '  - playwright.config.ts' <<<"$OUT"
+check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
+# git does not read a symlinked .gitignore, so the rules cannot be added.
+mv "$D/.gitignore" "$D/ignore.saved"; ln -s ignore.saved "$D/.gitignore"
+faulty '' '' "$D" --resync
+check    "ignore rules that cannot be written: named" grep -qxF -e '  - .gitignore(ignore-rules-not-added)' <<<"$OUT"
+check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
+rm "$D/.gitignore"; mv "$D/ignore.saved" "$D/.gitignore"; printf '// my edit\n' >> "$D/playwright.config.ts"
+faulty '' '' "$D" --resync
+check_eq "control: with cp working again it finishes and installs" "0 'npm install' 1" "$RC '$CALLS' $(done_lines)"
+
+echo "  -- init and --resync: an install step that fails ends the run"
+printf '// my edit\n' >> "$D/tsconfig.json"
+faulty '' 'npm install' "$D" --resync
+check_eq "--resync, npm install fails: exit 1, no done line" "1 'npm install' 0" "$RC '$CALLS' $(done_lines)"
+while IFS='|' read -r label fail want; do
+  faulty '' "$fail" "$D"
+  check_eq "init, $label" "$want" "$RC $(done_lines) $(tail -1 <<<"$CALLS")"
+done <<'EOF'
+npm install fails: exit 1, no done line, nothing after it|npm install|1 0 npm install
+the browser download fails: the same|npx playwright install*|1 0 npx playwright install --with-deps chromium
+playwright-cli does not resolve: the same|npx playwright-cli --version|1 0 npx playwright-cli --version
+no browser launches: the same|npx playwright-cli open*|1 0 npx playwright-cli close
+the browser cannot be read: the same|npx playwright-cli snapshot|1 0 npx playwright-cli close
+control, nothing fails: exit 0 and the done line||0 1 npx playwright-cli close
+EOF
+new_dir; : > "$DIR/.env"; : > "$DIR/ignore"; ln -s ignore "$DIR/.gitignore"  # an .env, so its own guard does not stop init first
+faulty '' '' "$DIR"
+check_eq "init, the ignore rules cannot be written: exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
+new_dir
+faulty '*/scripts/prod-guard.ts' '' "$DIR"
+check    "init, a template cannot be copied: the file is named" grep -qxF -e '  - scripts/prod-guard.ts' <<<"$OUT"
+check_eq "  exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
+
+echo "  -- coverage: one route in three spellings, and the approved cases"
+new_dir; D=$DIR
+stamp "$D"
+mkdir -p "$D/artifacts/route-manifests/shop" "$D/specs/shop" "$D/specs/_context/app/shop"
+printf -- '- path: "%s"\n' /rooms/:id '/orders/{orderId}/items/[item]' /never/:id /cart > "$D/specs/_context/app/shop.md"
+printf '{"routes":["/rooms/{id}","/orders/:order/items/:item","/cart","/extra/[x]"],"area":"shop","spec":"specs/shop/cart.md"}\n' \
+  > "$D/artifacts/route-manifests/shop/cart.json"
+# 2 approved rows of 6, one approved and then pruned, and a legend that holds a ☑ of its own.
+cat > "$D/specs/_context/app/shop/cart.cases.md" <<'EOF'
+# cases: shop/cart
+☐ = pending approval · ☑ = approved · ~~strike~~ = pruned.
+  ☑ [Function/happy]   adds an item     → oracle: text_visible   risk: high  @smoke
+  ☑ [Data/boundary]    quantity ~~-1~~ 0 → oracle: error_shown    risk: med   @regression
+  ☐ [Data/invalid]     quantity of -1   → oracle: error_shown    risk: med   @regression
+  ⏸ [Time/concurrency] two tabs         → oracle: count_equals   risk: low   @regression
+  ~~☐ [Platform/print] prints the cart  → oracle: text_visible   risk: low   @regression~~
+  ~~☑ [Data/format]    a name of ~99    → oracle: text_visible   risk: low   @regression~~
+EOF
+sed -n '/☐ /p; /# cases/s/cart/pay/p' "$D/specs/_context/app/shop/cart.cases.md" > "$D/specs/_context/app/shop/pay.cases.md"
+printf 'scenarios:\n  - name: adds\n  - name: zero\n  - name: extra\n' > "$D/specs/shop/cart.md"
+CV_OUT=$(cd "$D" && "$BASH" "$COVERAGE" "" 2>&1)
+check_eq "a route tested under another spelling of its parameter is not a gap" "/never/:param " "$(untested)"
+check_eq "  nor undeclared" "/extra/:param" \
+  "$(sed -n '/^-- touched by tests/,/^==/s/^  ⚠ //p' <<<"$CV_OUT")"
+check "only the ☑ rows count as approved, not the pending, deferred, pruned or legend lines" \
+  grep -qxF "shop/cart${TAB}approved_cases≈2 (of 6 ideated)${TAB}spec_scenarios≈3" <<<"$CV_OUT"
+check "a file whose only ☑ is in its legend counts every case and says so" \
+  grep -qxF "shop/pay${TAB}all-ideated(no ☑)_cases≈2 (of 2 ideated)${TAB}spec=NO (uncovered)" <<<"$CV_OUT"
+
+echo "  -- impact: what matches, and what must not"
+new_dir; D=$DIR
+stamp "$D"
+mkdir -p "$D/artifacts/route-manifests/shop" "$D/artifacts/route-manifests/admin"
+printf '{"spec":"specs/shop/room.md","area":"shop","routes":["/rooms/{id}","/v1.0/rooms","/beds/[bed]","/desks/:desk"],"fields":["email","name"],"factories":["user"]}\n' \
+  > "$D/artifacts/route-manifests/shop/room.json"
+printf '{"spec":"specs/admin/log.md","area":"admin","routes":["/rooms/42/log","/v1x0/rooms"],"fields":["phone"],"factories":["order"],"operations":["AddRoom"]}\n' \
+  > "$D/artifacts/route-manifests/admin/log.json"
+while read -r query want; do
+  IM_OUT=$(cd "$D" && "$BASH" "$IMPACT" "$query" 2>&1)
+  hits=$(sed -n '/^### MATCHES/,/^### BLIND/p' <<<"$IM_OUT" | cut -sf2 | tr '\n' ' ')
+  check_eq "$query → $want" "$want" "$(trim hits; echo "${hits:-none}")"
+done <<'EOF'
+field=email specs/shop/room.md
+field=phone specs/admin/log.md
+field=mail none
+factory=user specs/shop/room.md
+operation=AddRoom specs/admin/log.md
+area=admin specs/admin/log.md
+route=/rooms/:id specs/shop/room.md
+route=/rooms/[room] specs/shop/room.md
+route=/rooms/42 specs/shop/room.md
+route=/rooms/:id/log specs/admin/log.md
+route=/beds/7 specs/shop/room.md
+route=/desks/7 specs/shop/room.md
+route=/rooms none
+route=/v1.0/rooms specs/shop/room.md
+EOF
+
+echo "  -- doctor: a manifest older than its spec, and pins that are out of step or a prerelease"
+new_dir; D=$DIR
+stamp "$D"
+mkdir -p "$D/artifacts/route-manifests/shop" "$D/specs/shop"
+for f in old new; do
+  printf 'name: %s\n' "$f" > "$D/specs/shop/$f.md"
+  printf '{"spec":"specs/shop/%s.md","area":"shop","routes":[]}\n' "$f" > "$D/artifacts/route-manifests/shop/$f.json"
+done
+touch -t 202601010000 "$D/specs/shop/new.md" "$D/artifacts/route-manifests/shop/old.json"
+touch -t 202601020000 "$D/specs/shop/old.md" "$D/artifacts/route-manifests/shop/new.json"
+run_doctor "$D"
+check_eq "only the manifest older than its spec is stale" "specs/shop/old.md" \
+  "$(sed -n 's/^⚠️  stale manifest: \([^ ]*\) is newer than .*/\1/p' <<<"$DR_OUT")"
+dr_has "  and the shipped pins are in step" "playwright lockstep: 3/3 package.json sites present and in step at $pw ✅"
+check_eq "  with nothing blocking" "0" "$DR_RC"
+new_dir; SHIPPED=$DIR
+cp "$D/package.json" "$D/.mcp.explore.json" "$SHIPPED/"
+while IFS='|' read -r label file filter want; do
+  cp "$SHIPPED/package.json" "$SHIPPED/.mcp.explore.json" "$D/"
+  jq_edit "$D/$file" "$filter"
+  run_doctor "$D"
+  dr_has "$label" "$want"
+  check_eq "  which is blocking" "1" "$DR_RC"
+done <<EOF
+a runner on another version than its core|package.json|.devDependencies["@playwright/test"] = "1.62.1"|@playwright/test 1.62.1 != overrides.playwright $pw
+playwright and playwright-core on two versions|package.json|.overrides["playwright-core"] = "1.62.1"|overrides.playwright $pw != overrides.playwright-core 1.62.1
+a range on the runner|package.json|.devDependencies["@playwright/test"] = "^$pw"|must be EXACT
+the exploration browser on another version|.mcp.explore.json|.mcpServers.playwright.args[1] = "playwright@1.62.1"|package.json overrides pin $pw but .mcp.explore.json launches 1.62.1
+the exploration browser on no version|.mcp.explore.json|.mcpServers.playwright.args[1] = "playwright"|launches an UNPINNED
+a prerelease pin|package.json|.devDependencies.pre = "1.0.0-rc.1"|'pre', '1.0.0-rc.1'
+a prerelease override|package.json|.overrides.pre = "1.0.0-rc.1"|'overrides.pre', '1.0.0-rc.1'
+EOF
+cp "$SHIPPED/package.json" "$SHIPPED/.mcp.explore.json" "$D/"; mkdir -p "$D/tests/shop"
+printf "test('a @smoke', { lock: 'room' }, async () => {});\n" > "$D/tests/shop/old.spec.ts"
+run_doctor "$D"
+check_eq "a lock only one test holds is blocking" "1 1" "$DR_RC $(grep -c "❌ lock 'room'" <<<"$DR_OUT")"
+printf "test('b', { lock: 'room' }, async () => {});\n" >> "$D/tests/shop/old.spec.ts"
+run_doctor "$D"
+check_eq "  and with a second holder it is not" "0 0" "$DR_RC $(grep -c "❌ lock 'room'" <<<"$DR_OUT")"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi
