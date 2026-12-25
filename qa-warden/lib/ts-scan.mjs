@@ -112,7 +112,19 @@ export function strings(source, code, from, to) {
 // Good enough for page objects, fixtures and test helpers; what is not recognised is left out.
 
 const NOT_A_NAME = /^(if|for|while|switch|catch|function|return|await|new|typeof|super|constructor|else|do|in|of|void|yield|delete)$/;
-const lineOf = (code, i) => code.slice(0, i).split('\n').length;
+/** A function from an offset to its line number, without counting from the top every time. */
+function lineIndex(code) {
+  const ends = [...code.matchAll(/\n/g)].map((m) => m.index);
+  return (i) => {
+    let [lo, hi] = [0, ends.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ends[mid] < i) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1;
+  };
+}
 const skip = (code, i) => {
   while (/\s/.test(code[i] ?? '')) i++;
   return i;
@@ -157,6 +169,7 @@ export function expressionEnd(code, i) {
 /** Every named function, method and arrow in masked code: { name, params, body: [from, to), line, endLine }. */
 export function functions(code) {
   const found = [];
+  const lineOf = lineIndex(code);
   const add = (name, at, open, arrow) => {
     if (NOT_A_NAME.test(name)) return;
     const close = closing(code, open);
@@ -165,7 +178,7 @@ export function functions(code) {
     const block = code[from] === '{';
     const to = block ? closing(code, from) + 1 : expressionEnd(code, from);
     const params = items(code, open).flatMap(([a, b]) => [...code.slice(a, b).replace(/=.*$/s, '').matchAll(/[A-Za-z_$][\w$]*/g)].map(([w]) => w));
-    found.push({ name, params, body: [from, to], block, line: lineOf(code, at), endLine: lineOf(code, to) });
+    found.push({ name, params, body: [from, to], block, line: lineOf(at), endLine: lineOf(to) });
   };
   for (const m of code.matchAll(/\bfunction\s*\*?\s+([A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\(/g)) add(m[1], m.index, m.index + m[0].length - 1, false);
   // A method: only a modifier may stand between its name and the line start, `{`, `}`, `;` or `,`.
@@ -177,7 +190,7 @@ export function functions(code) {
     const from = m.index + m[0].length;
     const block = code[from] === '{';
     const to = block ? closing(code, from) + 1 : expressionEnd(code, from);
-    found.push({ name: m[1], params: [m[2]], body: [from, to], block, line: lineOf(code, m.index), endLine: lineOf(code, to) });
+    found.push({ name: m[1], params: [m[2]], body: [from, to], block, line: lineOf(m.index), endLine: lineOf(to) });
   }
   const seen = new Set();
   return found.filter((f) => !seen.has(f.body[0]) && seen.add(f.body[0])).sort((a, b) => a.body[0] - b.body[0]);
@@ -204,11 +217,13 @@ export function returned(code, fn) {
 /** Every variable, class field and enum-like constant given a value: { name, value, end, constant, top, line }. */
 export function variables(code, from = 0) {
   const found = [];
+  const lineOf = lineIndex(code);
+  const depth = new Int32Array(code.length + 1);
+  for (let i = 0; i < code.length; i++) depth[i + 1] = depth[i] + ('{('.includes(code[i]) ? 1 : ')}'.includes(code[i]) ? -1 : 0);
   const add = (m, name, constant) => {
     const value = m.index + m[0].length;
-    const before = code.slice(0, m.index);
-    const top = (before.match(/[{(]/g)?.length ?? 0) === (before.match(/[})]/g)?.length ?? 0);
-    found.push({ name, value, end: expressionEnd(code, value), constant, top, line: lineOf(code, m.index) });
+    const top = depth[m.index] === 0;
+    found.push({ name, start: m.index, value, end: expressionEnd(code, value), constant, top, line: lineOf(m.index) });
   };
   for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
   for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true);

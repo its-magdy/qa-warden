@@ -8,7 +8,7 @@
 
 /** The rows of the oracle-keys.txt manifest; lib/manifest.sh, manifest_rows, is the shell twin. */
 export function oracleKeys(manifest) {
-  return manifest.split('\n').map((l) => l.replace(/#.*$/, '').trim()).filter(Boolean);
+  return manifest.split('\n').map((l) => l.replace(/#.*$/, '').trim()).filter((k) => /^[a-z][a-z0-9_]*$/.test(k));
 }
 
 /** <yaml> with comments and the inside of quoted strings blanked; every offset stays the same. */

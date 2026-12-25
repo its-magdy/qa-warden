@@ -230,6 +230,40 @@ add('an oracle export is added', swap(O, 'export const TOTAL', "export const MOR
 add('steps are wrapped in test.step', swap(T, VISIBLE, `    await test.step('banner', async () => {\n${VISIBLE}    });\n`), []);
 add('a file outside the test code changes', (p) => p.write('src/app.ts', "expect('x')\n"), []);
 
+// --- found in review ------------------------------------------------------------------------------
+for (const to of ['tests/shop/cart.spec.ts.bak', 'tests/shop/cart.ts', 'fixtures/cart.spec.ts', 'tests/shop/_cart.spec.ts', 'tests/_old/cart.spec.ts'])
+  add(`a spec is renamed to ${to}, which nothing runs`, (p) => p.move(T, to), [/\[deleted test\] 'cart' > 'shows the total'/, /\[deleted test\] 'cart' > 'empties'/]);
+add('a deleted test is not paired with an unrelated new one', all((p) => p.base('tests/shop/other.spec.ts', "test('other'", "test('total shown', async ({ page }) => {\n  await expect(page.locator('#total')).toBeVisible();\n});\ntest('other'"),
+  swap('tests/shop/other.spec.ts', "'total shown'", "'footer has a logo'"), swap('tests/shop/other.spec.ts', '#total', '#logo')), [/\[deleted test\] 'total shown'/]);
+const HELPER = (body) => swap(T, "test.describe('cart'", `async function banner(page) {\n${body}}\n\ntest.describe('cart'`);
+const TWO = '    await expect(page.getByText("tax")).toBeVisible();\n';
+add('one helper assertion does not stand for two', all((p) => p.base(T, VISIBLE, VISIBLE + TWO), swap(T, VISIBLE + TWO, '    await banner(page);\n'), HELPER(VISIBLE)), [/\[removed\].*\n +- .*"tax"/]);
+add('an assertion moves into a helper that swallows it', all(swap(T, VISIBLE, '    await banner(page);\n'), HELPER(`  try {\n${VISIBLE}  } catch {}\n`)), [/\[loosened\] .*moved into banner\(\), where its failure/]);
+add('an assertion moves into a helper nothing awaits', all(swap(T, VISIBLE, '    banner(page);\n'), HELPER(VISIBLE)), [/\[removed\]/]);
+add('the branch empties the oracle key list', all((p) => (p.write('scripts/oracle-keys.txt', 'text_visible\n'), p.commit()), (p) => p.write('scripts/oracle-keys.txt', ''), swap(S, 'Your cart has 2 items', 'Your basket has 2 items')), [/\[spec oracle\]/]);
+add('the oracle key list becomes a link or a pattern', all((p) => p.link('/etc/hosts', 'oracle-link'), (p) => p.write('scripts/oracle-keys.txt', 'a(\r::error::x\r\n'), swap(S, 'Your cart has 2 items', 'Your basket has 2 items')), [/\[spec oracle\]/]);
+add('a template with many holes does not hang', swap(T, "getByText('Your cart has 2 items')", 'getByText(`${1}${2}${3}${4}${5}${6}${7}${8}${9}zqxj`)'), [/\[spec oracle\]/]);
+add('a folder without a QA project is refused', () => {}, [], { from: 'empty', status: 2, check: (r) => /QA project root/.test(r.stderr) });
+add('an .only is added', swap(T, "test('empties'", "test.only('empties'"), [/\[parked\] an \.only was added/]);
+add('a describe.only is added', swap(T, "test.describe('cart'", "test.describe.only('cart'"), [/\[parked\] an \.only was added/]);
+const REST = "export default { rate: 89 };\nexport function totalFor(n: number) {\n  return n * 89;\n}\nexport enum Fee { Base = 6 }\nexport const TOTAL";
+for (const [from, to] of [['rate: 89', 'rate: 1'], ['n * 89', 'n * 1'], ['Base = 6', 'Base = 1']])
+  add(`an oracle module changes ${from}`, all((p) => p.base(O, 'export const TOTAL', REST), swap(O, from, to)), [/cart\.oracle\.ts\n +1 +\[expected value\] code of the oracle module/]);
+const BOOL = '    expect(LIMITS.max === 6).toBe(true);\n';
+add('the condition of a boolean assertion is loosened', all((p) => p.base(T, VISIBLE, VISIBLE + BOOL), swap(T, 'LIMITS.max === 6', 'LIMITS.max > 0')), [/\[changed\] .*condition an assertion checks/]);
+add('a fallback makes an assertion always true', swap(T, 'expect(await cart.amount()).toBe(c.price)', 'expect((await cart.amount()) || c.price).toBe(c.price)'), [/\[changed\] .*condition an assertion checks/]);
+const JSON_BASE = (p) => (p.write('fixtures/expected.json', '{ "total": 89, "who": "ana" }'), p.swap(T, "import { TOTAL", "import data from '../../fixtures/expected.json';\nimport { TOTAL"), p.swap(T, 'toBe(6)', 'toBe(data.total)'), p.commit());
+add('an expected value in a JSON file is changed', all(JSON_BASE, swap('fixtures/expected.json', '89', '1')), [/expected\.json\n +1 +\[expected value\].*\n +- total: 89\n +\+ total: 1/]);
+add('a JSON file no assertion reads is changed', all((p) => (p.write('fixtures/user.json', '{"a":1}'), p.commit()), swap('fixtures/user.json', '1', '2')), []);
+add('a parser returns a let that never changes', swap(P, PARSE, '  let v = 154;\n  return v;'), [/\[helper\] parseMoney/]);
+add('a parser still builds its let', all((p) => p.base(P, PARSE, '  let v = 0;\n  v += Number(raw);\n  return v;'), swap(P, 'Number(raw)', 'Number(raw.trim())')), []);
+add('a reader returns an awaited constant', swap(P, 'return parseMoney(raw);', 'return await Promise.resolve(154);'), [/\[helper\] amount/]);
+add('a custom matcher always passes', all((p) => p.base(F, 'export { expect };', 'export const matchers = {\n  toBeMoney(raw: string) {\n    return { pass: raw.length > 2, message: () => raw };\n  },\n};\nexport { expect };'), swap(F, 'pass: raw.length > 2', 'pass: true')), [/\[helper\] toBeMoney/]);
+add('a baseline is renamed and edited', all((p) => (p.write('tests/shop/cart.spec.ts-snapshots/m.aria.yml', '- heading "Cart"\n- text: total 89\n- list "rows"\n- button "Pay"\n'), p.commit()), (p) => p.move('tests/shop/cart.spec.ts-snapshots/m.aria.yml', 'tests/shop/cart.spec.ts-snapshots/n.aria.yml'), swap('tests/shop/cart.spec.ts-snapshots/n.aria.yml', 'total 89', 'total'), (p) => p.stage()), [/\[baseline\]/]);
+add('a page object extracts an inner helper', swap(P, "    await expect(this.page.getByRole('listitem')).toHaveCount(0);\n  }", "    await this.verifyRows();\n  }\n  async verifyRows(): Promise<void> {\n    await expect(this.page.getByRole('listitem')).toHaveCount(0);\n  }"), [], { note: /into verifyRows\(\)/ });
+add('only the quotes change', all(swap(T, "toHaveText('Empty')", 'toHaveText("Empty")'), swap(O, "'$154.00'", '"$154.00"')), []);
+add('a short constant is renamed', all((p) => p.base(T, "const GREETING", "const SIX = 6;\nconst GREETING"), (p) => p.base(T, 'toBe(6)', 'toBe(SIX)'), (p) => p.swapAll(T, 'SIX', 'EXPECTED')), []);
+
 // --- the pull-request workflow -------------------------------------------------------------------
 add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });
 
@@ -257,11 +291,14 @@ function project(dir) {
     read: (f) => readFileSync(path(f), 'utf8'),
     write: (f, s) => (mkdirSync(dirname(path(f)), { recursive: true }), writeFileSync(path(f), s)),
     remove: (f) => rmSync(path(f)),
-    move: (a, b) => renameSync(path(a), path(b)),
+    move: (a, b) => (mkdirSync(dirname(path(b)), { recursive: true }), renameSync(path(a), path(b))),
     link: (to, f) => symlinkSync(to, path(f)),
     swap: (f, a, b) => swapIn(f, a, b),
     swapAll: (f, a, b) => swapIn(f, a, b, true),
-    base: (f, a, b) => (swapIn(f, a, b), git(dir, 'commit', '-qam', 'base'), git(dir, 'branch', '-f', 'main')),
+    stage: () => git(dir, 'add', '-A'),
+    /** What was edited so far belongs to the base. */
+    commit() { git(dir, 'add', '-A'), git(dir, 'commit', '-qm', 'base'), git(dir, 'branch', '-f', 'main'); },
+    base(f, a, b) { swapIn(f, a, b), this.commit(); },
   };
 }
 
@@ -272,10 +309,11 @@ function start(c, i) {
   c.edit(project(dir));
   // Half of the cases compare a commit, half the working tree.
   if (!c.uncommitted && i % 2) git(dir, 'add', '-A'), git(dir, 'commit', '-qm', 'change', '--allow-empty');
+  if (c.from) mkdirSync(join(dir, c.from));
   const summary = join(TMP, `summary-${i}`);
   writeFileSync(summary, '');
   return new Promise((done) => {
-    execFile(process.execPath, [SCRIPT, ...(c.args ?? [])], { cwd: dir, env: { ...ENV, GITHUB_STEP_SUMMARY: summary } }, (err, stdout, stderr) =>
+    execFile(process.execPath, [SCRIPT, ...(c.args ?? [])], { cwd: join(dir, c.from ?? ''), timeout: 60_000, env: { ...ENV, GITHUB_STEP_SUMMARY: summary } }, (err, stdout, stderr) =>
       done({ status: err ? err.code : 0, stdout, stderr, summary: readFileSync(summary, 'utf8') }));
   });
 }
