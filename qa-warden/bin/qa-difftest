@@ -264,6 +264,35 @@ add('a page object extracts an inner helper', swap(P, "    await expect(this.pag
 add('only the quotes change', all(swap(T, "toHaveText('Empty')", 'toHaveText("Empty")'), swap(O, "'$154.00'", '"$154.00"')), []);
 add('a short constant is renamed', all((p) => p.base(T, "const GREETING", "const SIX = 6;\nconst GREETING"), (p) => p.base(T, 'toBe(6)', 'toBe(SIX)'), (p) => p.swapAll(T, 'SIX', 'EXPECTED')), []);
 
+// --- found in the second review and the live check ------------------------------------------------
+const H1 = "    await expect(this.page.getByRole('heading', { name: 'Cart' })).toBeVisible();\n";
+add('another check elsewhere is not a move', all(swap(P, H1, ''), (p) => p.write('page-objects/wish.page.ts', "import { expect } from '@playwright/test';\nexport class Wish {\n  async open() {\n    await expect(this.page.locator('#wish')).toBeVisible();\n  }\n}\n")), [/\[removed\] expectOpen\(\)/]);
+add('another check in a called helper is not a move', all((p) => p.base(P, "    await this.page.goto('/cart');\n", "    await this.page.goto('/cart');\n    // settle\n"), swap(T, VISIBLE, ''), swap(P, '    // settle\n', "    await expect(this.page.locator('body')).toBeVisible();\n")), [/\[removed\] 'cart' > 'shows the total'/]);
+add('a shared helper call does not make two tests one', all((p) => p.base('tests/shop/other.spec.ts', "test('other', async ({ cart }) => {\n  await cart.expectOpen();", "test('total shown', async ({ page, cart }) => {\n  await cart.expectOpen();\n  await expect(page.locator('#total')).toBeVisible();"),
+  swap('tests/shop/other.spec.ts', "'total shown'", "'footer has a logo'"), swap('tests/shop/other.spec.ts', '#total', '#logo')), [/\[deleted test\] 'total shown'/]);
+for (const [name, call] of [['condition', 'if (await page.isVisible("#z")) await banner(page);'], ['try', 'try { await banner(page); } catch {}']])
+  add(`an assertion moves into a helper called in a ${name}`, all(swap(T, VISIBLE, `    ${call}\n`), HELPER(VISIBLE)), [/\[loosened\] .*moved into banner\(\)/]);
+add('value assertions move into a synchronous helper', all((p) => p.base(T, VISIBLE, `${VISIBLE}    const rows = await page.getByRole('row').all();\n    expect(rows).toHaveLength(3);\n`), swap(T, '    expect(rows).toHaveLength(3);\n', '    checkRows(rows);\n'),
+  swap(T, "test.describe('cart'", "function checkRows(rows: unknown[]) {\n  expect(rows).toHaveLength(3);\n}\n\ntest.describe('cart'")), []);
+add('an empty fallback is added for the type checker', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await page.getByRole('status').textContent()).toBe('Ana');\n`), swap(T, '.textContent())', ".textContent() ?? '')")), []);
+add('only the locator of a boolean assertion changes', all((p) => p.base(T, VISIBLE, `${VISIBLE}    expect(await page.locator('#a').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);\n`), swap(T, "'#a'", "'#bc'")), []);
+const SIX = all((p) => p.base(T, 'const GREETING', 'const MAX = 6;\nconst GREETING'), (p) => p.base(T, 'toBe(6)', 'toBe(MAX)'));
+add('a short constant moves to the oracle module', all(SIX, swap(T, 'const MAX = 6;\n', ''), swap(T, 'import { TOTAL,', 'import { MAX, TOTAL,'), swap(O, 'export const TOTAL', 'export const MAX = 6;\nexport const TOTAL')), []);
+add('a short constant is inlined', all(SIX, swap(T, 'const MAX = 6;\n', ''), swap(T, 'toBe(MAX)', 'toBe(6)')), []);
+add('a literal becomes a field of an oracle object', all(swap(T, "toHaveText('Empty')", 'toHaveText(TEXTS.empty)'), swap(T, 'import { TOTAL,', 'import { TEXTS, TOTAL,'), swap(O, 'export const TOTAL', "export const TEXTS = { empty: 'Empty' };\nexport const TOTAL")), []);
+const VALUE = (decl, use, from, to) => all((p) => p.base(T, 'const GREETING', `${decl}\nconst GREETING`), (p) => p.base(T, VISIBLE, VISIBLE + use), swap(T, from, to));
+add('a price looped over with Object.entries changes', VALUE('const PRICES = { basic: 49, pro: 98 };', '    for (const [plan, price] of Object.entries(PRICES)) await expect(page.getByTestId(plan)).toHaveText(price);\n', 'pro: 98', 'pro: 1'), [/\[expected value\] PRICES/]);
+add('a price read through a constant changes', VALUE('const PRICES = { basic: 49, pro: 98 };', '    const want = PRICES.pro;\n    expect(await cart.amount()).toBe(want);\n', 'pro: 98', 'pro: 1'), [/\[expected value\] PRICES/]);
+add('a price in destructured JSON changes', all((p) => (p.write('fixtures/expected.json', '{ "total": 89 }'), p.swap(T, 'import { TOTAL', "import data from '../../fixtures/expected.json';\nimport { TOTAL"), p.swap(T, VISIBLE, `${VISIBLE}    const { total } = data;\n    expect(LIMITS.max).toBe(total);\n`), p.commit()), swap('fixtures/expected.json', '89', '1')), [/total: 89/]);
+add('the value an assertion checks becomes a constant', VALUE('// got', '    const got = Number(await cart.total.textContent());\n    expect(got).toBe(98);\n', 'Number(await cart.total.textContent())', '98'), [/\[changed\] got: an assertion checks a fixed value/]);
+add('the condition an assertion checks is loosened in its variable', VALUE('// ok', '    const ok = (await cart.amount()) === 89;\n    expect(ok).toBe(true);\n', '=== 89', '> 0'), [/\[changed\] ok: the condition/]);
+add('a fixture hands over a constant', all((p) => p.base(F, '  cart: async', '  sum: async ({ page }, use) => {\n    await use(Number(await page.innerText("#sum")));\n  },\n  cart: async'), swap(F, 'use(Number(await page.innerText("#sum")))', 'use(89)')), [/\[helper\] sum\(\)/]);
+add('a big table changes in every row', all((p) => (p.write('tests/shop/rows.oracle.ts', `export const ROWS = [\n${Array.from({ length: 1500 }, (_, i) => `  { id: ${i}, price: ${i}, a: 1, b: 2 },\n`).join('')}];\n`), p.commit()), (p) => p.swapAll('tests/shop/rows.oracle.ts', 'b: 2', 'c: 2')), [/ROWS.*\n +- 1500 of 1500 rows/]);
+add('a return type is added to a helper', swap(P, 'async expectOpen(): Promise<void>', 'async expectOpen()'), []);
+add('a helper is renamed', (p) => [P, T, 'tests/shop/other.spec.ts'].forEach((f) => p.swapAll(f, 'expectOpen', 'expectCartOpen')), []);
+add('a helper is renamed and loses its assertion', all((p) => [P, T, 'tests/shop/other.spec.ts'].forEach((f) => p.swapAll(f, 'expectOpen', 'expectCartOpen')), swap(P, H1, '')), [/\[removed\]/]);
+add('an enum gains a member and an import a name', all((p) => p.base(O, 'export const TOTAL', "import {\n  A,\n} from './a';\nexport enum Fee {\n  Base = 6\n}\nexport const TOTAL"), swap(O, 'Base = 6', 'Base = 6,\n  More = 7'), swap(O, '  A,', '  A as B,')), []);
+
 // --- the pull-request workflow -------------------------------------------------------------------
 add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });
 

@@ -188,7 +188,9 @@ function openparen(   u, uid, isexp, head) {
     if (pt == "while" && afterdo) H[uid] = ""
     afterdo = 0
   } else {
-    isexp = (ptk == "w" && (head ~ /expect[A-Za-z0-9_.$]*$/ || (nalso && (pt in alsoexp) && !indef)))
+    isexp = (ptk == "w" && (head ~ /expect[A-Za-z0-9_.$]*$/ || (nalso && (pt in alsoexp))))
+    # The hook also compares the declaration of an expect…() helper; a list of assertions leaves it out.
+    if (mode == "list" && indef) isexp = 0
     if (isexp) {
       u = un[unitlevel()]
       if (!(u in rid)) { rid[u] = id[sp]; rseq[u] = ++seq; order[++nrec] = u }

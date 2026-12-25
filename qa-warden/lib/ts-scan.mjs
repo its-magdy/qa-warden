@@ -178,7 +178,7 @@ export function functions(code) {
     const block = code[from] === '{';
     const to = block ? closing(code, from) + 1 : expressionEnd(code, from);
     const params = items(code, open).flatMap(([a, b]) => [...code.slice(a, b).replace(/=.*$/s, '').matchAll(/[A-Za-z_$][\w$]*/g)].map(([w]) => w));
-    found.push({ name, params, body: [from, to], block, line: lineOf(at), endLine: lineOf(to) });
+    found.push({ name, params, body: [from, to], block, async: /\basync\b[^;{}]*$|Promise\s*</.test(code.slice(Math.max(0, at - 40), from)), line: lineOf(at), endLine: lineOf(to) });
   };
   for (const m of code.matchAll(/\bfunction\s*\*?\s+([A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\(/g)) add(m[1], m.index, m.index + m[0].length - 1, false);
   // A method: only a modifier may stand between its name and the line start, `{`, `}`, `;` or `,`.
@@ -190,7 +190,7 @@ export function functions(code) {
     const from = m.index + m[0].length;
     const block = code[from] === '{';
     const to = block ? closing(code, from) + 1 : expressionEnd(code, from);
-    found.push({ name: m[1], params: [m[2]], body: [from, to], block, line: lineOf(m.index), endLine: lineOf(to) });
+    found.push({ name: m[1], params: [m[2]], body: [from, to], block, async: /\basync\b/.test(m[0]), line: lineOf(m.index), endLine: lineOf(to) });
   }
   const seen = new Set();
   return found.filter((f) => !seen.has(f.body[0]) && seen.add(f.body[0])).sort((a, b) => a.body[0] - b.body[0]);

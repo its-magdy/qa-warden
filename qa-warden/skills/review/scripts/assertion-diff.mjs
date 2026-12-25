@@ -144,7 +144,13 @@ class Tree {
 const readable = (s) => s.replace(/[\x04-\x07]/g, (c) => ' \t, '[c.charCodeAt(0) - 4]);
 
 /** 'x', "x" and `x` are one literal. Only for comparing. */
-const unquote = (s) => s.replace(/"([^"'`\\]*)"|`([^"'`\\$]*)`/g, (_, a, b) => `'${a ?? b}'`);
+const unquote = (s) => s.replace(/'(?:[^'\\]|\\.)*'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/gs, (all, a, b) => {
+  const inside = a ?? b;
+  return inside === undefined || /['"`\\]|\$\{/.test(inside) ? all : `'${inside}'`;
+});
+
+/** The code of an assertion, whatever its quotes and line breaks. */
+const exactly = (s) => tidy(readable(s)).replace(/,\s*\)/g, ')').replace(/\)\s+\./g, ').');
 
 function scan(text, mode, also = []) {
   const r = run('awk', ['-v', `mode=${mode}`, '-v', `also=${also.join(' ')}`, '-f', SCANNER], text.endsWith('\n') ? text : `${text}\n`);
@@ -207,7 +213,7 @@ class Side {
         found.tests.push(test);
       } else if (kind === 'A') {
         const counts = x.split(',').map(Number);
-        const a = { path, line: +at, counts: Object.fromEntries(GOVERNED.map((k, i) => [k, counts[i]])), same: unquote(y), source: readable(z), exact: unquote(readable(z)) };
+        const a = { path, line: +at, counts: Object.fromEntries(GOVERNED.map((k, i) => [k, counts[i]])), same: unquote(y), source: readable(z), exact: exactly(z) };
         (byNumber.get(n)?.asserts ?? found.loose).push(a);
       }
     }
@@ -216,6 +222,18 @@ class Side {
       found.parked.push({ path, line: +at, marker, bug, title: readable(title) });
     }
     return found;
+  }
+  /** Every call of a project function in a path, with what governs it, as if it were an assertion. */
+  calls(path) {
+    this.called ??= new Map();
+    if (!this.called.has(path)) {
+      const names = [...new Set(namesIn(this.file(path).code))].filter((n) => this.index.has(n));
+      this.called.set(path, scan(this.file(path).text, 'list', names).split('\n').filter((l) => l[0] === 'A').map((l) => {
+        const [, , line, counts, , source] = l.split('\t');
+        return { line: +line, counts: Object.fromEntries(counts.split(',').map((n, i) => [GOVERNED[i], +n])), source: exactly(source) };
+      }));
+    }
+    return this.called.get(path);
   }
   /** Every function a piece of code can reach by name, through other named functions too. */
   reaches(code, seen = new Set()) {
@@ -233,7 +251,10 @@ class Side {
       const values = new Map();
       for (const p of [...this.imports(path), path]) {
         const f = this.file(p);
-        for (const v of f ? variables(f.code) : []) if (v.top && isFixed(f.text, f.code, v.value, v.end)) values.set(v.name, piece(f, v.value, v.end));
+        for (const v of f ? variables(f.code) : []) if (v.top && isFixed(f.text, f.code, v.value, v.end)) {
+          values.set(v.name, piece(f, v.value, v.end));
+          if (f.code[v.value] === '{') for (const x of parts(f, v.value)) if (x.key) values.set(`${v.name}.${x.key}`, piece(f, x.value, x.end));
+        }
       }
       this.known.set(path, values);
     }
@@ -278,7 +299,11 @@ const note = (kind, where, what, details) => report(kind, where, what, details, 
 
 function groupBy(list, key) {
   const groups = new Map();
-  for (const x of list) groups.set(key(x), [...(groups.get(key(x)) ?? []), x]);
+  for (const x of list) {
+    const k = key(x);
+    if (groups.has(k)) groups.get(k).push(x);
+    else groups.set(k, [x]);
+  }
   return groups;
 }
 
@@ -291,8 +316,13 @@ function likeness(a, b) {
   return common / Math.max(a.asserts.length, b.asserts.length);
 }
 
-/** Two tests with different titles are one only if they share an assertion word for word, locator included. */
-const kin = (a, b) => a.asserts.some((x) => b.asserts.some((y) => y.exact === x.exact));
+/** Two tests that differ in title or file are one only if half of the old expects are there word for word. */
+function kin(a, b) {
+  // expectOpen() with no more said is in many tests, so it proves nothing unless there is nothing else.
+  const own = a.asserts.filter((x) => /^(await |return )*expect\b/.test(x.exact));
+  const of = own.length ? own : a.asserts;
+  return of.filter((x) => b.asserts.some((y) => y.exact === x.exact)).length >= of.length / (own.length ? 2 : 1);
+}
 
 /** Pairs every old test with what it is now: same title, then a rename, then a move to another file. */
 function pairTests(before, after, renamed) {
@@ -318,7 +348,7 @@ function pairTests(before, after, renamed) {
   const last = (t) => t.title.split(' > ').pop();
   pass((b, a) => (here(b, a) && a.title === b.title ? 1 + likeness(b, a) : 0));
   pass((b, a) => (here(b, a) && last(a) === last(b) ? 1 + likeness(b, a) : 0));
-  pass((b, a) => (last(a) === last(b) && likeness(b, a) >= 0.5 ? likeness(b, a) : 0));
+  pass((b, a) => (last(a) === last(b) && likeness(b, a) >= 0.5 && kin(b, a) ? likeness(b, a) : 0));
   pass((b, a) => (here(b, a) && likeness(b, a) >= 0.5 && kin(b, a) ? likeness(b, a) : 0));
   pass((b, a) => (b.asserts.length > 1 && likeness(b, a) >= 0.8 && kin(b, a) ? likeness(b, a) : 0));
   return { pairs, deleted: left };
@@ -394,18 +424,29 @@ function rewrites(lost, added) {
 }
 
 /** <s> with the constants it names replaced by their values, so renaming one changes nothing. */
-const resolved = (s, values) => values && s.replace(/(?<![\w$.'"])(?:[A-Za-z_$][\w$]*\.)?([A-Za-z_$][\w$]*)(?![\w$(.])/g, (w, name) => values.get(name) ?? w);
+const resolved = (s, values) => values && s.replace(/(?<![\w$.'"])[A-Za-z_$][\w$]*(?:\.[\w$]+)*(?![\w$(])/g, (w) => values.get(w) ?? values.get(w.replace(/^[^.]*\./, '')) ?? w);
 
-/** Where <o> went among <candidates>, each used once: the same code before the same shape. */
-function destination(o, candidates, taken, how) {
-  const free = candidates.filter((a) => !taken.has(a) && how(a));
-  const a = free.find((x) => x.exact === o.exact) ?? free[0];
+/** An assertion without the names in front of its locator: cart.total in a test is this.total in a helper. */
+const core = (a, values) => readable(resolved(a.exact, values) ?? a.exact).replace(/^(await |return )+/, '').replace(/(?<![\w$.])(?:[A-Za-z_$][\w$]*\.)+(?=[A-Za-z_$])/g, '').replace(/;$/, '');
+const rose = (now, was) => GOVERNED.find((k) => k !== 'uncalled' && k !== 'loop' && now[k] > was[k]);
+
+/** Where <o> went among <candidates>: the same check, locator included, each used once. how(a) says how, or no. */
+function destination(o, candidates, taken, how, values) {
+  const a = candidates.find((x) => !taken.has(x) && core(x, values?.[1]) === core(o, values?.[0]) && how(x));
   if (!a) return undefined;
   taken.add(a);
   // A helper is a function nobody is "seen" to run, so that count says nothing here.
-  const worse = GOVERNED.find((k) => k !== 'uncalled' && k !== 'loop' && a.counts[k] > o.counts[k]);
-  return { path: a.path, line: a.line, how: how(a), worse };
+  return { path: a.path, line: a.line, how: how(a), worse: rose(a.counts, o.counts) };
 }
+
+/** Constants whose assertions still compare with the same value (settled), or do not (open). */
+const settled = new Set();
+const open = new Set();
+const namesIn = (s) => s.match(/[A-Za-z_$][\w$]*/g) ?? [];
+
+/** Does this code decide something, and the same code without what its locators are given. */
+const logic = (s) => /[<>]|[!=]==?|&&|\|\||\?|\.(includes|test|some|every|startsWith|endsWith|match)\s*\(/.test(mask(s).replace(/=>/g, ''));
+const unlocated = (s) => s.replace(/\.(locator|frameLocator|getBy\w+)\((?:[^()'"`]|'[^']*'|"[^"]*"|`[^`]*`)*\)/g, '.$1()');
 
 function compareScope(before, after, where, label, moved, values) {
   const { lost, weakened, repointed, added } = compare(before, after);
@@ -413,7 +454,7 @@ function compareScope(before, after, where, label, moved, values) {
   const became = rewrites(lost, added);
   const gone = [];
   for (const o of lost) {
-    const to = became.has(o) ? undefined : moved(o, taken);
+    const to = moved(o, taken);
     if (to?.worse) report('loosened', to, `${label}: an assertion moved ${to.how}, where ${/^its /.test(WHY[to.worse]) ? '' : 'it '}${WHY[to.worse]}`, [o.source]);
     else if (to) note('moved', to, `${label}: an assertion moved ${to.how}`, [o.source]);
     else gone.push(o);
@@ -421,7 +462,9 @@ function compareScope(before, after, where, label, moved, values) {
   for (const o of gone) {
     const n = became.get(o);
     const equal = (k) => readable(resolved(o[k], values[0])) === readable(resolved(n[k], values[1]));
-    if (n && (equal('same') || equal('exact'))) note('renamed', n, `${label}: a constant changed its name, not its value`, [`- ${o.source}`, `+ ${n.source}`]);
+    const same = n && (equal('same') || equal('exact'));
+    for (const name of namesIn(o.same)) (same ? settled : open).add(name);
+    if (same) note('renamed', n, `${label}: a constant changed its name, not its value`, [`- ${o.source}`, `+ ${n.source}`]);
     else if (n && stronger(o, n)) note('stronger', n, `${label}: an assertion got stricter`, [`- ${o.source}`, `+ ${n.source}`]);
     else if (n) report('changed', n, `${label}: an assertion was rewritten`, [`- ${o.source}`, `+ ${n.source}`]);
     else report('removed', where, `${label}: an assertion was removed`, [`- ${o.source}`]);
@@ -431,13 +474,13 @@ function compareScope(before, after, where, label, moved, values) {
     const n = list.length;
     report(kind === 'loop' ? 'in a loop' : 'loosened', list[0].now, `${label}: ${n > 1 ? `${n} assertions: ` : 'an assertion '}${n > 1 ? WHY[kind].replace(/^its /, 'their ') : WHY[kind]}`, list.slice(0, 3).map((w) => w.now.source), kind === 'loop' ? notes : findings);
   }
-  const logic = (s) => /[<>]|[!=]==?|&&|\|\||\?|\.(includes|test|some|every|startsWith|endsWith|match)\s*\(/.test(mask(s).replace(/=>/g, ''));
-  const fallback = (s) => (mask(s).match(/\|\||\?(?!\.)/g) ?? []).length;
+  // `?? ''` and `|| 0` only satisfy the type checker.
+  const fallback = (s) => [...mask(s).matchAll(/\|\||\?(?!\.)\??/g)].filter((m) => !/^\s*(''|""|``|0|null|undefined|false|\[\]|\{\})\s*[),;]/.test(s.slice(m.index + m[0].length))).length;
   for (const [o, n] of [...repointed]) {
     // expect(total === 89).toBe(true): what is compared stands in the argument, not in the matcher.
     const boolean = /\.(toBe\((true|false)\)|toBe(Truthy|Falsy)\()/.test(n.same) && (logic(o.source) || logic(n.source));
     if (o.exact === n.exact || /\.toPass\(/.test(n.same) || !(boolean || fallback(n.source) > fallback(o.source))) continue;
-    if (readable(resolved(o.exact, values[0])) === readable(resolved(n.exact, values[1]))) continue;
+    if (unlocated(readable(resolved(o.exact, values[0]))) === unlocated(readable(resolved(n.exact, values[1])))) continue;
     report('changed', n, `${label}: the condition an assertion checks was rewritten`, [`- ${o.source}`, `+ ${n.source}`]);
     repointed.splice(repointed.indexOf(repointed.find((x) => x[1] === n)), 1);
   }
@@ -453,12 +496,20 @@ function expectedNames(asserts) {
     for (const [w] of mask(same.replace(/[\x04-\x07]/g, ' ')).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)) names.add(w);
   return names;
 }
-/** for (const c of CASES), CASES.forEach((c) => …): what is compared with c comes from CASES. */
+/**
+ * Where a compared name gets its value: for (const c of CASES), Object.entries(CASES), data.cases.map((c) => …),
+ * const { total } = data, const want = PRICES.max. Adds CASES, data and PRICES to <names>.
+ */
 function addSources(names, code) {
-  for (const [, vars, from] of code.matchAll(/\bfor\s*(?:await\s*)?\(\s*(?:const|let|var)\s+([^;()]*?)\s+of\s+([A-Za-z_$][\w$]*)/g))
-    if ([...vars.matchAll(/[A-Za-z_$][\w$]*/g)].some(([v]) => names.has(v))) names.add(from);
-  for (const [, from, vars] of code.matchAll(/([A-Za-z_$][\w$]*)\s*\.\s*(?:forEach|map|entries)\s*\(\s*(?:async\s*)?\(?([^()=]*)\)?\s*=>/g))
-    if ([...vars.matchAll(/[A-Za-z_$][\w$]*/g)].some(([v]) => names.has(v))) names.add(from);
+  const links = [];
+  const link = (to, from) => links.push([namesIn(to), namesIn(from).find((n) => !/^(Object|Array|entries|values|keys|from|await)$/.test(n))]);
+  for (const [, to, from] of code.matchAll(/\bfor\s*(?:await\s*)?\(\s*(?:const|let|var)\s+([^;()]*?)\s+of\s+([^\n{]*)/g)) link(to, from);
+  for (const [, from, to] of code.matchAll(/((?:[A-Za-z_$][\w$]*\.)*(?:Object\s*\.\s*\w+\s*\([^()]*\)|[A-Za-z_$][\w$]*))\s*\.\s*(?:forEach|map|entries)\s*\(\s*(?:async\s*)?\(?([^()=]*)\)?\s*=>/g)) link(to, from);
+  for (const [, to, from] of code.matchAll(/\b(?:const|let|var)\s+(\{[^{}=]*\}|\[[^[\]=]*\]|[A-Za-z_$][\w$]*)\s*(?::[^=;\n]*)?=\s*([A-Za-z_$][\w$]*(?:\.[\w$]+|\[[^\]\n]*\])*)\s*(?:;|\n)/g)) link(to, from);
+  for (let more = true; more; ) {
+    more = false;
+    for (const [to, from] of links) if (from && !names.has(from) && to.some((n) => names.has(n))) more = !!names.add(from);
+  }
 }
 
 const tidy = (s) => unquote(s).replace(/\s+/g, ' ').replace(/,\s*([}\]])/g, '$1').replace(/([[{(])\s+/g, '$1').replace(/\s+([\]})])/g, '$1').trim();
@@ -491,6 +542,11 @@ const keyOf = (s) => /^['"]?([\w$]+)['"]?\s*:/.exec(s)?.[1];
 /** The parts of the array or object literal at <from>: { text, key, value } with <value> the offset of what it holds. */
 function parts(file, from) {
   if (!'[{'.includes(file.code[from])) return undefined;
+  file.parts ??= new Map();
+  if (!file.parts.has(from)) file.parts.set(from, readParts(file, from));
+  return file.parts.get(from);
+}
+function readParts(file, from) {
   return items(file.code, from).map(([a, b]) => {
     const text = piece(file, a, b);
     const key = file.code[from] === '{' ? keyOf(text) : undefined;
@@ -508,12 +564,16 @@ function lostValues(b, o, h, n) {
   const now = n && parts(h, n.value);
   // [min, max] and other short plain lists read better whole.
   if (!old || !now || (b.code[o.value] === '[' && old.every((p) => p.text.length < 30 && !'[{'.includes(b.code[p.value])))) return [[was, is]];
-  const free = [...now];
+  const equal = groupBy(now, (q) => q.text);
+  const kept = new Set();
   const rest = old.filter((p) => {
-    const i = free.findIndex((q) => q.text === p.text);
-    if (i >= 0) free.splice(i, 1);
-    return i < 0;
+    const q = equal.get(p.text)?.pop();
+    if (q) kept.add(q);
+    return !q;
   });
+  const free = now.filter((q) => !kept.has(q));
+  // Matching rows by likeness takes rows times rows; so many changed at once are one change to look at.
+  if (rest.length * free.length > 40_000) return [[`${rest.length} of ${old.length} rows`, undefined]];
   return rest.flatMap((p) => {
     // The row it became: the same key, or the row that shares most of its fields.
     const share = (q) => {
@@ -528,19 +588,31 @@ function lostValues(b, o, h, n) {
   });
 }
 
-/** The lines of an oracle module outside its constants: a function, an enum, export default. */
+/** What an oracle module holds outside its constants (a function, an enum, export default), as statements. */
 function restOf(file) {
-  let text = uncomment(file);
+  let text = uncomment(file).replace(/\bimport\b[^;'"]*['"][^'"\n]*['"]/g, (m) => m.replace(/[^\n]/g, ' '));
   for (const v of variables(file.code)) text = text.slice(0, v.start) + text.slice(v.start, v.end).replace(/[^\n]/g, ' ') + text.slice(v.end);
-  return text.split('\n').map(tidy).filter((l) => /\w/.test(l) && !/^(import|export type|type|interface|export \*|export \{|export$)/.test(l));
+  const code = mask(text);
+  const found = [];
+  for (let at = 0, i = 0, depth = 0; i <= text.length; i++) {
+    if ('([{'.includes(code[i] ?? ' ')) depth++;
+    else if (')]}'.includes(code[i] ?? ' ')) depth--;
+    if (i < text.length && (depth > 0 || code[i] !== '\n')) continue;
+    const lines = text.slice(at, i).split('\n').map((l) => tidy(l).replace(/,$/, '')).filter(Boolean);
+    if (/\w/.test(lines.join('')) && !/^(export (type|interface|\*|\{)|export$|type |interface )/.test(lines[0])) found.push({ lines, text: tidy(lines.join(' ')).replace(/, ?/g, ' ') });
+    at = i;
+  }
+  return found;
 }
 
-function compareValues(b, h, relevant, where, texts) {
+function compareValues(b, h, relevant, where, texts, constants) {
   const oracle = ORACLE.test(b.path);
   if (!h && oracle) return note('expected value', where, 'the oracle module was deleted; whatever still imports it no longer compiles');
   if (oracle) {
-    const left = restOf(h);
-    const lost = restOf(b).filter((l) => !left.includes(l) || !left.splice(left.indexOf(l), 1));
+    // Re-wrapped, or only added to: the statement or each of its lines is still there.
+    const now = restOf(h);
+    const lines = now.flatMap((x) => x.lines);
+    const lost = restOf(b).filter((x) => !now.some((y) => y.text === x.text)).flatMap((x) => x.lines.filter((l) => !lines.includes(l)));
     if (lost.length) report('expected value', where, 'code of the oracle module changed or was removed', lost.slice(0, 5).map((l) => `- ${l}`));
   }
   const now = groupBy(h ? variables(h.code) : [], (v) => v.name);
@@ -552,6 +624,7 @@ function compareValues(b, h, relevant, where, texts) {
     if (!oracle && !relevant(name)) continue;
     const news = [...(now.get(name) ?? [])];
     for (const o of olds) {
+      if (!o.constant && !oracle) continue; // a counter's start value
       const literal = '[{'.includes(b.code[o.value]);
       if (!literal && !oracle && !isFixed(b.text, b.code, o.value, o.end, fixedHere)) continue;
       const i = Math.max(0, news.findIndex((n) => !lostValues(b, o, h, n).filter((x) => !isTitle(x)).length));
@@ -562,6 +635,8 @@ function compareValues(b, h, relevant, where, texts) {
       // A constant that is gone, but whose value the changed code still holds, was inlined or renamed.
       const value = piece(b, o.value, o.end);
       if (!n && value.length > 2 && texts().includes(value)) continue;
+      // Moved to a module this file imports, or every assertion that named it still compares with the same.
+      if (!n && (constants?.get(name) === value || (settled.has(name) && !open.has(name)))) continue;
       const known = groupBy(variables(b.code), (v) => v.name);
       if (!n && h && variables(h.code).some((v) => !known.has(v.name) && piece(h, v.value, v.end) === value)) continue;
       report('expected value', at, `${name}: an expected value ${n ? 'changed' : 'was removed'}`,
@@ -590,7 +665,11 @@ function returnsOf(file, fn) {
   for (const v of variables(file.code.slice(0, to), from))
     if ((v.constant || !new RegExp(`(?<![\\w$.])${v.name.replace(/\$/g, '\\$')}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end, to))) && isFixed(file.text, file.code, v.value, v.end, names)) names.add(v.name);
     else names.delete(v.name);
-  return returned(file.code, fn).map(([a, b]) => {
+  // A fixture hands its value over with use(…).
+  const uses = fn.params.includes('use')
+    ? [...file.code.slice(from, to).matchAll(/(?<![\w$.])use\s*\(/g)].map((m) => items(file.code, from + m.index + m[0].length - 1)[0]).filter(([a, b]) => file.code.slice(a, b).trim())
+    : [];
+  return [...(uses.length ? uses : returned(file.code, fn))].map(([a, b]) => {
     // A custom matcher answers with { pass, message }: only pass decides.
     const pass = parts(file, a)?.find((x) => x.key === 'pass');
     return pass ? [pass.value, pass.end] : [a + (/^await\s+/.exec(file.code.slice(a, b))?.[0].length ?? 0), b];
@@ -610,6 +689,23 @@ function compareHelpers(b, h) {
     if (!fixed.length || !was.some((r) => !r.fixed)) return;
     if (is.every((r) => r.fixed)) report('helper', at, `${name}() returns a fixed value now, whatever the page shows`, fixed.slice(0, 3).map((r) => `+ return ${r.text}`));
     else if (fixed.some((r) => !EMPTY.test(r.text))) note('helper', at, `${name}() can return a fixed value now`, fixed.slice(0, 3).map((r) => `+ return ${r.text}`));
+  });
+}
+
+/** const got = await …, then expect(got): the variable an assertion checks is part of the check. */
+function compareSubjects(b, h, checked) {
+  const [fixedWas, fixedIs] = [fixedNames(b), fixedNames(h)];
+  const now = groupBy(variables(h.code), (v) => v.name);
+  for (const [name, olds] of groupBy(variables(b.code), (v) => v.name)) if (checked.has(name)) olds.forEach((o, i) => {
+    const n = now.get(name)?.[i];
+    if (!n || now.get(name).length !== olds.length) return;
+    const [was, is] = [piece(b, o.value, o.end), piece(h, n.value, n.end)];
+    const at = { path: h.path, line: n.line };
+    // let raw = '' is filled in later.
+    if (n.constant && !isFixed(b.text, b.code, o.value, o.end, fixedWas) && isFixed(h.text, h.code, n.value, n.end, fixedIs))
+      report('changed', at, `${name}: an assertion checks a fixed value now, whatever the page shows`, [`- ${was}`, `+ ${is}`]);
+    else if (unlocated(was) !== unlocated(is) && !'[{'.includes(b.code[o.value]) && /[<>]|[!=]==?|&&|\|\|/.test(mask(was).replace(/=>/g, '')))
+      report('changed', at, `${name}: the condition an assertion checks was rewritten`, [`- ${was}`, `+ ${is}`]);
   });
 }
 
@@ -680,6 +776,19 @@ function compareTrees(tree) {
   const code = tree.changes.filter((c) => CODE.test(c.before ?? c.after) || CODE.test(c.after ?? c.before));
   const renamed = new Map(tree.changes.filter((c) => c.before && c.after).map((c) => [c.before, c.after]));
   const was = new Map(code.filter((c) => c.before).map((c) => [c.before, base.assertions(c.before)]));
+  // A helper with a new name and the same body: its calls and what it holds are read under the new name.
+  const alias = new Map();
+  for (const c of code) {
+    const [b, h] = [base.file(c.before), head.file(c.after)];
+    if (!b || !h) continue;
+    const fresh = h.fns.filter((f) => !b.fns.some((x) => x.name === f.name));
+    for (const f of b.fns) if (!head.index.has(f.name)) {
+      const same = fresh.find((x) => piece(h, ...x.body) === piece(b, ...f.body));
+      if (same) alias.set(f.name, same.name);
+    }
+  }
+  if (alias.size) for (const a of [...was.values()].flatMap((f) => [...f.loose, ...f.tests.flatMap((t) => t.asserts)]))
+    for (const k of ['same', 'exact']) a[k] = a[k].replace(/[A-Za-z_$][\w$]*(?=\()/g, (w) => alias.get(w) ?? w);
   const is = new Map(code.filter((c) => c.after).map((c) => [c.after, head.assertions(c.after)]));
   const flat = (m, k) => [...m.values()].flatMap((f) => f[k]);
 
@@ -723,24 +832,37 @@ function compareTrees(tree) {
   for (const a of flat(was, 'loose')) {
     const at = renamed.get(a.path) ?? a.path;
     const list = added.get(a.same) ?? [];
-    const i = list.findIndex((x) => x.path === at && head.enclosing(at, x.line) === base.enclosing(a.path, a.line));
+    const i = list.findIndex((x) => x.path === at && head.enclosing(at, x.line) === (alias.get(base.enclosing(a.path, a.line)) ?? base.enclosing(a.path, a.line)));
     if (i >= 0) list.splice(i, 1);
   }
-  const intoHelper = (test) => {
-    const body = head.lines(test.path, test.line, test.end);
-    let reached;
+  const reachedBy = new Map();
+  const reach = (test) => {
+    if (!reachedBy.has(test)) reachedBy.set(test, head.reaches(head.lines(test.path, test.line, test.end)));
+    return reachedBy.get(test);
+  };
+  /** What governs the call through which a test runs the helper <fn>: the best call, or undefined. */
+  const callOf = (test, fn) => {
+    const calls = head.calls(test.path).filter((c) => test.line <= c.line && c.line <= test.end);
+    const through = calls.filter((c) => namesIn(c.source).some((n) => n === fn || head.reaches(n).has(fn)));
     // An async helper called without await has not finished when the test ends.
-    const dropped = (fn) => new RegExp(`(?<![\\w$])${fn.replace(/\$/g, '\\$')}\\s*\\(`).test(body)
-      && !new RegExp(`(await|return|=>|[[,(])\\s*(?:[\\w$]+\\s*\\.\\s*)*${fn.replace(/\$/g, '\\$')}\\s*\\(`).test(body);
-    return (o, taken) => destination(o, added.get(o.same) ?? [], taken, (a) => {
-      const fn = head.enclosing(a.path, a.line);
-      reached ??= head.reaches(body);
-      return fn && reached.has(fn) && !dropped(fn) && `into ${fn}()`;
-    });
+    const late = (c) => /^(void )?(?:[\w$]+\.)*[\w$]+\(/.test(c.source) && namesIn(c.source).some((n) => head.index.get(n)?.some((f) => f.async))
+      && !/[[,(>]\s*$/.test(head.lines(test.path, test.line, c.line).split(c.source.split('(')[0])[0]);
+    return through.filter((c) => !late(c)).sort((x, y) => GOVERNED.reduce((n, k) => n + x.counts[k] - y.counts[k], 0))[0];
+  };
+  const intoHelper = (test, values) => (o, taken) => {
+    const enclosing = (a) => head.enclosing(a.path, a.line);
+    let call;
+    const to = destination(o, added.get(o.same) ?? [], taken, (a) => {
+      const fn = enclosing(a);
+      if (!fn || !reach(test).has(fn) || !(call = callOf(test, fn))) return false;
+      return `into ${fn}()`;
+    }, values);
+    if (to) to.worse ??= rose(call.counts, o.counts);
+    return to;
   };
   for (const [b, a] of pairs) {
     if (parks(a)) for (const x of a.asserts) x.counts.skip = x.counts.always = 0;   // reported once, above
-    compareScope(b.asserts, a.asserts, a, named(a), intoHelper(a), [base.constants(b.path), head.constants(a.path)]);
+    compareScope(b.asserts, a.asserts, a, named(a), intoHelper(a, [base.constants(b.path), head.constants(a.path)]), [base.constants(b.path), head.constants(a.path)]);
   }
 
   // Helpers, page objects, fixtures, and what a spec holds outside its tests.
@@ -754,22 +876,23 @@ function compareTrees(tree) {
       const from = base.enclosing(path, o.line);
       const own = head.file(to)?.fns.find((f2) => f2.name === from);
       const calls = own ? head.reaches(head.file(to).code.slice(...own.body)) : new Set();
+      const users = pairs.filter(([b]) => from && base.reaches(base.lines(b.path, b.line, b.end)).has(from));
       const a = destination(o, added.get(o.same) ?? [], gone, (x) => {
         const fn = head.enclosing(x.path, x.line);
         if (x.path === to) return fn !== from && calls.has(fn) && `into ${fn}()`;
-        return `to ${x.path}`;
-      });
+        // Whoever ran it before has to run it still.
+        const still = !from || fn === from || calls.has(fn) || (users.length && users.every(([, t]) => reach(t).has(fn)));
+        return still && `to ${x.path}`;
+      }, [base.constants(path), head.constants(to)]);
       if (a) return a;
-      const fn = base.enclosing(path, o.line);
       // Inlined: every test that ran the helper has the assertion itself now.
-      const users = pairs.filter(([b]) => fn && base.reaches(base.lines(b.path, b.line, b.end)).has(fn));
-      if (users.length && users.every(([, t]) => gained.get(t).includes(o.same)) && !head.index.has(fn)) return { path: users[0][1].path, line: users[0][1].line, how: 'into the tests that used it' };
+      if (users.length && users.every(([, t]) => gained.get(t).includes(o.same)) && !head.index.has(from)) return { path: users[0][1].path, line: users[0][1].line, how: 'into the tests that used it' };
       return undefined;
     };
     // By function, so an assertion cannot leave one helper and turn up in another unseen.
     const scope = (side, p) => (a) => side.enclosing(p, a.line) ?? '';
     const news = groupBy(after, scope(head, to));
-    for (const [fn, list] of groupBy(f.loose, scope(base, path))) {
+    for (const [fn, list] of groupBy(f.loose, (a) => alias.get(scope(base, path)(a)) ?? scope(base, path)(a))) {
       const now = news.get(fn) ?? [];
       const line = head.file(to)?.fns.find((x) => x.name === fn)?.line ?? now[0]?.line ?? 1;
       const at = head.file(to) ? { path: to, line } : { path, line: list[0].line };
@@ -780,6 +903,8 @@ function compareTrees(tree) {
   // Expected values, and helpers that return them.
   const names = expectedNames([...flat(was, 'loose'), ...flat(was, 'tests').flatMap((t) => t.asserts)]);
   for (const path of was.keys()) addSources(names, base.file(path)?.code ?? '');
+  // expect(got): what stands between the page and the assertion.
+  const checked = new Set([...flat(was, 'loose'), ...flat(was, 'tests').flatMap((t) => t.asserts)].flatMap((a) => /\bexpect(?:\.soft)?\(\s*([A-Za-z_$][\w$]*)\s*[,)]/.exec(a.source)?.[1] ?? []));
   let joined;
   const texts = () => (joined ??= [...is.keys()].map((p) => head.file(p)).map((f) => piece(f, 0, f.text.length)).join('\n'));
   let everywhere;
@@ -801,8 +926,9 @@ function compareTrees(tree) {
     const h = head.file(after);
     if (!b) continue;
     // A deleted test file's own constants went with its tests, which are reported already.
-    if (h || !TEST.test(before)) compareValues(b, h, TEST.test(before) ? (n) => names.has(n) : usedAnywhere, { path: h ? after : before }, texts);
+    if (h || !TEST.test(before)) compareValues(b, h, TEST.test(before) ? (n) => names.has(n) : usedAnywhere, { path: h ? after : before }, texts, h && head.constants(after));
     if (h) compareHelpers(b, h);
+    if (h) compareSubjects(b, h, checked);
   }
 
   for (const c of tree.changes) {

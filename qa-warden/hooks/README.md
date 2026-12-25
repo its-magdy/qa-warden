@@ -184,17 +184,21 @@ It reads assertions with the same `assertion-scan.awk` (`mode=list`), and it **o
 | A helper call dropped | `expect…()`, and `assert… / verify… / check… / should… / ensure… / validate…()` when the function holds an `expect` |
 | A test deleted, or given `test.skip` / `fixme` / `fail` | Also on a `describe` or in a fixture, a spec renamed to something Playwright does not run, and an added `.only`. A sanctioned marker is listed too, with its `bugs/` file |
 | An expected value changed | Everything in an `.oracle.ts`; elsewhere, a constant, a table of cases or an imported JSON file that an assertion compares with; a snapshot baseline |
-| A helper that stopped looking | A function whose result came from the page or its arguments and now is always a constant |
+| A helper that stopped looking | A function, a fixture's `use(…)` or the variable in `expect(got)` whose value came from the page or its arguments and now is always a constant |
 | A spec oracle value the test lost | `scripts/oracle-keys.txt` names the keys. A value counts as held when the test, or a file it imports, has it in code. It warns when this branch lost it, or changed the spec and not the test |
 
 Notes, printed apart, are changes that lose no assertion: a re-pointed locator, a move into a helper the
 test calls, a stricter matcher, a loop around an assertion, an oracle value a new test may compute.
 
-What it does **not** see: a locator that now always matches (a note at most), a condition that was there
-and changed, a helper that returns the expected value on one path only (a note) or through arithmetic, an
-assertion helper whose name starts with none of the words above, a `let` that is assigned later, a replaced `expect` import, a new network
-stub, `testIgnore` or `grepInvert` in the Playwright config, and whether an oracle value is asserted on
-the right element. It reads names, not scopes. The reviewer stays the judge.
+What it does **not** see: a locator that now always matches (a note at most), the condition of an `if` or
+a skip that was already there, a helper that returns the expected value on one path only (a note), through
+arithmetic, `? :` or `.then()`, an assertion helper whose name starts with none of the words above, a `let`
+that is assigned later, a replaced `expect` import, a new network stub, `testIgnore` or `grepInvert` in the
+Playwright config, and whether an oracle value is asserted on the right element. It reads names, not scopes.
+
+Where it warns for nothing: a test that gets a new title and a new locator in one edit counts as deleted;
+the same URL pattern written another way counts as rewritten; an oracle value the test used to spell out
+and now computes counts as lost. The reviewer stays the judge.
 
 ## Testing a change here
 
