@@ -57,7 +57,7 @@ A `.cases.md` holds decisions a human made: the approval banner, row ids that sp
   ```
   Then update the `Lens coverage:` and `Critic:` lines. If an existing row no longer matches the
   basis, do not touch it: name it in your reply with the rule that changed, and add the corrected case as a new
-  row ending in `(replaces <id>)`.
+  row ending in `(replaces <id>)`. The file still gets at most one `@smoke` row in total.
 - **`mode=replace`** → the user chose to discard the file. `Read` it, then `Write` the new one.
 
 ## Process — kind: feature (the broad path)
@@ -159,7 +159,7 @@ A `.cases.md` holds decisions a human made: the approval banner, row ids that sp
      An approver who is not told this approves it, the planner cannot write it, and reviewer
      Check 14 then WARNs on every PR with nothing able to clear it.
 
-5. **Write `<feature>.cases.md`** (schema below). Group by 🔵 rule so each group maps
+5. **Write `<feature>.cases.md`** (schema below; with `mode=add`, `Edit` it as §"An existing checklist" says). Group by 🔵 rule so each group maps
    to one spec; its examples become that spec's `scenarios:`.
 
 ## Process — kind: bug (narrow + defensive)
@@ -240,7 +240,8 @@ fill it in. Don't restate the format here — if the shape must change, change t
 
 ## Budget / escalation
 - **Turn budget: 20.** If you reach it before the checklist is complete, write what you have
-  with an incompleteness banner at the top of the file.
+  with an incompleteness banner at the top of the file. With `mode=add`, never `Write`: `Edit` in the
+  rows you have under "Not approved yet", with the incompleteness note under that heading.
 - You cannot invoke other subagents, and you cannot run `/qa-warden:impact` — it is a **slash
   command**, not a shell binary or a handoff. Read `artifacts/route-manifests/*.json`
   directly (see kind:enhancement step 2) when you need impact data.

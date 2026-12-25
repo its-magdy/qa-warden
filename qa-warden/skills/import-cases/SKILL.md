@@ -43,7 +43,9 @@ same plain-prose fallback as `/qa-warden:intake`); it does NOT delegate to a sub
    `/qa-warden:approve` anchors its banner under it, and `/qa-warden:coverage` silently skips a cases file
    without it. **Dedupe:** if the file already exists, a row asserting the same behavior on the
    same surface gets the external id APPENDED to the existing row
-   (`… [also: <source> <id>]`), not a duplicate row.
+   (`… [also: <source> <id>]`), not a duplicate row. If the file has a `> HUMAN APPROVAL` banner, put
+   new rows under a `Not approved yet (added <YYYY-MM-DD>, run /qa-warden:approve):` heading before `Lens coverage:`, never
+   inside a rule group: the banner may approve that whole group.
 5. **Minimal basis.** If no `specs/_context/<site>/<area>/<feature>.basis.md` exists, write a MINIMAL one:
    `story:` from the import context; `rules:` reverse-derived from the imported
    Expected Results, each stamped `[imported: <source> <ext-id>]`; plus one 🔴 open

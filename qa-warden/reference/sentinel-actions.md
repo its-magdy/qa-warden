@@ -20,7 +20,7 @@ orphaned sentinel means a failure everyone believes was triaged is still live.
 | `.healer-needs-seed` | re-run the auth setup project: `npx playwright test --project=setup --retries=0 --reporter=line --output=artifacts/setup-run` (rewrites `fixtures/auth.<site>.json`; `--reporter=line` so this setup-only side run can never pose as the run-of-record) |
 | `.healer-needs-data` | re-run the data-seeding path (`test-data-seed` skill) or restore/re-create the entity named in the sentinel — auth setup will NOT fix this |
 | `.healer-needs-migrate` | `/qa-warden:impact field=<old-field>`, then hand-edit `fixtures/schemas/<entity>.ts` (the factory→fixture cascade propagates), then ask the user to run `/qa-warden:gen` on each affected spec (user-only) |
-| `.healer-needs-spec-update` | route the recorded old→new copy to the planner: ask the user to run `/qa-warden:new-spec <area/feature>` (user-only) on the NAMED EXISTING spec — the planner's Process 4c detects the file exists and takes its `Read` + `Edit` revise path, amending only the changed copy and leaving the rest of the oracle byte-identical (it will NOT one-pass rewrite the file). The oracle belongs to the spec; do NOT edit the test's assertion yourself |
+| `.healer-needs-spec-update` | route the recorded old→new copy to the planner: ask the user to run `/qa-warden:new-spec <area/feature>` (user-only) on the NAMED EXISTING spec — the planner's Process 4c detects the file exists and takes its `Read` + `Edit` revise path, amending only the changed copy and leaving the rest of the oracle byte-identical (it will NOT one-pass rewrite the file). Then the user runs `/qa-warden:gen` on that spec, so the test asserts the new copy too. The oracle belongs to the spec; do NOT edit the test's assertion yourself |
 
 ## Closing a sentinel
 
@@ -32,11 +32,11 @@ about it until then. Whoever performed the action closes it, in this order:
 
    | sentinel | it is handled when |
    |---|---|
-   | `.healer-needs-exploration` | the area file it names has today's `last_verified:` and no unresolved `REVIEW:` drift |
+   | `.healer-needs-exploration` | the area file it names has a `last_verified:` on or after the day the sentinel was written and no unresolved `REVIEW:` drift |
    | `.healer-needs-seed` | the setup project passed and `fixtures/auth.<site>.json` is newer than the sentinel |
    | `.healer-needs-data` | the entity it names exists again in the expected state |
    | `.healer-needs-migrate` | the schema has the new field, `npx tsc --noEmit` passes, and the user has run `/qa-warden:gen` on each affected spec |
-   | `.healer-needs-spec-update` | the spec no longer contains the old copy, or the user decided that the copy change is a bug and it is filed |
+   | `.healer-needs-spec-update` | neither the spec nor its test contains the old copy (the user ran `/qa-warden:new-spec`, then `/qa-warden:gen`), or the user decided that the copy change is a bug and it is filed |
 
 3. **Delete that one file**, before you re-invoke the healer. The healer may write the same name again,
    and deleting afterwards would remove the new handoff:

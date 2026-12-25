@@ -28,7 +28,9 @@ nothing is recorded.
    `/qa-warden:ideate <area/feature>` first" and stop.
    **Already approved** (a dated banner is there): keep the recorded verdicts. Present only the rows
    with no verdict yet, meaning everything under "Not approved yet" plus any `☐` row the banner does not cover,
-   and ask whether the user also wants to change an earlier verdict.
+   and ask whether the user also wants to change an earlier verdict. Show a row ending in `(replaces <id>)` together with
+   the row it names, and ask about both: approving the new one while the old one stays approved
+   puts two contradicting oracles in the spec, so the usual answer is to prune the old one.
 2. **Present each rule-group + its rows** in batches (≤4 questions per round):
    approve the group / prune named rows / defer named rows / **waive** named rows (out-of-vocab —
    a real case the closed 16-key oracle vocabulary cannot express, e.g. a cross-actor race).
@@ -72,6 +74,11 @@ nothing is recorded.
      /qa-warden:new-spec checkout/coupon-stacking basis=checkout/coupon   # R2 — coupon stacking (rows R2.a-c)
      /qa-warden:new-spec checkout/coupon-a11y     basis=checkout/coupon   # NF.a11y — keyboard + SR labelling
    ```
+
+   **On a checklist that was approved before**, some groups already have a spec. List them with
+   `bash scripts/spec-links.sh index | bash scripts/spec-links.sh match <area>/<feature>` (plus
+   `specs/<area>/<feature>.md` if it exists). Print lines only for groups whose approved rows changed, and use the existing
+   spec's name when the group has one: a new slug would create a second spec beside it.
 
    Every fanned line carries `basis=<area>/<feature>`, the checklist's own name. The slug names the
    group's subject, so nothing downstream can recover the parent from it: without the flag the

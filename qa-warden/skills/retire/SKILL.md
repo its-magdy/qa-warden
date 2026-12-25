@@ -18,15 +18,16 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    may have no spec under its own name, so "no `specs/<area>/<feature>.md`" does not mean "never
    built". Always run these, each as its own call:
    ```bash
-   bash scripts/spec-links.sh index                        # every spec's `basis:` line
+   bash scripts/spec-links.sh index                        # the specs' `basis:` lines
    bash scripts/spec-links.sh index | bash scripts/spec-links.sh match <area>/<feature>
    grep -rnF "<area>/<feature>" specs tests page-objects   # any other reference to it
    find specs/_context -path '*/<area>/<feature>.*'        # its basis and cases files, per site
    ```
    An error from `spec-links.sh` (missing file, usage line) is not "no split specs": STOP and say to
    run `/qa-warden:init --resync`. A spec whose `basis:` line names the feature is a split spec even
-   when `match` leaves it out (a quoted value, for example); the feature's own spec is not one. If the last call finds files under more
-   than one site, ask which site to retire; a spec's `site:` says which one it uses.
+   when `match` leaves it out and only the `grep` finds it (a quoted value or an indented block, for example); the feature's own spec is not one. If the last call finds files under more
+   than one site, ask which site to retire. `basis:` names no site, so then only the specs whose `site:` (or `sites:`)
+   includes the chosen site are its split specs; the others stay, and use the other site's files.
 
    **The rule everything below follows: while a spec that stays points to a `.basis.md` or
    `.cases.md`, that file is KEEP.** The reviewer, `/qa-warden:coverage` and doctor read it through
@@ -133,7 +134,7 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    npx playwright test --list --reporter=line >/dev/null
    ```
    If you deleted basis and cases files, run `bash scripts/spec-links.sh index | bash scripts/spec-links.sh match <area>/<feature>`
-   again: it must print nothing. A spec it prints now points to a deleted checklist; restore the two
+   again: it must print nothing, except specs of another site that kept its own checklist. Any other spec it prints now points to a deleted checklist; restore the two
    files from git and say so.
 
 5. **Report** deleted/kept/why, the impact-graph note (manifest removed → `/qa-warden:impact`

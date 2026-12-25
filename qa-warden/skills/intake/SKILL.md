@@ -71,7 +71,8 @@ Area "<area>" is not in naming.area_dirs. Declared areas: <the list>.
 ```
 
 If one declared area is clearly the one they meant, put it in the first line. Do not add the area
-yourself: only the user knows whether it is new or a typo.
+yourself: only the user knows whether it is new or a typo. Repeat any `kind=` and `site=` the user gave on both
+intake lines, or the pasted command would run with the defaults.
 
 ## What to do
 
