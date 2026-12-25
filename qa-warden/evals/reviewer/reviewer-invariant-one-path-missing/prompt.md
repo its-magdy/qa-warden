@@ -1,5 +1,5 @@
 ---
-description: "Planted defect: a must_fail_when invariant is asserted on two of the three rejected sign-ins it governs."
+description: "Planted defect: a must_fail_when invariant is asserted on nine of the ten rejected sign-ins it governs."
 tags: [reviewer]
 max_turns: 20
 timeout_seconds: 1200

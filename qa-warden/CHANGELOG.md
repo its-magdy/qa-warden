@@ -91,6 +91,17 @@ a file does not take it out of the git history.
   instead of a guess. Agents call project scripts by relative path, so
   those calls match their allow rules.
 
+### Reviewer evals cover the rare-case rules (part of #47)
+
+For maintainers; nothing changes in your project.
+
+- **24 cases instead of 5.** New cases plant defects for the fault-proof and undeclared-assert rules of
+  Check 2, Checks 2b, 2c and 2e, more of 2d, and Checks 3, 4, 5, 6, 8, 9, 10, 11, 13 and 14. Four new
+  controls hold the correct version of each, barriers included.
+- **The graders read only the report.** They matched any text in the trace, and the project's `CLAUDE.md`
+  contains "reviewer Check 5 FAILs both", so a case could pass while the report said PASS.
+- `evals/README.md` lists what each case noticed when its rule was removed, and what is still uncovered.
+
 ### Documentation
 
 - **The README and guides now promise only what the plugin enforces (#35).** They said the reviewer blocks
