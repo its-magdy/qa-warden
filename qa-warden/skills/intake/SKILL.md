@@ -17,8 +17,10 @@ Usage:  /qa-warden:intake <area/feature> [kind=feature|enhancement|bug|refactor|
 Capture what "correct" means for ONE feature (first step of the rigor lane). For example:
 
   /qa-warden:intake auth/login                 what should sign-in guarantee?
-  /qa-warden:intake tasks/update-task          what should editing a task guarantee?
+  /qa-warden:intake account/edit-profile       what should editing a profile guarantee?
   /qa-warden:intake checkout/coupon kind=bug   pin a known bug's expected behavior
+
+<area> must be listed under naming.area_dirs in specs/_context/app.context.md. Add yours there first.
 
 First time? Follow ${CLAUDE_PLUGIN_ROOT}/reference/tutorial-first-test.md — or skip to the fast lane: /qa-warden:new-spec <area/feature>.
 ```
@@ -58,8 +60,19 @@ and optional `site=` (default `app`; must match a `sites[].id` in
 parsing, confirm the `<area>` segment is one of the `naming.area_dirs` declared in
 `specs/_context/app.context.md`. A typo (`authentication` vs the declared `auth`) would
 otherwise silently create a mismatched `specs/_context/<site>/<area>/` path/dir that no
-downstream command resolves. On a mismatch, list the valid `area_dirs` and stop — do not
-write a basis under an unrecognized area.
+downstream command resolves. On a mismatch, do not write a basis under the unrecognized area. Print this, filled in, and stop:
+
+```
+Area "<area>" is not in naming.area_dirs. Declared areas: <the list>.
+- A typo? Run /qa-warden:intake <declared-area>/<feature> instead.
+- A new area? Add "<area>" to naming.area_dirs in specs/_context/app.context.md, then run
+  /qa-warden:explore mode=area site=<site> area=<area>
+  /qa-warden:intake <area>/<feature>
+```
+
+If one declared area is clearly the one they meant, put it in the first line. Do not add the area
+yourself: only the user knows whether it is new or a typo. Repeat any `kind=` and `site=` the user gave on both
+intake lines, or the pasted command would run with the defaults.
 
 ## What to do
 

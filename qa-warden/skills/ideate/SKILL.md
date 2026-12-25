@@ -16,7 +16,7 @@ Usage:  /qa-warden:ideate <area/feature> [site=<id>]
 List candidate test cases for ONE feature (run /qa-warden:intake first to capture its basis). For example:
 
   /qa-warden:ideate auth/login            brainstorm cases for sign-in
-  /qa-warden:ideate tasks/update-task     brainstorm cases for editing a task
+  /qa-warden:ideate account/edit-profile  brainstorm cases for editing a profile
 
 First time? Follow ${CLAUDE_PLUGIN_ROOT}/reference/tutorial-first-test.md.
 ```
@@ -27,6 +27,24 @@ Design rationale (maintainers, not required to run): the plugin's
 Parse `$ARGUMENTS` for `<area/feature>` and optional `site=` (default `app`; must match a
 `sites[].id` in `specs/_context/app.context.md` — same rule as `/qa-warden:intake`), and pass the
 RESOLVED basis path to the subagent in the delegation prompt — never leave `<site>` for it to guess.
+
+**Does the checklist exist already? Check before you delegate.** Look for
+`specs/_context/<site>/<area>/<feature>.cases.md`.
+
+- **It does not exist** → delegate with `mode=new`.
+- **It exists** → read it and ask the user, with `AskUserQuestion`, before anything is written. A new
+  run can wipe the approvals, the row ids that specs refer to, imported cases and hand edits. Say in the question what
+  is in the file: whether it has a dated `> HUMAN APPROVAL` banner, and how many rows are approved
+  (`☑` or in the banner's scope), deferred, waived, pruned, imported and unreviewed. The choices:
+  - **Add new cases only** (recommended) → `mode=add`. Every existing line stays as it is. New rows go
+    under "Not approved yet", and `/qa-warden:approve` then asks about those rows only.
+  - **Start over** → `mode=replace`. The question must say that this discards the recorded approval and the
+    row ids, and that git can bring them back only if the file is committed.
+  - **Cancel** → stop, nothing changes.
+
+If `AskUserQuestion` is unavailable, ask the same in plain chat and wait for the reply. Running
+`/qa-warden:ideate` is not a yes, and neither is silence: with no answer, stop. Pass the chosen `mode=`
+in the delegation prompt.
 
 The subagent reads
 `specs/_context/<site>/<area>/<feature>.basis.md` and:
@@ -43,7 +61,8 @@ The subagent reads
 4. **Runs the completeness critic** — WARN on thin lenses; FAIL only on a declared-but-
    absent non-functional need (deterministic contradiction).
 5. **Writes** `specs/_context/<site>/<area>/<feature>.cases.md`, grouped by rule so each
-   group maps to one spec (its examples → that spec's `scenarios:`).
+   group maps to one spec (its examples → that spec's `scenarios:`). With `mode=add` it edits the
+   existing file instead and leaves every line a human approved alone.
 
 ## Preconditions (the subagent enforces, but check first)
 - The `.basis.md` MUST exist. If not, run `/qa-warden:intake <area/feature>` first.
@@ -51,6 +70,8 @@ The subagent reads
   otherwise (you cannot enumerate cases honestly against an unknown oracle).
 
 ## After it returns
+- After `mode=add`: pass on the approved rows the subagent says no longer match the basis. Nobody
+  changed them; the user decides at `/qa-warden:approve`.
 - → Run `/qa-warden:approve <area/feature>` — the structured in-chat approve/prune round that
   mints row ids and records the `> HUMAN APPROVAL` banner reviewer Check 14 reads.
   (Fallback, offline: approve/prune by editing the file and write the banner yourself —
