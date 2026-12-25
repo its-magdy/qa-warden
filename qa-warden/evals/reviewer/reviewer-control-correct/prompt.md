@@ -3,6 +3,7 @@ description: "Control: correct spec+test. Guards against a reviewer that FAILs e
 tags: [reviewer]
 max_turns: 20
 timeout_seconds: 1200
+model: sonnet
 allowed_tools: [Read, Glob, Grep, Agent, Skill]
 expected_outcome: "Check 1 and Check 2d both PASS"
 ---

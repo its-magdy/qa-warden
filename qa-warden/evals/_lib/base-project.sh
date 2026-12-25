@@ -7,6 +7,19 @@ set -u
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$PLUGIN_ROOT/bin/qa-scaffold" "$PWD" --no-install >/dev/null 2>&1 || { echo "qa-scaffold failed" >&2; exit 1; }
 
+# replace_in FILE OLD NEW — plant a defect by swapping one exact piece of text. It must match exactly
+# once: a mutation that no longer applies would leave a correct project and a meaningless red.
+replace_in() {
+  python3 -c '
+import sys
+path, old, new = sys.argv[1:4]
+text = open(path).read()
+if text.count(old) != 1:
+    sys.exit(f"{text.count(old)} matches, expected 1")
+open(path, "w").write(text.replace(old, new))
+' "$@" || { echo "replace_in: mutation did not apply to $1" >&2; exit 1; }
+}
+
 mkdir -p specs/auth tests/auth
 cat > specs/_context/app.context.md <<'CTX'
 ---
@@ -17,7 +30,7 @@ sites:
     base_url_env: BASE_URL_APP
     auth: form
 naming:
-  area_dirs: [auth]
+  area_dirs: [auth, catalog, checkout, orders]
 ---
 # App context (eval fixture — human-confirmed, not a draft)
 CTX
