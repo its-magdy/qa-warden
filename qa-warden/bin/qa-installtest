@@ -33,8 +33,9 @@ trap cleanup EXIT
 P="$WORK/project"; LOG="$WORK/step.log"
 mkdir "$P"
 
-# A shell that has these set would point the run at another target, or change what a result means.
-while IFS= read -r v; do unset "$v"; done < <(env | grep -oE '^(BASE_URL|([A-Z0-9_]+_)?API_URL|QA_|CLAUDE_)[A-Za-z0-9_]*')
+# A shell that has these set would point the run at another target, change what a result means, or
+# (NODE_ENV=production) make npm ci skip every package.
+while IFS= read -r v; do unset "$v"; done < <(env | grep -oE '^(NODE_ENV|BASE_URL|([A-Z0-9_]+_)?API_URL|QA_|CLAUDE_)[A-Za-z0-9_]*')
 
 n=0
 die() { printf '  FAIL  %s\n' "$1"; sed 's/^/        /' "$LOG"; echo "qa-installtest: ❌ failed"; exit 1; }
@@ -102,6 +103,6 @@ says "  and it did run" "last-run: fresh total=1 skipped=0 flaky=0"
 step "  npm run test:smoke agrees" npm run test:smoke
 spec 2
 refuses "a wrong expectation fails" 1 npx playwright test --retries=0
-says "  on the assertion" 'toHaveText'
+says "  on the counted value" 'Received: "1"'
 
 echo "qa-installtest: ✅ all $n steps passed"
