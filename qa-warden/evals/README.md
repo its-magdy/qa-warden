@@ -24,6 +24,8 @@ For one case while you work on it: `--case reviewer-fault-abort-unproven` instea
   refuses to start. Checks that need execution or a git diff are therefore not graded.
 - `model: sonnet` in each `prompt.md` is the session that calls the reviewer and pastes its report.
   The reviewer itself still runs on the model `agents/reviewer.md` pins.
+- Read the graded lines, not the overall verdict. Most fixtures have no metamorphic twin file, so Check 6
+  fails there and the report says FAIL, in most controls too.
 - Run it before committing an edit to `agents/reviewer.md`, not on every commit.
 
 ## Results
@@ -38,7 +40,8 @@ pinned: `--runs 3 -j 4` over all 25 cases.
 - A single pass (`--runs 1`) is about \$11 and 8 minutes; one case is about \$0.43 and 70 seconds.
 - Five cases were changed after that run and run three times again: 15 of 15 passed, \$6.19 (`mechanical-3`,
   `control-discrimination`, `self-referential-band`, `equality-no-domain`, `inverted-polarity`).
-- Compare a trimmed reviewer with `--runs 3` as well. One red in three is a finding, not noise: nothing was red
+- Compare a trimmed reviewer with `--runs 3` as well, and raise the cap to `--max-cost-usd 45`: the 20 in
+  the command above would stop that run part way. One red in three is a finding, not noise: nothing was red
   in 90 runs.
 
 
@@ -108,8 +111,9 @@ What follows from it:
   delete: a trial version of B, with longer check titles, missed six of these lines (`fault-abort`,
   `exactly-one`, `self-referential`, both parks in Check 3 of `mechanical-1` and `mechanical-2`, and
   `networkidle`).
-- **`prose-waiver` under B is not a real catch.** B refused every waiver, the correct one in
-  `control-invariants` too.
+- **`prose-waiver` under B is weak evidence.** B had no stable idea of a valid waiver: it refused the
+  correct one in `control-invariants` for having no bug link, and accepted the same one in
+  `stale-verified` and `one-path-missing`.
 
 ## Not covered
 
