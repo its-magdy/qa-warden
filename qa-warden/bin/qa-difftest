@@ -327,6 +327,28 @@ add('the expected value is read from another object', all((p) => p.base(T, 'toBe
 add('a constant object moves to the oracle module and gains a field', all((p) => p.base(T, 'const GREETING', 'const WANT = { a: 6, b: 7 };\nconst GREETING'), (p) => p.base(T, 'toBe(6)', 'toBe(WANT.a)'), swap(T, 'const WANT = { a: 6, b: 7 };\n', ''), swap(T, 'import { TOTAL,', 'import { WANT, TOTAL,'), swap(O, 'export const TOTAL', 'export const WANT = { a: 6, b: 7, c: 8 } as const;\nexport const TOTAL')), []);
 add('a locator is wrapped over two lines', swap(T, "page.getByText(GREETING)).", "page\n      .getByText(GREETING),\n    )."), [], { check: (r) => !/NOTES/.test(r.stdout) });
 
+// --- found in the fifth review ------------------------------------------------------------------
+const TYPED = "const LIST: { name: string; total: string }[] = [\n  { name: 'a', total: '1' },\n  { name: 'b', total: '2' },\n];\nconst GREETING";
+const LOOP = "    for (const c of LIST) await expect(page.getByTestId(c.name)).toHaveText(c.total);\n";
+const LISTED = all((p) => p.base(T, 'const GREETING', TYPED), (p) => p.base(T, VISIBLE, VISIBLE + LOOP));
+add('a row of a table with an inline type changes', all(LISTED, swap(T, "total: '2'", "total: '9'")), [/\[expected value\] LIST/]);
+add('a row of a table with an inline type is removed', all(LISTED, swap(T, "  { name: 'b', total: '2' },\n", '')), [/\[expected value\] LIST/]);
+add('a table with an inline type moves to the oracle module', all(LISTED, swap(T, TYPED, 'const GREETING'), swap(T, 'import { TOTAL,', 'import { LIST, TOTAL,'), swap(O, 'export const TOTAL', `export ${TYPED.replace('\nconst GREETING', '')}\nexport const TOTAL`)), []);
+const READ = (before, after, use = 'expect(got).toBe("98");') => all((p) => p.base(T, VISIBLE, `${VISIBLE}    ${before}\n    ${use}\n`), swap(T, before, after));
+for (const [name, before, after, use] of [
+  ['a destructured read becomes a constant', 'const { got } = await cart.summary();', "const got = '98';"],
+  ['a destructured read reads a literal', 'const { got } = await cart.summary();', "const { got } = { got: '98' };"],
+  ['an array read becomes literals', 'const [got, due] = await Promise.all([cart.a(), cart.b()]);', "const [got, due] = ['98', '2'];"],
+  ['the step before a checked value becomes a constant', "const raw = await cart.total.innerText();\n    const got = Number(raw.replace('$', ''));", "const raw = '$98';\n    const got = Number(raw.replace('$', ''));"],
+  ['accessibility results become empty', 'const results = await new AxeBuilder({ page }).analyze();', 'const results = { violations: [] as { impact: string }[] };', "const got = results.violations.filter((v) => v.impact === 'critical');\n    expect(got).toEqual([]);"],
+  ['a checked field has a literal behind it', 'const rows = await cart.rows();', 'const rows = [1, 2];', 'expect(rows.length).toBe(2);'],
+]) add(name, READ(before, after, use), [/\[changed\] \w+: an assertion checks a fixed value/]);
+add('a read is destructured', READ('const got = (await cart.summary()).got;', 'const { got } = await cart.summary();'), []);
+add('a helper returns a destructured literal', swap(P, 'return parseMoney(raw);', 'const { n } = { n: 154 };\n    return n;'), [/\[helper\] amount/]);
+add('a helper call with a locator moves into a page object', all((p) => p.base(P, 'export class CartPage {', 'export async function expectSum(loc: Locator, n: number): Promise<void> {\n  await expect(loc).toHaveText(String(n));\n}\n\nexport class CartPage {'), (p) => p.base(T, VISIBLE, `${VISIBLE}    await expectSum(cart.total, 98);\n`),
+  swap(T, 'await expectSum(cart.total, 98);', 'await cart.ready();'), swap(P, '  async open()', '  async ready(): Promise<void> {\n    await expectSum(this.total, 98);\n  }\n  async open()')), [], { note: /into ready\(\)/ });
+add('a blank before a dot in a string counts', all((p) => p.base(T, "toHaveText('Empty')", "toHaveText('Total .5')"), swap(T, 'Total .5', 'Total.5')), [/\[changed\]/]);
+
 // --- the pull-request workflow -------------------------------------------------------------------
 add('the workflow runs this script on its base branch', () => {}, [], { args: workflowArgs().map((a) => a.replace('origin/$BASE_REF', 'main')) });
 

@@ -27,7 +27,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, lstatSync, readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closing, functions, isFixed, items, mask, returned, variables } from '../../../lib/ts-scan.mjs';
+import { destructured, functions, isFixed, items, mask, returned, variables } from '../../../lib/ts-scan.mjs';
 import { oracleItems, oracleKeys } from '../../../lib/spec-oracle.mjs';
 
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -150,7 +150,7 @@ const unquote = (s) => s.replace(/'(?:[^'\\]|\\.)*'|"((?:[^"\\]|\\.)*)"|`((?:[^`
 });
 
 /** The code of an assertion, whatever its quotes and line breaks. */
-const exactly = (s) => tidy(readable(s)).replace(/,\s*\)/g, ')').replace(/\s+\.(?=\w)/g, '.');
+const exactly = (s) => tidy(readable(s)).replace(/,\s*\)/g, ')').replace(/'[^']*'|"[^"]*"|`[^`]*`|\s+\.(?=\w)/g, (m) => (/^\s/.test(m) ? '.' : m));
 
 function scan(text, mode, also = []) {
   const r = run('awk', ['-v', `mode=${mode}`, '-v', `also=${also.join(' ')}`, '-f', SCANNER], text.endsWith('\n') ? text : `${text}\n`);
@@ -437,7 +437,11 @@ function core(a, values) {
   const s = readable(resolved(a.exact, values) ?? a.exact).replace(/^(await |return )+/, '').replace(/;$/, '');
   const at = /^expect\b/.test(s) ? s.search(/\)\.(?:not\.)?to[A-Z]\w*\(/) : s.indexOf('(');
   const end = at < 0 ? s.length : at;
-  return s.slice(0, end).replace(/(?<![\w$.])(?:[A-Za-z_$][\w$]*\.)+(?=[A-Za-z_$])/g, '') + s.slice(end);
+  const bare = (t) => t.replace(/(?<![\w$.])(?:[A-Za-z_$][\w$]*\.)+(?=[A-Za-z_$])/g, '');
+  if (/^expect\b/.test(s) || at < 0) return bare(s.slice(0, end)) + s.slice(end);
+  // expectTotal(cart.total, 98): with more than one argument the first is the locator.
+  const [first, ...more] = items(mask(s), at);
+  return more.length ? bare(s.slice(0, first[1])) + s.slice(first[1]) : bare(s.slice(0, at)) + s.slice(at);
 }
 const rose = (now, was) => GOVERNED.find((k) => k !== 'uncalled' && k !== 'loop' && now[k] > was[k]);
 
@@ -679,7 +683,8 @@ function compareValues(b, h, relevant, where, texts, constants) {
 
 /** Names that hold a constant: top-level literals, and what is imported from an oracle module or in CAPITALS. */
 function fixedNames(file) {
-  const names = new Set();
+  if (file.fixed) return file.fixed;
+  const names = (file.fixed = new Set());
   for (const m of file.code.matchAll(/\bimport\s+(?:type\s+)?([^;'"]*?)\s*from\s*(['"])/g)) {
     const from = file.text.slice(m.index + m[0].length, file.code.indexOf(m[2], m.index + m[0].length));
     for (const [w] of m[1].matchAll(/[A-Za-z_$][\w$]*/g)) if (/\.oracle(\.[cm]?[jt]s)?$/.test(from) || /^[A-Z][A-Z0-9_]+$/.test(w)) names.add(w);
@@ -688,13 +693,26 @@ function fixedNames(file) {
   return names;
 }
 
+/** Every declaration of one scope in order, with whether its value is fixed there, and the names fixed after it. */
+function declarations(file, inside, names = new Set(fixedNames(file))) {
+  file.vars ??= [...variables(file.code), ...destructured(file.code)].sort((a, b) => a.value - b.value);
+  const own = file.vars.filter(inside);
+  const found = own.map((v) => {
+    // let raw = '' is filled in later; a let nobody assigns again is a constant.
+    const set = !v.constant && new RegExp(`(?<![\\w$.])${v.name.replace(/\$/g, '\\$')}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end));
+    const fixed = !set && isFixed(file.text, file.code, v.value + (/^await\s+/.exec(file.code.slice(v.value, v.end))?.[0].length ?? 0), v.end, names, true);
+    if (fixed) names.add(v.name);
+    else names.delete(v.name);
+    return { ...v, fixed };
+  });
+  return { found, names };
+}
+
 /** The returns of a function: [text, does it depend on nothing the function reads]. */
 function returnsOf(file, fn) {
-  const names = new Set([...fixedNames(file)].filter((n) => !fn.params.includes(n)));
   const [from, to] = fn.body;
-  for (const v of variables(file.code.slice(0, to), from))
-    if ((v.constant || !new RegExp(`(?<![\\w$.])${v.name.replace(/\$/g, '\\$')}\\s*(?:[-+*/%&|^?<>]*=(?![=>])|\\+\\+|--)`).test(file.code.slice(v.end, to))) && isFixed(file.text, file.code, v.value, v.end, names)) names.add(v.name);
-    else names.delete(v.name);
+  const start = new Set([...fixedNames(file)].filter((n) => !fn.params.includes(n)));
+  const { names } = declarations(file, (v) => from <= v.value && v.value < to, start);
   // A fixture hands its value over with use(…).
   const uses = fn.params.includes('use')
     ? [...file.code.slice(from, to).matchAll(/(?<![\w$.])use\s*\(/g)].map((m) => items(file.code, from + m.index + m[0].length - 1)[0]).filter(([a, b]) => file.code.slice(a, b).trim())
@@ -703,7 +721,7 @@ function returnsOf(file, fn) {
     // A custom matcher answers with { pass, message }: only pass decides.
     const pass = parts(file, a)?.find((x) => x.key === 'pass');
     return pass ? [pass.value, pass.end] : [a + (/^await\s+/.exec(file.code.slice(a, b))?.[0].length ?? 0), b];
-  }).map(([a, b]) => ({ text: piece(file, a, b), fixed: isFixed(file.text, file.code, a, b, names) }));
+  }).map(([a, b]) => ({ text: piece(file, a, b), fixed: isFixed(file.text, file.code, a, b, names, true) }));
 }
 const EMPTY = /^(null|undefined|false|true|0|-1|NaN|''|""|``|\[\]|\{\}|)$/;
 
@@ -742,26 +760,26 @@ function compareHelpers(b, h, alias) {
  * inside one test or function (inOld and inNew say which lines), because every test has its `total`.
  */
 function compareSubjects(b, h, inOld, inNew, checked) {
-  const own = (f, inside) => groupBy((f.vars ??= variables(f.code)).filter((v) => checked.has(v.name) && inside(v.line)), (v) => v.name);
+  const own = (f, inside) => groupBy(declarations(f, (v) => inside(v.line)).found.filter((v) => checked.has(v.name)), (v) => v.name);
   const now = own(h, inNew);
   for (const [name, all] of own(b, inOld)) {
     const news = (now.get(name) ?? []).map((n) => [n, piece(h, n.value, n.end)]);
-    const olds = all.map((o) => [o, piece(b, o.value, o.end)]).filter(([, t]) => {
+    const olds = all.map((o) => [o, piece(b, o.value, o.end)]);
+    const pairs = [];
+    const rest = olds.filter(([o, t]) => {
       const i = news.findIndex(([, x]) => x === t);
-      if (i >= 0) news.splice(i, 1);
+      if (i >= 0) pairs.push([o, t, ...news.splice(i, 1)[0]]);
       return i < 0;
     });
-    olds.forEach(([o, was], i) => {
-      if (!news[i]) return;
-      const [n, is] = news[i];
+    rest.forEach(([o, t], i) => news[i] && pairs.push([o, t, ...news[i]]));
+    for (const [o, was, n, is] of pairs) {
       const at = { path: h.path, line: n.line };
-      // let raw = '' is filled in later.
-      if (n.constant && !isFixed(b.text, b.code, o.value, o.end, fixedNames(b)) && isFixed(h.text, h.code, n.value, n.end, fixedNames(h)))
-        report('changed', at, `${name}: an assertion checks a fixed value now, whatever the page shows`, [`- ${was}`, `+ ${is}`]);
+      if (n.fixed && !o.fixed)
+        report('changed', at, `${name}: an assertion checks a fixed value now, whatever the page shows`, was === is ? [`  ${is}`] : [`- ${was}`, `+ ${is}`]);
       else if (unlocated(was) !== unlocated(is) && !'[{'.includes(b.code[o.value])
         && (/[<>]|[!=]==?|&&|\|\|/.test(mask(was).replace(/=>/g, '')) || fallback(`${is};`) > fallback(`${was};`)))
         report('changed', at, `${name}: the condition an assertion checks was rewritten`, [`- ${was}`, `+ ${is}`]);
-    });
+    }
   }
 }
 
@@ -960,7 +978,7 @@ function compareTrees(tree) {
   const names = expectedNames([...flat(was, 'loose'), ...flat(was, 'tests').flatMap((t) => t.asserts)]);
   for (const path of was.keys()) addSources(names, base.file(path)?.code ?? '');
   // expect(got): what stands between the page and the assertion.
-  const checked = new Set([...flat(was, 'loose'), ...flat(was, 'tests').flatMap((t) => t.asserts)].flatMap((a) => /\bexpect(?:\.soft)?\(\s*([A-Za-z_$][\w$]*)\s*[,)]/.exec(a.source)?.[1] ?? []));
+  const checked = new Set([...flat(was, 'loose'), ...flat(was, 'tests').flatMap((t) => t.asserts)].flatMap((a) => /\bexpect(?:\.soft)?\(\s*([A-Za-z_$][\w$]*)\s*[,).![?]/.exec(a.source)?.[1] ?? []));
   for (const [b, a] of pairs) compareSubjects(base.file(b.path), head.file(a.path), (l) => b.line <= l && l <= b.end, (l) => a.line <= l && l <= a.end, checked);
   let joined;
   const texts = () => (joined ??= [...is.keys()].map((p) => head.file(p)).map((f) => piece(f, 0, f.text.length)).join('\n'));

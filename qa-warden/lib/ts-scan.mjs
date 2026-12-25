@@ -225,15 +225,33 @@ export function variables(code, from = 0) {
     const top = depth[m.index] === 0;
     found.push({ name, start: m.index, value, end: expressionEnd(code, value), constant, top, line: lineOf(m.index) });
   };
-  for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
-  for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true);
+  for (const m of code.matchAll(/(?<![\w$.])(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;{]|=>|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[2], m[1] === 'const');
+  for (const m of code.matchAll(/(?<![\w$.])(?:static|readonly)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(?::(?:[^=;{]|=>|\{(?:[^{}]|\{[^{}]*\})*\})*)?=(?![=>])\s*/g)) if (m.index >= from) add(m, m[1], true);
   return found.sort((a, b) => a.value - b.value);
 }
 
+/** Every `const { a, b: c } = …` and `const [a] = …`, one entry per name, in the shape of variables(). */
+export function destructured(code) {
+  const lineOf = lineIndex(code);
+  return [...code.matchAll(/(?<![\w$.])(const|let|var)\s+(\{[^{}=;]*\}|\[[^[\]=;]*\])\s*(?::[^=;\n]*)?=(?![=>])\s*/g)].flatMap((m) => {
+    const value = m.index + m[0].length;
+    const names = m[2].replace(/[A-Za-z_$][\w$]*\s*:/g, '').match(/[A-Za-z_$][\w$]*/g) ?? [];
+    return names.map((name) => ({ name, start: m.index, value, end: expressionEnd(code, value), constant: m[1] === 'const', line: lineOf(m.index) }));
+  });
+}
+
 const CONSTANT_WORD = /^(true|false|null|undefined|NaN|Infinity|new|as|const|satisfies|void|typeof|string|number|boolean|unknown|any|never|String|Number|Boolean|Math|JSON|RegExp|Array|Object|Promise|parseInt|parseFloat|readonly|Record)$/;
-/** Does [from, to) read nothing but literals and <names>? A template with a `${}` does read something. */
-export function isFixed(source, code, from, to, names = new Set()) {
-  const text = code.slice(from, to);
+/**
+ * Does [from, to) read nothing but literals and <names>? A template with a `${}` does read something. With
+ * <callbacks>, rows.filter((r) => r.open) is as fixed as rows.
+ */
+export function isFixed(source, code, from, to, names = new Set(), callbacks = false) {
+  let text = code.slice(from, to);
+  if (callbacks) {
+    const own = [...text.matchAll(/(?:\(([^()]*)\)|([A-Za-z_$][\w$]*))\s*=>/g)].flatMap(([, a, b]) => (a ?? b).match(/[A-Za-z_$][\w$]*/g) ?? []);
+    names = new Set([...names, ...own]);
+    text = text.replace(/=>/g, ', ');
+  }
   for (const m of text.matchAll(/`\s*`/g)) if (source.slice(from + m.index, from + m.index + m[0].length).includes('${')) return false;
   const words = text
     .replace(/\/ +\/[a-z]*/g, '0') // a regex and its flags
