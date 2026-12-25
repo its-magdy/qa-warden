@@ -781,7 +781,7 @@ every test that uses it.
   `/qa-warden:init --resync` rather than an in-place agent patch. Dangerous Bash (`rm`,
   `git clean`, `git push --force`, `git reset --hard`, `curl | sh`) is denied too.
 - **Deleting a test takes a person.** `scripts/retire-delete.sh` is pre-approved only inside
-  `/qa-warden:retire`, which only you can start. Agents get the `--probe` form, which deletes nothing but a throwaway
+  `/qa-warden:retire`, which only you can start. `/qa-warden:heal` and `/qa-warden:batch-fix`, also yours to start, pre-approve it for `artifacts/.healer-needs-*` files only. Agents get the `--probe` form, which deletes nothing but a throwaway
   `tests/probe.<slug>.spec.ts` that git does not track. A project
   stamped by 0.6.1 or earlier still allows it for every path: the permission merge never removes a
   rule, so init, `--resync` and doctor Check 9c ask you to delete it.

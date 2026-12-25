@@ -26,8 +26,11 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    An error from `spec-links.sh` (missing file, usage line) is not "no split specs": STOP and say to
    run `/qa-warden:init --resync`. A spec whose `basis:` line names the feature is a split spec even
    when `match` leaves it out and only the `grep` finds it (a quoted value or an indented block, for example); the feature's own spec is not one. If the last call finds files under more
-   than one site, ask which site to retire. `basis:` names no site, so then only the specs whose `site:` (or `sites:`)
-   includes the chosen site are its split specs; the others stay, and use the other site's files.
+   than one site, ask which site to retire. Neither a spec's path nor its `basis:` names the site, so read `site:` (or
+   `sites:`) in every spec found, **the feature's own `specs/<area>/<feature>.md` included**:
+   - only the chosen site → it belongs to this retire;
+   - only another site → KEEP with all its files. It is the other site's live spec, not part of this feature;
+   - several sites, or no site you can read → KEEP, unless the user agrees to delete it in step 2, where the question names it and its sites.
 
    **The rule everything below follows: while a spec that stays points to a `.basis.md` or
    `.cases.md`, that file is KEEP.** The reviewer, `/qa-warden:coverage` and doctor read it through
@@ -64,7 +67,7 @@ deleted, harness verified green afterwards. Git history is the archive: there is
      the retire set points to them (the rule above).
 
    **CONSUMER-CHECKED** — delete only if nothing else uses it:
-   - **Guard first — a MISSING search tool must never read as "no consumers ⇒ DELETE" (D-4).** The consumer-checks below use `rg`; if ripgrep is absent, `rg -l …` emits nothing and exit-non-zero, which — if trusted — false-reads as "unused ⇒ DELETE" and orphans a still-shared page-object. Run `command -v rg` ONCE, then type the chosen tool literally on EVERY consumer-check line below — `rg -l`, or `grep -rlE` when rg is absent (the `-E` matters: the patterns below are regex alternations; both forms are allowlisted and have the same list-files-with-matches semantics) — so no line silently uses the missing tool (m-9). Don't store the tool in a variable: each Bash call starts a fresh shell, zsh does not word-split an unquoted `$VAR`, and a `$VAR`-led command matches no allow rule. Do NOT proceed on an empty result from a tool that never ran — fail-closed, exactly as healer step 6 ("if EMPTY, STOP").
+   - **Guard first — a MISSING search tool must never read as "no consumers ⇒ DELETE" (D-4).** The consumer-checks below use `rg`; if ripgrep is absent, `rg -l …` emits nothing and exit-non-zero, which — if trusted — false-reads as "unused ⇒ DELETE" and orphans a still-shared page-object. Run `command -v rg` ONCE (a denied call counts as absent), then type the chosen tool literally on EVERY consumer-check line below — `rg -l`, or `grep -rlE` when rg is absent (the `-E` matters: the patterns below are regex alternations; both forms are allowlisted and have the same list-files-with-matches semantics) — so no line silently uses the missing tool (m-9). Don't store the tool in a variable: each Bash call starts a fresh shell, zsh does not word-split an unquoted `$VAR`, and a `$VAR`-led command matches no allow rule. Do NOT proceed on an empty result from a tool that never ran — fail-closed, exactly as healer step 6 ("if EMPTY, STOP").
    - Each page-object/component the spec imports:
      `rg -l "<Class>|<fixtureName>" tests/ page-objects/` (or `grep -rlE`) EXCLUDING the files being
      retired — capture into a variable, inspect, then act (mirror healer step 6's
@@ -72,7 +75,7 @@ deleted, harness verified green afterwards. Git history is the archive: there is
    - Same for schemas/factories via `jq -r '.factories[]?'` over the REMAINING
      route manifests. A live test can lack a manifest (the verifier withholds it on a blocker), so
      its factories are not in that list. Before a DELETE verdict also run
-     `rg -l "(factories|schemas)/<entity>" tests/ page-objects/ fixtures/` (or `grep -rlE`),
+     `rg -l "(factories|schemas|\.)/<entity>" tests/ page-objects/ fixtures/` (or `grep -rlE`),
      EXCLUDING the files being retired. Any hit ⇒ KEEP.
    - **The generator's shared oracle-constants module** `tests/<area>/<feature>.oracle.ts`
      (or `.shared.ts`) — the generator emits it and imports it into the parent

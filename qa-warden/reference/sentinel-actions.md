@@ -32,7 +32,7 @@ about it until then. Whoever performed the action closes it, in this order:
 
    | sentinel | it is handled when |
    |---|---|
-   | `.healer-needs-exploration` | the area file it names has a `last_verified:` on or after the day the sentinel was written and no unresolved `REVIEW:` drift |
+   | `.healer-needs-exploration` | the area file it names has a `last_verified:` on or after the day the sentinel was written, the file changed after the sentinel did, and no unresolved `REVIEW:` drift |
    | `.healer-needs-seed` | the setup project passed and `fixtures/auth.<site>.json` is newer than the sentinel |
    | `.healer-needs-data` | the entity it names exists again in the expected state |
    | `.healer-needs-migrate` | the schema has the new field, `npx tsc --noEmit` passes, and the user has run `/qa-warden:gen` on each affected spec |
