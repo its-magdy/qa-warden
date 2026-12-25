@@ -188,6 +188,25 @@ For maintainers; nothing changes in your project.
 - Doctor no longer reports lockfile drift after a plain `npm install`, because it compares locked
   versions instead of bytes (the warning in #31).
 
+### Dead ends in the authoring and retire workflow (part of #44)
+
+- **`/qa-warden:retire` sees the specs split from a feature.** When `/qa-warden:approve` had split one
+  checklist into several specs, retiring the feature looked like cleaning up an abandoned checklist, and it
+  planned to delete the basis and cases files those specs still use. The plan now lists every split spec. You choose the
+  whole feature or only its own spec, and a checklist stays while any remaining spec points to it. When two sites have a
+  feature of the same name, the other site's specs stay. The plan also marks files git could not restore, and no longer calls a factory unused when the test that uses it has no route manifest.
+- **`/qa-warden:ideate` asks before it touches an existing checklist.** It could overwrite your approvals. You
+  can now add new cases only, which go under "Not approved yet" and leave every existing line alone, or start
+  over. `/qa-warden:approve` on an approved checklist asks about the new rows and keeps the earlier verdicts.
+- **A new checklist no longer looks approved.** The cases template carried a `> HUMAN APPROVAL` line, which
+  the planner reads as your yes. It is gone, and the planner ignores one that still has the `<YYYY-MM-DD>`
+  placeholder. Run `/qa-warden:init --resync` to refresh `specs/_context/_templates/cases.md`.
+- **Healer handoffs get closed.** Nothing said who removes `artifacts/.healer-needs-*` once it is
+  handled, so smoke, report and doctor kept warning. `reference/sentinel-actions.md` now says how to check that each
+  action worked and who deletes the file. `/qa-warden:heal` and `/qa-warden:batch-fix` do it without a prompt.
+- **`/qa-warden:intake` says how to add a new area.** It stopped on an area missing from `naming.area_dirs`, its own
+  example included, without saying what to do.
+
 ---
 
 ## 0.7.0 — stricter assertion hooks, safer init and deletes, a logo (2026-12-24)

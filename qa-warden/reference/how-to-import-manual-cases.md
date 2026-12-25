@@ -47,6 +47,7 @@ ambiguous — and it's usually a one-time, per-onboarding step.
 1. **Checks the area and site.** `<area>` must be one of `naming.area_dirs` in
    `specs/_context/app.context.md`, and `site=` one of its `sites` (same rules `/qa-warden:intake`
    uses) — on a mismatch it lists the valid values and stops rather than write under a typo'd path.
+   For a new area (like `tasks` here), add it to `area_dirs` first.
 2. **Recognizes the export shape.** The big-3, but it accepts ANY CSV/markdown/pasted table
    with title + steps + expected result:
    - **TestRail** — ID `C####`, Title, Section, Preconditions, Steps, Expected Result,

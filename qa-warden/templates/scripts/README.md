@@ -191,7 +191,8 @@ file list (`resync-set.txt`, in the plugin's `manifests/`).
 
 The only path by which `/qa-warden:retire` removes a spec/test pair, so deletion is
 scoped and auditable rather than an open-ended `rm` in an agent's hands. Only that skill
-pre-approves it. The project settings allow the `--probe` form, which deletes nothing but a
+pre-approves it for any path; `/qa-warden:heal` and `/qa-warden:batch-fix` pre-approve it for
+`artifacts/.healer-needs-*`, to remove a healer sentinel they have handled. The project settings allow the `--probe` form, which deletes nothing but a
 `tests/probe.<slug>.spec.ts` that git does not track; any other call prompts.
 It refuses (exit 2) a path whose directory, once every symlink is resolved, leaves the
 project or the retire-able dirs, so `tests -> /tmp/outside` cannot turn into a delete

@@ -8,22 +8,22 @@ Group = one spec; its examples = that spec's scenarios. Delete this comment.
 FORMAT NOTE (F-20): these rows are a HUMAN-REVIEW checklist (free-text, comment-flavored),
 NOT a lintable structured schema. /qa-warden:new-spec re-parses the prose. Two things guard against a
 silently-dropped approved case: (1) the reviewer's **Check 14** (approved-case traceability) reads
-this file's `> HUMAN APPROVAL` banner + rows and WARNs, per case, on an approved row that has no
+this file's approval banner + rows and WARNs, per case, on an approved row that has no
 scenario and no waiver — the per-case (LLM-judged, prose→scenario) signal; (2) /qa-warden:coverage dim-5 is
 the COARSE count companion (approved-case COUNT vs scenario count — it cannot verify each specific
 row landed). Approval is read from the BANNER (a "Scope: …" / "Deferred: …" prose list), since the
 ☐/☑ boxes are often left un-flipped. The banner + the per-row ids are MINTED by `/qa-warden:approve`
-(hand-editing the banner remains the offline fallback). A conscious drop should be named under "Deferred"/"pruned" in
-the banner OR carry a `# waived: <case> — <reason>` note in the spec (both suppress the Check 14
+(writing the banner by hand remains the offline fallback). A new checklist has NO banner, and this
+template leaves it out on purpose: the planner reads its presence as "a human approved this".
+A conscious drop should be named under "Deferred"/"pruned" in the banner OR carry a `# waived: <case> — <reason>` note in the spec (both suppress the Check 14
 WARN). To upgrade Check 14 from WARN to a deterministic CI FAIL, have the planner/generator carry
 `covers: [<id>]` on each scenario using the ids `/qa-warden:approve` mints (see reference/test-case-ideation.md).
 -->
 
 # cases: <area>/<feature>   (kind: <kind>)
 
-> HUMAN APPROVAL — recorded by /qa-warden:approve <YYYY-MM-DD>     <!-- /qa-warden:approve writes this banner
-> Scope: <approved ids>  · Deferred: <ids — reason>  · Pruned: <ids — reason>
-     and stamps row ids (R<rule#>.<letter> / NF.<slug> / C.<slug>, append-only — do not hand-renumber). -->
+<!-- /qa-warden:approve stamps the row ids (R<rule#>.<letter> / NF.<slug> / C.<slug>). They are
+append-only: do not renumber them by hand. -->
 
 Rule: <blue-card rule text>
   ☐ [Function/happy]      <one-line case>            → oracle: text_visible                 risk: high  @smoke

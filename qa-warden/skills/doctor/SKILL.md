@@ -147,7 +147,8 @@ does not fix anything — each finding names its repair:
 - **Check 3 (vacuous smoke):** tag at least the P1 happy path `@smoke`, then
   `/qa-warden:run mode=smoke`.
 - **Check 4 (orphaned sentinels):** close the loop per the sentinel→action table in
-  `${CLAUDE_PLUGIN_ROOT}/reference/sentinel-actions.md` — re-seed / re-explore / migrate as the sentinel names.
+  `${CLAUDE_PLUGIN_ROOT}/reference/sentinel-actions.md` — re-seed / re-explore / migrate as the sentinel names,
+  then close it as its §"Closing a sentinel" says. If the action already ran, check that and close it.
 - **Check 5/5b (stale or draft context):** `/qa-warden:explore mode=area site=<id> area=<name>` to refresh
   (both keys — exploration STOPs on either one missing rather than guessing; Check 5b prints the
   exact command for each stale file),
