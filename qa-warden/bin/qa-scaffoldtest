@@ -3991,8 +3991,12 @@ npm install fails: exit 1, no done line, nothing after it|npm install|1 0 npm in
 the browser download fails: the same|npx playwright install*|1 0 npx playwright install --with-deps chromium
 playwright-cli does not resolve: the same|npx playwright-cli --version|1 0 npx playwright-cli --version
 no browser launches: the same|npx playwright-cli open*|1 0 npx playwright-cli close
+the browser cannot be read: the same|npx playwright-cli snapshot|1 0 npx playwright-cli close
 control, nothing fails: exit 0 and the done line||0 1 npx playwright-cli close
 EOF
+new_dir; : > "$DIR/.env"; : > "$DIR/ignore"; ln -s ignore "$DIR/.gitignore"  # an .env, so its own guard does not stop init first
+faulty '' '' "$DIR"
+check_eq "init, the ignore rules cannot be written: exit 1, no install, no done line" "1 '' 0" "$RC '$CALLS' $(done_lines)"
 new_dir
 faulty '*/scripts/prod-guard.ts' '' "$DIR"
 check    "init, a template cannot be copied: the file is named" grep -qxF -e '  - scripts/prod-guard.ts' <<<"$OUT"
@@ -4010,7 +4014,7 @@ cat > "$D/specs/_context/app/shop/cart.cases.md" <<'EOF'
 # cases: shop/cart
 ☐ = pending approval · ☑ = approved · ~~strike~~ = pruned.
   ☑ [Function/happy]   adds an item     → oracle: text_visible   risk: high  @smoke
-  ☑ [Data/boundary]    quantity of 0    → oracle: error_shown    risk: med   @regression
+  ☑ [Data/boundary]    quantity ~~-1~~ 0 → oracle: error_shown    risk: med   @regression
   ☐ [Data/invalid]     quantity of -1   → oracle: error_shown    risk: med   @regression
   ⏸ [Time/concurrency] two tabs         → oracle: count_equals   risk: low   @regression
   ~~☐ [Platform/print] prints the cart  → oracle: text_visible   risk: low   @regression~~
@@ -4031,7 +4035,7 @@ echo "  -- impact: what matches, and what must not"
 new_dir; D=$DIR
 stamp "$D"
 mkdir -p "$D/artifacts/route-manifests/shop" "$D/artifacts/route-manifests/admin"
-printf '{"spec":"specs/shop/room.md","area":"shop","routes":["/rooms/{id}","/v1.0/rooms"],"fields":["email","name"],"factories":["user"]}\n' \
+printf '{"spec":"specs/shop/room.md","area":"shop","routes":["/rooms/{id}","/v1.0/rooms","/beds/[bed]","/desks/:desk"],"fields":["email","name"],"factories":["user"]}\n' \
   > "$D/artifacts/route-manifests/shop/room.json"
 printf '{"spec":"specs/admin/log.md","area":"admin","routes":["/rooms/42/log","/v1x0/rooms"],"fields":["phone"],"factories":["order"],"operations":["AddRoom"]}\n' \
   > "$D/artifacts/route-manifests/admin/log.json"
@@ -4050,6 +4054,8 @@ route=/rooms/:id specs/shop/room.md
 route=/rooms/[room] specs/shop/room.md
 route=/rooms/42 specs/shop/room.md
 route=/rooms/:id/log specs/admin/log.md
+route=/beds/7 specs/shop/room.md
+route=/desks/7 specs/shop/room.md
 route=/rooms none
 route=/v1.0/rooms specs/shop/room.md
 EOF
@@ -4086,6 +4092,13 @@ the exploration browser on no version|.mcp.explore.json|.mcpServers.playwright.a
 a prerelease pin|package.json|.devDependencies.pre = "1.0.0-rc.1"|'pre', '1.0.0-rc.1'
 a prerelease override|package.json|.overrides.pre = "1.0.0-rc.1"|'overrides.pre', '1.0.0-rc.1'
 EOF
+cp "$SHIPPED/package.json" "$SHIPPED/.mcp.explore.json" "$D/"; mkdir -p "$D/tests/shop"
+printf "test('a @smoke', { lock: 'room' }, async () => {});\n" > "$D/tests/shop/old.spec.ts"
+run_doctor "$D"
+check_eq "a lock only one test holds is blocking" "1 1" "$DR_RC $(grep -c "❌ lock 'room'" <<<"$DR_OUT")"
+printf "test('b', { lock: 'room' }, async () => {});\n" >> "$D/tests/shop/old.spec.ts"
+run_doctor "$D"
+check_eq "  and with a second holder it is not" "0 0" "$DR_RC $(grep -c "❌ lock 'room'" <<<"$DR_OUT")"
 
 echo "---"
 if [ "$bad" -ne 0 ]; then echo "qa-scaffoldtest: ❌ $bad of $((pass+bad)) cases FAILED"; exit 1; fi

@@ -34,8 +34,8 @@ P="$WORK/project"; LOG="$WORK/step.log"
 mkdir "$P"
 
 # A shell that has these set would point the run at another target, change what a result means, or
-# (NODE_ENV=production) make npm ci skip every package.
-while IFS= read -r v; do unset "$v"; done < <(env | grep -oE '^(NODE_ENV|BASE_URL|([A-Z0-9_]+_)?API_URL|QA_|CLAUDE_)[A-Za-z0-9_]*')
+# (NODE_ENV=production) make npm ci skip every package, or (FORCE_COLOR) split the text matched below.
+while IFS= read -r v; do unset "$v"; done < <(env | grep -oE '^(NODE_ENV|FORCE_COLOR|BASE_URL|([A-Z0-9_]+_)?API_URL|QA_|CLAUDE_)[A-Za-z0-9_]*')
 
 n=0
 die() { printf '  FAIL  %s\n' "$1"; sed 's/^/        /' "$LOG"; echo "qa-installtest: ❌ failed"; exit 1; }
